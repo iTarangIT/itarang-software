@@ -558,6 +558,16 @@ export async function pushToLeadDealer(
   }
 }
 
+/** E-399 — send to a target the caller already resolved (post-sanction fan-out). */
+export async function pushToTarget(target: LeadPushTarget, msg: LeadMessageSpec): Promise<PushResult> {
+  try {
+    return await deliverTo(target, msg);
+  } catch (err) {
+    console.error(`[WhatsApp/lead-push] push for ${target.leadId} failed:`, err);
+    return "none";
+  }
+}
+
 /** Word the message for this target and send it. Shared by all three arms. */
 async function deliverTo(
   target: LeadPushTarget,

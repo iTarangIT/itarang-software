@@ -160,6 +160,17 @@ export type Ctx = {
     /** Step-4 extra documents (DC_XD_*) — the ≤10 pre-sanction bucket. The
      *  files themselves live on product_selections.pre_sanction_doc_urls; this
      *  only carries what the chat needs between two inbound messages. */
+    /** E-399 post-sanction documents (DC_PSD_*). Files live in
+     *  lead_post_sanction_docs; this carries the chat's choice + batch. */
+    psd?: {
+      docType?: string | null;
+      label?: string | null;
+      /** lead_post_sanction_docs ids saved in THIS batch (one notice per batch). */
+      batchIds?: string[];
+      uploaderId?: string | null;
+      uploaderRole?: string | null;
+      uploaderName?: string | null;
+    };
     xd?: {
       /** Items in the bucket after the last save, for the "n/10" counter. */
       count?: number;

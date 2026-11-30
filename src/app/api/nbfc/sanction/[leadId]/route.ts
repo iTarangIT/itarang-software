@@ -304,6 +304,13 @@ async function sanction(leadId: string, actor: Actor) {
     )
     .catch((err) => console.error("[nbfc/sanction] WhatsApp push failed:", err));
 
+  // E-399 (28 Nov) — post-sanction documents: ask the dealer and the iTarang
+  // salesperson who sent the file for the installation photos + invoice
+  // (bell + email, and a WhatsApp prompt with an upload button). Best-effort.
+  void import("@/lib/leads/post-sanction-docs")
+    .then(({ requestPostSanctionDocs }) => requestPostSanctionDocs(leadId, lenderName))
+    .catch((err) => console.error("[nbfc/sanction] post-sanction docs prompt failed:", err));
+
   return NextResponse.json({ ok: true, loan_sanction_id: loanSanctionId, lead_status: "loan_sanctioned" });
 }
 

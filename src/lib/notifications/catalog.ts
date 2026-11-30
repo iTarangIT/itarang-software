@@ -330,6 +330,9 @@ export const CATEGORY_BY_TYPE: Record<string, NotificationCategory> = {
   "loan.payment_pending": "Loan & Sanction",
   "loan.payment_received": "Loan & Sanction",
   "loan.payment_not_received": "Loan & Sanction",
+  // E-399 — post-sanction documents (installation photos, invoice).
+  "loan.post_sanction_docs_requested": "Loan & Sanction",
+  "loan.post_sanction_docs_uploaded": "Loan & Sanction",
   loan_sanctioned: "Loan & Sanction",
   loan_rejected: "Loan & Sanction",
 

@@ -14263,5 +14263,34 @@ export const leadResumes = pgTable(
   }),
 );
 
+// E-399 — post-sanction documents (27 Nov 2026): installation photos, invoice
+// and other pending files the dealer / the salesperson who sent the file upload
+// after the NBFC sanctions (Step 5 dispatch, salesperson page, WhatsApp).
+export const leadPostSanctionDocs = pgTable(
+  "lead_post_sanction_docs",
+  {
+    id: uuid("id").defaultRandom().primaryKey().notNull(),
+    lead_id: varchar("lead_id", { length: 255 }).notNull(),
+    // installation_photo | invoice | other
+    doc_type: varchar("doc_type", { length: 24 }).notNull(),
+    label: text("label"),
+    file_url: text("file_url").notNull(),
+    file_name: text("file_name"),
+    mime_type: varchar("mime_type", { length: 120 }),
+    file_size: integer("file_size"),
+    uploaded_by: uuid("uploaded_by"),
+    uploaded_by_name: text("uploaded_by_name"),
+    uploader_role: varchar("uploader_role", { length: 40 }),
+    // web | whatsapp
+    channel: varchar("channel", { length: 16 }).default("web").notNull(),
+    created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    removed_at: timestamp("removed_at", { withTimezone: true }),
+    removed_by: uuid("removed_by"),
+  },
+  (table) => ({
+    leadIdx: index("lead_post_sanction_docs_lead_idx").on(table.lead_id, table.created_at),
+  }),
+);
+
 // E-393 — LinkedIn Outreach tables (own file, see schema-linkedin.ts).
 export * from "./schema-linkedin";

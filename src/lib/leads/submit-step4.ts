@@ -191,6 +191,10 @@ export async function submitStep4ProductSelection(opts: {
       emi: 0,
       tenureMonths: 0,
     }).catch(() => {});
+    // E-399 — ask the dealer + salesperson for the post-sanction documents.
+    void import("@/lib/leads/post-sanction-docs")
+      .then(({ requestPostSanctionDocs }) => requestPostSanctionDocs(leadId, lenderName))
+      .catch(() => {});
     notifyProductSubmitted({
       leadId,
       productSelectionId,

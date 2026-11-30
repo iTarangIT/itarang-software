@@ -26,7 +26,8 @@ import "./cash-flow";           // cash sale — counter path
 import "./step4-flow";          // Phase 2
 import "./offer-flow";          // Phase 3
 import "./dispatch-flow";       // Phase 4
-import "./extra-docs-flow";     // Step-4 extra documents (≤10 bucket)
+import "./extra-docs-flow";     // Step-4 extra documents (≤10 bucket) — NBFC requests only since E-399
+import "./post-sanction-docs-flow"; // E-399 post-sanction documents (after sanction)
 import "./team-flow";           // E-277 dealer "My Team" (salespersons)
 import "./team-leads-flow";     // E-278 dealer "Team Leads" (oversight + takeover)
 import "./history-flow";        // E-278 dealer "History" (per-lead timeline)
