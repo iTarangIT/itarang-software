@@ -34,7 +34,6 @@ import {
   listPostSanctionDocs,
   postSanctionFacts,
   recordPostSanctionFiles,
-  summarize,
   summaryLine,
 } from "@/lib/leads/post-sanction-docs";
 import { recordWhatsAppKycStep } from "@/lib/kyc/kycWhatsAppLog";
@@ -189,14 +188,11 @@ async function backToMenu(session: SessionRow): Promise<void> {
 
 async function askType(session: SessionRow, leadId: string, intro?: string): Promise<void> {
   const docs = await listPostSanctionDocs(leadId).catch(() => []);
-  const s = summarize(docs);
-  const missing = s.missing.map((t) => POST_SANCTION_DOC_LABELS[t]);
   await setSession(session.id, { current_state: DC_PSD_TYPE });
   await reply(
     session,
     (intro ? `${intro}\n\n` : "") +
-      `📎 *Post-sanction documents*\n\nUploaded so far: ${summaryLine(docs)}.` +
-      (missing.length ? `\nStill needed: *${missing.join("*, *")}*.` : "\nThe required documents are in. ✅") +
+      `📎 *Post-sanction documents* (optional)\n\nUploaded so far: ${summaryLine(docs)}.` +
       `\n\nWhat are you sending now?`,
     TYPE_BUTTONS,
   );
@@ -423,13 +419,10 @@ async function finishBatch(session: SessionRow, _dealer: ActiveDealer | null, le
       });
     }
   }
-  const s = summarize(docs);
-  const missing = s.missing.map((t) => POST_SANCTION_DOC_LABELS[t]);
   await reply(
     fresh,
     (ids.length ? `✅ ${ids.length} file${ids.length === 1 ? "" : "s"} sent to iTarang and the lender.\n\n` : "") +
       `Post-sanction documents: ${summaryLine(docs)}.` +
-      (missing.length ? `\nStill needed: *${missing.join("*, *")}*.` : "\nAll required documents are in. ✅") +
       `\n\nSend *menu* to continue.`,
     [{ id: leadActionId("ps_start", leadId), title: "📎 Upload more" }],
   );
@@ -505,14 +498,14 @@ export async function pushPostSanctionPrompt(leadId: string, lenderName: string)
   if (!facts) return;
   const button = [{ id: leadActionId("ps_start", leadId), title: "📎 Upload docs" }];
   const body = (greet: string, whose: string) =>
-    `📎 *Post-sanction documents needed*\n\n` +
+    `📎 *Post-sanction documents (optional)*\n\n` +
     `Hi ${greet}, ${lenderName} has sanctioned the loan for ${whose}.\n\n` +
     `👤 Customer: ${facts.customer}\n🧾 Ref: ${facts.reference}\n\n` +
-    `Please send:\n• *Battery installation photos*\n• *Invoice*\n• any other document the lender needs\n\n` +
-    `Tap *Upload docs* to send them here, or upload on the dealer portal (Step 5).`;
+    `If you have them, you can share:\n• *Battery installation photos*\n• *Invoice*\n• any other document for the lender\n\n` +
+    `This is optional — nothing waits on it. Tap *Upload docs* to send them here, or upload on the dealer portal (Step 5).`;
   const nudge = (t: LeadPushTarget) => ({
     template: "lead_action" as const,
-    params: [oneLine(t.greetName), oneLine(t.referenceId), oneLine("Upload installation photos and invoice")],
+    params: [oneLine(t.greetName), oneLine(t.referenceId), oneLine("Optional: share installation photos / invoice")],
   });
   const res = await fanOut(
     leadId,
@@ -559,7 +552,6 @@ export async function pushPostSanctionUploadNotice(p: {
   count: number;
   docLabel: string;
   summary: string;
-  missing: string[];
   skipDealer: boolean;
   skipInitiator: boolean;
   fromWaPhone: string | null;
@@ -571,8 +563,7 @@ export async function pushPostSanctionUploadNotice(p: {
       body:
         `📎 *Post-sanction documents uploaded*\n\n` +
         `${p.by} uploaded ${p.count} file${p.count === 1 ? "" : "s"} (${p.docLabel}) for ${t.customerName} · Ref ${t.referenceId}.\n\n` +
-        `Now: ${p.summary}.` +
-        (p.missing.length ? `\nStill needed: *${p.missing.join("*, *")}*.` : "\nAll required documents are in. ✅"),
+        `Now: ${p.summary}.`,
       buttons: button,
     },
     nudge: {

@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { leads, loanSanctions, otpConfirmations } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth-utils";
 import { generateId } from "@/lib/api-utils";
-import { sendMsg91Otp } from "@/lib/msg91";
+import { sendMsg91Flow, sendMsg91Otp } from "@/lib/msg91";
 import {
   sendTwoFactorSmsOtp,
   sendTwoFactorVoiceOtp,
@@ -26,6 +26,17 @@ import { gateLeadActor, recordActorStep, seenFromRequest } from "@/lib/leads/act
 const OTP_LIFETIME_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_SENDS = 3;
 const COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes after max sends
+
+// The DLT-verified MSG91 Flow template the consent OTP already uses
+// ("##var1## is your iTarang sign-in code. It is valid for 10 minutes.").
+// MSG91_STEP5_OTP_TEMPLATE_ID swaps in a dispatch-specific template later.
+function dispatchSmsTemplateId(): string {
+  return (
+    process.env.MSG91_STEP5_OTP_TEMPLATE_ID?.trim() ||
+    process.env.MSG91_CONSENT_OTP_TEMPLATE_ID?.trim() ||
+    "6aedb442ef85891fce0e8c15"
+  );
+}
 
 function hashOtp(otp: string): string {
   return crypto.createHash("sha256").update(otp).digest("hex");
@@ -137,14 +148,22 @@ export async function POST(
     //   Verification (in confirm-dispatch) always hash-compares locally, so every
     //   path uses the exact same code — only the delivery wire differs.
     void loan;
-    // Delivery preference: 2Factor VOICE CALL first (customer hears the OTP read
-    // out on an automated phone call), then MSG91 SMS, then dev/hardcoded.
+    // 30 Nov: the dealer picks the channel — "sms" (text message) or "call"
+    // (voice call reads the OTP out). Default stays "call" for old clients.
+    const body = (await _req.json().catch(() => null)) as { channel?: unknown } | null;
+    const channel: "sms" | "call" = body?.channel === "sms" ? "sms" : "call";
+
+    // Call ladder: 2Factor VOICE CALL → 2Factor SMS → MSG91 OTP SMS.
+    // SMS ladder: MSG91 Flow (DLT template, same one the consent OTP uses) →
+    // 2Factor SMS → MSG91 OTP SMS.
     const twofactorConfigured = twoFactorConfigured();
     const msg91Configured = !!(
       process.env.MSG91_AUTH_KEY?.trim() &&
       process.env.MSG91_TEMPLATE_ID?.trim()
     );
-    const providerConfigured = twofactorConfigured || msg91Configured;
+    const msg91FlowConfigured = (process.env.MSG91_AUTH_KEY?.trim()?.length ?? 0) > 5;
+    const providerConfigured =
+      twofactorConfigured || msg91Configured || (channel === "sms" && msg91FlowConfigured);
     const otp = providerConfigured
       ? Math.floor(100000 + Math.random() * 900000).toString()
       : "123456";
@@ -194,15 +213,37 @@ export async function POST(
     const isDev = process.env.NODE_ENV !== "production";
     let deliveryStatus: "voice_call" | "sms" | "dev_hardcoded" = "dev_hardcoded";
 
-    if (twofactorConfigured || msg91Configured) {
-      // Ladder: 2Factor voice call → 2Factor SMS → MSG91 SMS. Each wallet is a
-      // separate balance; an empty voice wallet must not block dispatch while
-      // an SMS wallet still has credit (2026-08-26 "Insufficient Account
-      // Balance" incident).
+    if (providerConfigured) {
+      // Ladder (see above). Each wallet is a separate balance; an empty voice
+      // wallet must not block dispatch while an SMS wallet still has credit
+      // (2026-08-26 "Insufficient Account Balance" incident).
       const failures: string[] = [];
       let delivered = false;
 
-      if (twofactorConfigured) {
+      if (channel === "sms") {
+        if (msg91FlowConfigured) {
+          const flow = await sendMsg91Flow({
+            mobile_number: phone,
+            template_id: dispatchSmsTemplateId(),
+            variables: { var1: otp },
+          });
+          if (flow.success) {
+            deliveryStatus = "sms";
+            delivered = true;
+          } else {
+            failures.push(`SMS: ${flow.error || "unknown error"}`);
+          }
+        }
+        if (!delivered && twofactorConfigured) {
+          const sms = await sendTwoFactorSmsOtp({ mobile_number: phone, otp });
+          if (sms.success) {
+            deliveryStatus = "sms";
+            delivered = true;
+          } else {
+            failures.push(`2Factor SMS: ${sms.error || "unknown error"}`);
+          }
+        }
+      } else if (twofactorConfigured) {
         const call = await sendTwoFactorVoiceOtp({ mobile_number: phone, otp });
         if (call.success) {
           deliveryStatus = "voice_call";
