@@ -104,6 +104,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         await tx.update(leads).set({ kyc_status: "loan_sanctioned", updated_at: now }).where(eq(leads.id, leadId));
       });
 
+      // E-399 — ask the dealer + salesperson for the post-sanction documents.
+      void import("@/lib/leads/post-sanction-docs")
+        .then(({ requestPostSanctionDocs }) =>
+          requestPostSanctionDocs(leadId, d.winning_nbfc_name || "The lender"),
+        )
+        .catch(() => {});
+
       return NextResponse.json({ success: true, data: { status, leadStatus: "loan_sanctioned", loanSanctionId } });
     }
 

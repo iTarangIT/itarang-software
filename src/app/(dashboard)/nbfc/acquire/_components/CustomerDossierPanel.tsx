@@ -11,6 +11,7 @@ import { extractOcrFields, type OcrField } from "@/lib/nbfc/ocr-display";
 import DossierActions from "./DossierActions";
 import KycVerificationDetails from "./KycVerificationDetails";
 import FreshFileLink from "@/components/shared/FreshFileLink";
+import PostSanctionDocsCard from "@/components/leads/PostSanctionDocsCard";
 
 // Verification-step customer dossier (Addendum V0.2 §6/§7) — the read-only
 // review surface the NBFC sees before underwriting: everything the dealer
@@ -472,6 +473,10 @@ export default function CustomerDossierPanel({
           <p className="text-sm text-slate-400">No product selection recorded.</p>
         )}
       </SectionCard>
+
+      {/* E-399 — installation photos, invoice and other files uploaded after
+          sanction (read-only for the lender; renders nothing before sanction). */}
+      <PostSanctionDocsCard leadId={leadId} />
     </div>
   );
 }

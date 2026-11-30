@@ -883,6 +883,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "leads", label: "Leads", icon: Users, href: "/leads" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         { id: "deals", label: "Deals", icon: FileCheck, href: "/deals" },
         {
           id: "sales-invoices",
@@ -1030,6 +1032,8 @@ const roleNavigation: Record<string, any[]> = {
         },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "sh-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "sh-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
           id: "sh-ai-intent",
           label: "AI intent learning",
@@ -1559,6 +1563,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "leads", label: "My leads", icon: Users, href: "/leads" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         // ID 5 — the dealers this user owns, with "Order placed".
         { id: "sm-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         {
@@ -1698,6 +1704,8 @@ const roleNavigation: Record<string, any[]> = {
         },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "admin-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "admin-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
           id: "admin-escalations",
           label: "Escalations",
@@ -2299,6 +2307,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "leads", label: "My leads", icon: Users, href: "/leads" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         { id: "deals", label: "My deals", icon: FileCheck, href: "/deals" },
         // ID 5 — the dealers this user owns, with "Order placed".
         { id: "se-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
@@ -2336,6 +2346,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "is-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "is-team-leads", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "is-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
           id: "is-performance",
           label: "My performance",
@@ -2375,6 +2387,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "asm-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "asm-team-leads", label: "Team leads", icon: Users, href: "/leads/team" },
+        // E-399 — installation photos + invoice on sanctioned files.
+        { id: "asm-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
           id: "asm-performance",
           label: "My performance",

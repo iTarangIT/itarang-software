@@ -2735,3 +2735,103 @@ export async function notifyLeadReinquiryBatch(p: {
     ],
   });
 }
+
+/* ================================================================== *
+ * POST-SANCTION DOCUMENTS (E-399, 28 Nov 2026)
+ * ================================================================== */
+
+const salespersonPsdHref = (leadId: string) => `/leads/post-sanction-docs?lead=${encodeURIComponent(leadId)}`;
+
+/**
+ * The NBFC sanctioned: the dealer and the iTarang salesperson who sent the
+ * file are asked for the battery installation photos and the invoice. Bell +
+ * email here; the WhatsApp prompt (with an upload button) is sent by
+ * whatsapp/post-sanction-docs-flow.ts pushPostSanctionPrompt.
+ */
+export async function notifyPostSanctionDocsRequested(p: {
+  leadId: string;
+  lenderName: string;
+  salespersonIds: string[];
+}) {
+  const who = await leadLabel(p.leadId);
+  const ask = "Please upload the battery installation photos and the invoice (and anything else the lender needs).";
+  await emit({
+    type: "loan.post_sanction_docs_requested",
+    title: "Upload post-sanction documents",
+    message: `${p.lenderName} sanctioned the loan for ${who}. ${ask}`,
+    leadId: p.leadId,
+    stage: "Step 5 · Post-sanction documents",
+    from: nbfcParty(p.lenderName),
+    data: { lender_name: p.lenderName },
+    to: [
+      toLeadDealer(p.leadId, { href: dealerLead(p.leadId, "/step-5#post-sanction-docs"), email: true }),
+      ...p.salespersonIds.map((userId) => ({
+        audience: { kind: "user" as const, userId },
+        as: ADMIN_PARTY,
+        href: salespersonPsdHref(p.leadId),
+        email: true,
+        message: `${p.lenderName} sanctioned the loan for ${who}, a file you sent. ${ask}`,
+      })),
+      {
+        audience: { kind: "roles" as const, roles: ["sales_head"] },
+        as: ADMIN_PARTY,
+        href: adminLead(p.leadId, "#post-sanction-docs"),
+        email: false,
+      },
+    ],
+  });
+}
+
+/**
+ * Post-sanction files were uploaded (web or WhatsApp). One notification per
+ * batch. Goes to iTarang (admin / sales head / CEO / BH), the file's dealer,
+ * the salesperson(s) who sent it and the sanctioning lender — never back to
+ * the person who uploaded.
+ */
+export async function notifyPostSanctionDocsUploaded(p: {
+  leadId: string;
+  count: number;
+  docLabel: string;
+  uploaderUserId: string | null;
+  uploaderName: string | null;
+  /** "dealer" | "salesperson" | "itarang" — for the provenance line. */
+  uploaderKind: "dealer" | "salesperson" | "itarang";
+  channel: "web" | "whatsapp";
+  salespersonIds: string[];
+  lenderTenantIds: string[];
+  summary: string;
+}) {
+  const who = await leadLabel(p.leadId);
+  const n = p.count;
+  const by = p.uploaderName || (p.uploaderKind === "dealer" ? "The dealer" : "iTarang");
+  const message =
+    `${by} uploaded ${n} post-sanction file${n === 1 ? "" : "s"} (${p.docLabel}) for ${who}` +
+    `${p.channel === "whatsapp" ? " on WhatsApp" : ""}. Now: ${p.summary}.`;
+  const from =
+    p.uploaderKind === "dealer" ? dealerParty(p.uploaderName ?? "Dealer", p.uploaderName) : adminParty(p.uploaderName);
+  const lenders: Recipient[] = [];
+  for (const t of p.lenderTenantIds) {
+    lenders.push(toNbfc(t, await tenantDisplayName(t), { href: nbfcLead(p.leadId, "#post-sanction-docs") }));
+  }
+  await emit({
+    type: "loan.post_sanction_docs_uploaded",
+    title: "Post-sanction documents uploaded",
+    message,
+    leadId: p.leadId,
+    stage: "Step 5 · Post-sanction documents",
+    from,
+    actorUserId: p.uploaderUserId,
+    exceptUserIds: p.uploaderUserId ? [p.uploaderUserId] : [],
+    data: { doc_label: p.docLabel, count: n, channel: p.channel },
+    to: [
+      ...p.salespersonIds.map((userId) => ({
+        audience: { kind: "user" as const, userId },
+        as: ADMIN_PARTY,
+        href: salespersonPsdHref(p.leadId),
+      })),
+      toAdmins({ href: adminLead(p.leadId, "#post-sanction-docs") }),
+      toLeadDealer(p.leadId, { href: dealerLead(p.leadId, "/step-5#post-sanction-docs") }),
+      ...lenders,
+    ],
+  });
+}

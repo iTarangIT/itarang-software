@@ -212,40 +212,27 @@ export default function ActForDealerStep4({
         </p>
       )}
 
+      {/* 28 Nov 2026 (E-399): no pre-sanction upload here any more —
+          installation photos, invoice and other lender documents are uploaded
+          after sanction (Post-sanction documents card on this page). Files
+          attached earlier stay listed. */}
       <div>
-        <h4 className="mb-1 text-xs font-semibold text-gray-900">Pre-sanction documents ({docs.length}/{MAX_DOCS})</h4>
-        <ul className="mb-2 space-y-1 text-xs text-gray-700">
-          {docs.length === 0 && <li className="text-gray-500">None yet.</li>}
-          {docs.map((d, i) => (
-            <li key={`${d.url}-${i}`} className="flex items-center gap-2">
-              <a href={d.url} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline">
-                {d.name}
-              </a>
-              <button
-                type="button"
-                disabled={disabled || !!busy}
-                onClick={() => void removeDoc(i)}
-                className="text-red-600 disabled:opacity-50"
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-wrap items-center gap-2">
-          <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []))} className="text-xs" />
-          <label className="flex items-center gap-1 text-xs text-gray-600">
-            <input type="checkbox" checked={combine} onChange={(e) => setCombine(e.target.checked)} /> Combine into one PDF
-          </label>
-          <button
-            type="button"
-            disabled={disabled || !files.length || !!busy}
-            onClick={() => void uploadDocs()}
-            className="rounded bg-gray-900 px-3 py-1.5 text-white disabled:opacity-50"
-          >
-            {busy === "upload" || busy === "docs" ? "Uploading…" : "Upload"}
-          </button>
-        </div>
+        <h4 className="mb-1 text-xs font-semibold text-gray-900">Documents for the lender</h4>
+        <p className="mb-1 text-xs text-gray-600">
+          Installation photos and the invoice are uploaded after sanction, in the Post-sanction documents card.
+        </p>
+        {docs.length > 0 && (
+          <ul className="space-y-1 text-xs text-gray-700">
+            {docs.map((d, i) => (
+              <li key={`${d.url}-${i}`}>
+                <a href={d.url} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline">
+                  {d.name}
+                </a>{" "}
+                <span className="text-gray-400">(attached before sanction)</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

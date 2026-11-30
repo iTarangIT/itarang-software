@@ -229,7 +229,12 @@ export function registerLeadAction(
 // --- helpers ------------------------------------------------------------
 
 /** The journey actions the file's iTarang initiator may take (offer only). */
-export const OFFER_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>(["of_view", "of_pick"]);
+export const OFFER_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>([
+  "of_view",
+  "of_pick",
+  // E-399 (28 Nov): the salesperson who sent the file uploads its post-sanction documents too.
+  "ps_start",
+]);
 
 /**
  * 23 Nov 2026 — is this phone the iTarang salesperson who sent the lead in

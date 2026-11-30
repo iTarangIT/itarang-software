@@ -142,6 +142,8 @@ export interface EmitInput {
   /** users.id of the person who did the action. Optional — read from the
    *  session when omitted; only File action alerts use it. */
   actorUserId?: string | null;
+  /** Logins that must get no copy of this event (the person who did it). */
+  exceptUserIds?: string[];
   to: Recipient[];
   /** Shared payload merged into every row's `data`. */
   data?: Record<string, unknown>;
@@ -374,7 +376,7 @@ export async function emit(input: EmitInput): Promise<void> {
 
   // Everyone already written to in THIS emit, so a person who is both (say) an
   // admin role and the lead's dealer gets the first, most specific copy only.
-  const alreadyNotified = new Set<string>();
+  const alreadyNotified = new Set<string>((input.exceptUserIds ?? []).filter(Boolean));
 
   // E-231 — dashboards that have muted this type in their bell. One lookup for
   // the whole fan-out, so every recipient of one event gets a consistent answer.
@@ -553,6 +555,7 @@ async function deliverToParties(
   const waPhones: { phone: string; isDealer: boolean }[] = [];
 
   for (const m of parties.members.values()) {
+    if (input.exceptUserIds?.includes(m.userId)) continue;
     const ch = channelsForPerson(rule, m.parties);
     const portal: "dealer" | "nbfc" | "admin" =
       (m.role ?? "").toLowerCase() === "dealer" ? "dealer" : m.tenantId ? "nbfc" : "admin";
