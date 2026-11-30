@@ -139,11 +139,7 @@ import { leadStateHandler, leadStateResumer, rerendersOnGreeting } from "./lead-
 // Step-4 extra documents. Imported directly (not only via lead-phases) because
 // the ladder below offers the step and the module hands the turn back through
 // registerExtraDocsContinuation — it cannot import this file itself.
-import {
-  askExtraDocs,
-  openExtraDocs,
-  registerExtraDocsContinuation,
-} from "./extra-docs-flow";
+import { registerExtraDocsContinuation } from "./extra-docs-flow";
 // Static side-effect import: registers every shipped journey phase. Must stay
 // a static import — a dynamic one can fail silently and leave the registry empty.
 import { loadLeadPhases } from "./lead-phases";
@@ -3765,6 +3761,7 @@ function phaseLabel(state: string): string {
   if (state.startsWith("DC_DP_")) return "Dispatch";
   if (state.startsWith("DC_DOCREQ_")) return "Documents requested";
   if (state.startsWith("DC_XD_")) return "Extra documents";
+  if (state.startsWith("DC_PSD_")) return "Post-sanction docs";
   return "In progress";
 }
 
@@ -4513,11 +4510,6 @@ const CONSENT_SEND_BUTTON: ReplyButton = {
   id: "consent_send",
   title: "📤 Submit to iTarang",
 };
-/** Open the Step-4 extra-documents bucket from the submit prompt. */
-const EXTRA_DOCS_BUTTON: ReplyButton = {
-  id: "xd_open",
-  title: "📎 Extra docs",
-};
 
 // At the digital-consent wait step the dealer can pull the latest signing status
 // (so they aren't stranded if the async Digio webhook is delayed). Manual path only.
@@ -4937,8 +4929,8 @@ async function promptSubmitToITarang(session: SessionRow): Promise<void> {
   await reply(
     session,
     "Review the signed consent above. When ready, tap *Submit to iTarang* — the documents, extracted details and signed consent all go to the iTarang team for KYC review.\n\n" +
-      "Need to attach extra files for the lenders (up to 10)? Tap *Extra docs*.",
-    [CONSENT_SEND_BUTTON, EXTRA_DOCS_BUTTON],
+      "Installation photos and the invoice are asked for after the loan is sanctioned.",
+    [CONSENT_SEND_BUTTON],
   );
 }
 
@@ -5074,16 +5066,13 @@ async function onConsentReview(
     if (await interceptSubmitForLoanAmount(session)) return;
     return await finalizeLead(session);
   }
-  if (id === "xd_open" || /\bextra\b/.test(id)) {
-    const lead = await getLeadCtx(session);
-    if (lead.leadId) {
-      return await openExtraDocs(session, lead.leadId, { next: "submit" });
-    }
-  }
+  // 28 Nov 2026 (E-399): no "Extra docs" button here any more — the lender's
+  // extra documents are uploaded after sanction. An old button still in a
+  // chat ("xd_open") just gets this prompt again.
   await reply(
     session,
-    "Tap *Submit to iTarang* to send the documents and signed consent for KYC review, *Extra docs* to attach more files, or send *menu* to exit.",
-    [CONSENT_SEND_BUTTON, EXTRA_DOCS_BUTTON],
+    "Tap *Submit to iTarang* to send the documents and signed consent for KYC review, or send *menu* to exit.",
+    [CONSENT_SEND_BUTTON],
   );
 }
 
@@ -6165,11 +6154,15 @@ async function proceedToConsent(
     ack += `\n\n⚠️ Still missing: ${missing.join(", ")}. You can add these later on the dealer portal.`;
   }
   await reply(session, ack);
-  // The optional Step-4 extra-documents bucket sits between the KYC documents
-  // and the consent — the same position the web wizard's card occupies
-  // relative to the rest of the ladder. Skip is one tap; the continuation
-  // registered below carries the turn on to startConsent.
-  await askExtraDocs(session, dealer, lead.leadId, "consent");
+  // 28 Nov 2026 (E-399): the optional Step-4 "extra documents (≤10)" offer
+  // that sat here is retired — documents for the lender are now collected
+  // AFTER sanction (installation photos, invoice; post-sanction-docs-flow.ts).
+  // Straight on to the consent, as the "consent" continuation below did.
+  await reply(
+    session,
+    "Now let's get the customer's *KYC consent*. Generating the consent form…",
+  );
+  await startConsent(session, dealer, lead.leadId);
 }
 
 /** Hand-back from the extra-documents step into this ladder. */

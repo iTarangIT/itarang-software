@@ -26,6 +26,8 @@ import {
 import type { PriorSelection } from "@/components/dealer-portal/lead-wizard/product-cart";
 import { externalLenderName } from "@/lib/leads/bajaj-fallback-text";
 import DealerPaymentConfirmationCard from "@/components/dealer-portal/DealerPaymentConfirmationCard";
+// E-399 (28 Nov) — post-sanction documents (installation photos, invoice).
+import PostSanctionDocsCard from "@/components/leads/PostSanctionDocsCard";
 // ID 183 (21 Oct): "being worked by" — and the house login's dealer-wins check.
 import LeadWorkNote from "@/components/dealer-portal/lead-wizard/LeadWorkNote";
 
@@ -721,6 +723,9 @@ export default function Step5Page() {
             <DealerPaymentConfirmationCard sanction={loan} />
           )}
 
+          {/* E-399 — installation photos + invoice, after the battery is fitted. */}
+          <PostSanctionDocsCard leadId={leadId} />
+
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               onClick={handleMarkDelivered}
@@ -944,6 +949,10 @@ export default function Step5Page() {
             </div>
           </section>
         )}
+
+        {/* E-399 — post-sanction documents (installation photos, invoice,
+            anything else the lender needs). Open from sanction onwards. */}
+        <PostSanctionDocsCard leadId={leadId} />
 
         {/* ─── Product cart + OTP, with the pricing rail alongside ───────── */}
         {/* Replaces the old read-only Product Summary: this is where the
