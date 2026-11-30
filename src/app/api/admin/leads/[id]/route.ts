@@ -6,9 +6,11 @@
  * dealer keeps their copy and the lender keeps its file; the application is
  * destroyed only when every party that holds it has deleted it.
  *
- * Restricted to admin/ceo — the KYC and product queues are visible to the wider
- * sales roles, but removing a file from the company's own record is not a
- * sales-executive action.
+ * Allowed to the same roles the KYC / Product Review pages admit — admin, ceo,
+ * sales_head and business_head (see middleware "/admin/kyc-review"). They own
+ * these queues and may remove the company's copy of a file from them; the wider
+ * sales roles (managers, executives) cannot even open the page. Removing here is
+ * the admin half of the multi-party delete, not a full purge.
  */
 import { eq } from "drizzle-orm";
 
@@ -22,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 export const DELETE = withErrorHandler(
   async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
-    const user = await requireRole(["admin", "ceo"]);
+    const user = await requireRole(["admin", "ceo", "sales_head", "business_head"]);
     const { id } = await params;
 
     const [lead] = await db
