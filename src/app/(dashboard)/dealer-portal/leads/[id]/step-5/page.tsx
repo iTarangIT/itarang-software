@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Loader2,
   Phone,
+  MessageSquare,
 } from "lucide-react";
 
 import {
@@ -200,7 +201,10 @@ export default function Step5Page() {
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
-  const [sending, setSending] = useState(false);
+  // Which channel is sending right now / delivered the last OTP (30 Nov: SMS
+  // option alongside the voice call).
+  const [sending, setSending] = useState<false | "sms" | "call">(false);
+  const [otpChannel, setOtpChannel] = useState<"sms" | "call" | null>(null);
   const [verifying, setVerifying] = useState(false);
   // OTP confirmed against the server but not yet consumed — gates the
   // "Validate & Confirm Dispatch" button so dispatch is a deliberate 2nd step.
@@ -376,19 +380,24 @@ export default function Step5Page() {
     }
   };
 
-  const handleSendOtp = async () => {
-    // The customer is about to approve a number over the phone, so there has
-    // to be a saved number for them to approve.
+  const handleSendOtp = async (channel: "sms" | "call") => {
+    // The customer is about to approve a number, so there has to be a saved
+    // number for them to approve.
     if (!productReady) {
-      setError("Save the product selection before calling the customer");
+      setError("Save the product selection before sending the customer the OTP");
       return;
     }
-    setSending(true);
+    setSending(channel);
     setError(null);
     try {
-      const res = await fetch(`/api/lead/${leadId}/step-5/send-otp`, { method: "POST" });
+      const res = await fetch(`/api/lead/${leadId}/step-5/send-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel }),
+      });
       const json = await res.json();
       if (json.success) {
+        setOtpChannel(json.data.deliveryStatus === "voice_call" ? "call" : json.data.deliveryStatus === "sms" ? "sms" : channel);
         setOtpSentTo(json.data.otpSentTo);
         setSecondsLeft(json.data.expiresInSeconds || 600);
         setOtpDigits(["", "", "", "", "", ""]);
@@ -986,7 +995,7 @@ export default function Step5Page() {
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
                 <p className="text-xs text-gray-500">
                   {productReady
-                    ? "Product saved. You can call the customer with the OTP."
+                    ? "Product saved. You can send the customer the OTP."
                     : "Save the product selection to unlock the customer OTP."}
                 </p>
                 <button
@@ -1004,36 +1013,52 @@ export default function Step5Page() {
         <section className="bg-white border-2 border-[#0047AB]/20 rounded-2xl p-6 shadow-sm">
           <SectionTitle icon={<Phone className="w-4 h-4" />} title="Customer OTP Confirmation" />
           <p className="text-xs text-gray-500 mb-5">
-            A call reads the customer a 6-digit OTP. Entering it accepts the loan terms.{" "}
+            The customer gets a 6-digit OTP by SMS or by a call. Entering it accepts the loan terms.{" "}
             <InfoTip>It also allows dispatch. You can&apos;t undo it after you submit.</InfoTip>
           </p>
 
           {!showOtpUi && (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex items-center gap-2 text-sm text-gray-700">
                 <Phone className="w-4 h-4 text-gray-400" />
-                Customer will be called on{" "}
+                Customer&apos;s number{" "}
                 <span className="font-bold font-mono">{data.phone ?? "—"}</span>
               </div>
-              <button
-                onClick={handleSendOtp}
-                disabled={sending}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0047AB] hover:bg-[#003580] text-white rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
-              >
-                {sending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Phone className="w-4 h-4" />
-                )}
-                {sending ? "Calling…" : "Call Customer with OTP"}
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  onClick={() => handleSendOtp("sms")}
+                  disabled={!!sending}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0047AB] hover:bg-[#003580] text-white rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
+                >
+                  {sending === "sms" ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <MessageSquare className="w-4 h-4" />
+                  )}
+                  {sending === "sms" ? "Sending…" : "Send OTP by SMS"}
+                </button>
+                <button
+                  onClick={() => handleSendOtp("call")}
+                  disabled={!!sending}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-white border-2 border-[#0047AB] text-[#0047AB] hover:bg-blue-50 rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
+                >
+                  {sending === "call" ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Phone className="w-4 h-4" />
+                  )}
+                  {sending === "call" ? "Calling…" : "Call Customer with OTP"}
+                </button>
+              </div>
             </div>
           )}
 
           {showOtpUi && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
-                <span className="text-gray-500">OTP called to:</span>
+                <span className="text-gray-500">
+                  {otpChannel === "sms" ? "OTP sent by SMS to:" : otpChannel === "call" ? "OTP called to:" : "OTP sent to:"}
+                </span>
                 <span className="font-bold font-mono text-gray-900">
                   {otpSentTo ?? data.phone}
                 </span>
@@ -1064,18 +1089,31 @@ export default function Step5Page() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-3 text-xs">
-                <button
-                  onClick={handleSendOtp}
-                  disabled={sending || resendCoolingDown || resendMaxedOut}
-                  className="text-[#0047AB] font-bold hover:underline disabled:opacity-50 disabled:no-underline disabled:text-gray-400"
-                >
-                  {resendMaxedOut
-                    ? "Max sends reached — try again later"
-                    : resendCoolingDown
-                      ? `Resend available in ${secondsLeft - 570}s`
-                      : "Resend OTP"}
-                </button>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                {resendMaxedOut ? (
+                  <span className="text-gray-400 font-bold">Max sends reached — try again later</span>
+                ) : resendCoolingDown ? (
+                  <span className="text-gray-400 font-bold">Resend available in {secondsLeft - 570}s</span>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => handleSendOtp("sms")}
+                      disabled={!!sending}
+                      className="inline-flex items-center gap-1 text-[#0047AB] font-bold hover:underline disabled:opacity-50 disabled:no-underline disabled:text-gray-400"
+                    >
+                      <MessageSquare className="w-3 h-3" />
+                      {sending === "sms" ? "Sending…" : "Resend by SMS"}
+                    </button>
+                    <button
+                      onClick={() => handleSendOtp("call")}
+                      disabled={!!sending}
+                      className="inline-flex items-center gap-1 text-[#0047AB] font-bold hover:underline disabled:opacity-50 disabled:no-underline disabled:text-gray-400"
+                    >
+                      <Phone className="w-3 h-3" />
+                      {sending === "call" ? "Calling…" : "Resend by call"}
+                    </button>
+                  </>
+                )}
                 <span className="text-gray-400">
                   {sendCount}/{maxSends} sends used
                 </span>

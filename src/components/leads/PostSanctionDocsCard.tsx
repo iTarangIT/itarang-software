@@ -7,7 +7,7 @@
 // renders what it is told. Renders nothing when the viewer has no access.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 
 interface PsdDoc {
   id: string;
@@ -35,11 +35,6 @@ interface PsdState {
   docs: PsdDoc[];
   error?: string;
 }
-
-const REQUIRED_LABEL: Record<string, string> = {
-  installation_photo: "Battery installation photo",
-  invoice: "Invoice",
-};
 
 function when(iso: string): string {
   try {
@@ -144,7 +139,6 @@ export default function PostSanctionDocsCard({
   if (hidden || !state) return null;
   if (!state.sanctioned && !showWhenNotSanctioned && state.docs.length === 0) return null;
 
-  const missing = state.summary.missing;
 
   return (
     <section
@@ -159,17 +153,17 @@ export default function PostSanctionDocsCard({
           <p className="text-xs text-gray-500 mt-1">
             {state.access === "view"
               ? "Uploaded by the dealer and iTarang after sanction."
-              : "Battery installation photos and the invoice, plus anything else the lender needs. The lender sees them as soon as you upload."}
+              : "Optional — if you have battery installation photos, the invoice or anything else for the lender, upload them here. iTarang and the lender see them as soon as you upload. Nothing is held up if you don't."}
           </p>
         </div>
         {state.sanctioned &&
-          (state.summary.complete ? (
+          (state.docs.length > 0 ? (
             <span className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-              <CheckCircle2 className="w-3 h-3" /> Required documents in
+              <CheckCircle2 className="w-3 h-3" /> {state.docs.length} file{state.docs.length === 1 ? "" : "s"} shared
             </span>
           ) : (
-            <span className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-              <AlertCircle className="w-3 h-3" /> Still needed: {missing.map((m) => REQUIRED_LABEL[m] ?? m).join(", ")}
+            <span className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 text-[11px] font-bold">
+              Optional
             </span>
           ))}
       </div>
