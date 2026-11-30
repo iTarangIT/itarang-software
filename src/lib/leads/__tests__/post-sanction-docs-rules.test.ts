@@ -25,13 +25,13 @@ describe("E-399 post-sanction documents — rules", () => {
     expect(isPostSanctionDocType(null)).toBe(false);
   });
 
-  it("summary: photos + invoice are required, other is optional", () => {
-    expect(summarize([]).missing).toEqual(["installation_photo", "invoice"]);
+  it("summary: every document is optional — nothing is ever missing", () => {
+    expect(summarize([]).missing).toEqual([]);
+    expect(summarize([]).complete).toBe(true);
     const s = summarize([{ doc_type: "installation_photo" }, { doc_type: "installation_photo" }, { doc_type: "other" }]);
     expect(s.counts).toEqual({ installation_photo: 2, invoice: 0, other: 1 });
-    expect(s.missing).toEqual(["invoice"]);
-    expect(s.complete).toBe(false);
-    expect(summarize([{ doc_type: "invoice" }, { doc_type: "installation_photo" }]).complete).toBe(true);
+    expect(s.missing).toEqual([]);
+    expect(s.complete).toBe(true);
   });
 
   const base = { userId: "u1", dealerOfFile: false, salespersonIds: [] as string[], lenderOfFile: false };

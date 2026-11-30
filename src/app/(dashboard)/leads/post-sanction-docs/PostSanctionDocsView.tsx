@@ -14,7 +14,7 @@ interface Item {
   lender: string | null;
   sanctionedAt: string | null;
   counts: { installation_photo: number; invoice: number; other: number };
-  complete: boolean;
+  fileCount: number;
 }
 
 function day(iso: string | null): string {
@@ -31,14 +31,14 @@ const STATUS: Record<string, string> = { loan_sanctioned: "Sanctioned", dispatch
 export default function PostSanctionDocsView({ focusLeadId }: { focusLeadId: string | null }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [setUp, setSetUp] = useState(true);
-  const [pendingOnly, setPendingOnly] = useState(false);
+  const [uploadedOnly, setUploadedOnly] = useState(false);
   const [open, setOpen] = useState<string | null>(focusLeadId);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await fetch(`/api/leads/post-sanction-docs${pendingOnly ? "?pending=1" : ""}`, { cache: "no-store" });
+      const res = await fetch(`/api/leads/post-sanction-docs${uploadedOnly ? "?uploaded=1" : ""}`, { cache: "no-store" });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || "Could not load the files.");
       setItems(json.items);
@@ -47,7 +47,7 @@ export default function PostSanctionDocsView({ focusLeadId }: { focusLeadId: str
       setError(e instanceof Error ? e.message : "Could not load the files.");
       setItems([]);
     }
-  }, [pendingOnly]);
+  }, [uploadedOnly]);
 
   useEffect(() => {
     void load();
@@ -65,8 +65,8 @@ export default function PostSanctionDocsView({ focusLeadId }: { focusLeadId: str
     <div className="space-y-3">
       <div className="flex items-center gap-3">
         <label className="inline-flex items-center gap-2 text-sm text-gray-700">
-          <input type="checkbox" checked={pendingOnly} onChange={(e) => setPendingOnly(e.target.checked)} />
-          Only files still missing photos or invoice
+          <input type="checkbox" checked={uploadedOnly} onChange={(e) => setUploadedOnly(e.target.checked)} />
+          Only files with documents uploaded (documents are optional)
         </label>
       </div>
       {!setUp && (
@@ -103,12 +103,12 @@ export default function PostSanctionDocsView({ focusLeadId }: { focusLeadId: str
               <div className="text-xs text-gray-600 whitespace-nowrap">
                 Photos {i.counts.installation_photo} · Invoice {i.counts.invoice} · Other {i.counts.other}
               </div>
-              {i.complete ? (
+              {i.fileCount > 0 ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                  <CheckCircle2 className="w-3 h-3" /> Done
+                  <CheckCircle2 className="w-3 h-3" /> {i.fileCount} file{i.fileCount === 1 ? "" : "s"}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">Pending</span>
+                <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-bold">None shared</span>
               )}
             </button>
             {open === i.leadId && (

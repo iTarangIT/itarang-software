@@ -17,8 +17,14 @@ export const POST_SANCTION_DOC_LABELS: Record<PostSanctionDocType, string> = {
   other: "Other document",
 };
 
-/** The two the lender always needs; "other" is optional. */
-export const REQUIRED_POST_SANCTION_TYPES: readonly PostSanctionDocType[] = ["installation_photo", "invoice"];
+/**
+ * Nothing is required (30 Nov 2026): post-sanction documents are OPTIONAL. If
+ * the dealer / salesperson uploads, the files are stored and shown to admin,
+ * Sales Head and the lender; if not, nothing waits on them and nobody is told
+ * something is "still needed". Kept as a list so a type can be made required
+ * again in one place.
+ */
+export const REQUIRED_POST_SANCTION_TYPES: readonly PostSanctionDocType[] = [];
 
 export const POST_SANCTION_MAX_FILES = 30;
 export const POST_SANCTION_MAX_BYTES = 50 * 1024 * 1024;

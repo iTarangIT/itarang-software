@@ -6,7 +6,8 @@
  *     they sent in (lead_dealer_reviews.initiated_by_user_id) or uploaded;
  *   • Admin / Sales Head / CEO / Business Head: every sanctioned file.
  * Newest sanction first, 200 max, with the installation-photo / invoice
- * counts. `?pending=1` keeps only files still missing a required document.
+ * counts. The documents are optional (30 Nov); `?uploaded=1` keeps only files
+ * that have at least one upload.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
   try {
     const user = await requireRole([...POST_SANCTION_PAGE_ROLES]);
     const staff = POST_SANCTION_STAFF_ROLES.has(String(user.role).toLowerCase());
-    const pendingOnly = req.nextUrl.searchParams.get("pending") === "1";
+    const uploadedOnly = req.nextUrl.searchParams.get("uploaded") === "1";
 
     const mine = staff
       ? sql`TRUE`
@@ -95,9 +96,9 @@ export async function GET(req: NextRequest) {
         lender: r.lender,
         sanctionedAt: r.sanctioned_at,
         counts: { installation_photo: Number(r.photos), invoice: Number(r.invoices), other: Number(r.others) },
-        complete: Number(r.photos) > 0 && Number(r.invoices) > 0,
+        fileCount: Number(r.photos) + Number(r.invoices) + Number(r.others),
       }))
-      .filter((i) => !pendingOnly || !i.complete);
+      .filter((i) => !uploadedOnly || i.fileCount > 0);
 
     return NextResponse.json({ ok: true, setUp, staff, items });
   } catch (err) {

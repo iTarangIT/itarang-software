@@ -337,7 +337,6 @@ export async function announcePostSanctionUpload(opts: {
       count: docs.length,
       docLabel,
       summary,
-      missing: summarize(all).missing.map((t) => POST_SANCTION_DOC_LABELS[t]),
       skipDealer: uploaderKind === "dealer",
       skipInitiator: uploaderKind === "salesperson",
       fromWaPhone: opts.fromWaPhone ?? null,

@@ -2754,10 +2754,11 @@ export async function notifyPostSanctionDocsRequested(p: {
   salespersonIds: string[];
 }) {
   const who = await leadLabel(p.leadId);
-  const ask = "Please upload the battery installation photos and the invoice (and anything else the lender needs).";
+  const ask =
+    "If you have the battery installation photos, the invoice or anything else for the lender, you can upload them (optional — nothing waits on it).";
   await emit({
     type: "loan.post_sanction_docs_requested",
-    title: "Upload post-sanction documents",
+    title: "Post-sanction documents (optional)",
     message: `${p.lenderName} sanctioned the loan for ${who}. ${ask}`,
     leadId: p.leadId,
     stage: "Step 5 · Post-sanction documents",
