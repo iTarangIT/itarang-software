@@ -1,4 +1,3 @@
--- migration-gate: held
 -- =============================================================================
 -- E-399 — Post-sanction documents (27 Nov 2026 task list, item 5).
 --
