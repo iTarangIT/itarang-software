@@ -234,7 +234,7 @@ export default function BulkUploadWizard() {
           <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-sm flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
             <span>
-              Only Admin, the Inventory Manager and the partner login can add stock for a dealer.
+              Only Admin, the Sales Head, the Inventory Manager and the partner login can add stock for a dealer.
               You can still view inventory.
             </span>
           </div>

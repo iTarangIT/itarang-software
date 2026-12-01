@@ -90,8 +90,9 @@ export default function AddInventoryItemPage() {
   // Inline error for live duplicate-serial check on blur.
   const [serialError, setSerialError] = useState<string | null>(null);
 
-  // ID 173: only Admin, Inventory Manager and partner add stock here; the
-  // Sales Head, Ops and the CEO keep viewing inventory but get a refusal.
+  // ID 173: only Admin, Sales Head, Inventory Manager and partner add stock
+  // here (Sales Head added 1 Dec); Ops and the CEO keep viewing inventory but
+  // get a refusal.
   const [uploadMode, setUploadMode] = useState<"any" | "own" | "none" | null>(null);
   useEffect(() => {
     fetch("/api/inventory/bulk-upload")
@@ -378,7 +379,7 @@ export default function AddInventoryItemPage() {
           ← Back to inventory
         </Link>
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-4 text-sm">
-          Only Admin, the Inventory Manager and the partner login can add stock for a dealer.
+          Only Admin, the Sales Head, the Inventory Manager and the partner login can add stock for a dealer.
           You can still view inventory.
         </div>
       </div>
