@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { decideStockTransfer, decideStockUpload, inventoryListScope, stockUploadMode } from "@/lib/inventory/stockUploadRules";
 
 describe("decideStockUpload (ID 173)", () => {
-    it("lets Admin, Inventory Manager and partner upload to any dealer", () => {
-        for (const role of ["admin", "inventory_manager", "partner"]) {
+    it("lets Admin, Sales Head, Inventory Manager and partner upload to any dealer", () => {
+        for (const role of ["admin", "inventory_manager", "partner", "sales_head"]) {
             expect(decideStockUpload({ role, requestedDealerId: "ACC-1", ownDealerCode: null })).toEqual({
                 ok: true,
                 dealerId: "ACC-1",
@@ -40,8 +40,8 @@ describe("decideStockUpload (ID 173)", () => {
         if (!d.ok) expect(d.status).toBe(403);
     });
 
-    it("refuses everyone else, Sales Head and Ops included", () => {
-        for (const role of ["sales_head", "ops_manager", "super_admin", "ceo", "inside_sales_rep", "asm", "user", "", null]) {
+    it("refuses everyone else, Ops included", () => {
+        for (const role of ["ops_manager", "super_admin", "ceo", "inside_sales_rep", "asm", "user", "", null]) {
             const d = decideStockUpload({ role, requestedDealerId: "ACC-1", ownDealerCode: "ACC-1" });
             expect(d.ok).toBe(false);
             if (!d.ok) expect(d.status).toBe(403);
@@ -52,15 +52,16 @@ describe("decideStockUpload (ID 173)", () => {
 describe("stockUploadMode (ID 173)", () => {
     it("maps roles to what the page offers", () => {
         expect(stockUploadMode("partner")).toBe("any");
+        expect(stockUploadMode("sales_head")).toBe("any");
         expect(stockUploadMode("dealer")).toBe("own");
-        expect(stockUploadMode("sales_head")).toBe("none");
+        expect(stockUploadMode("ops_manager")).toBe("none");
         expect(stockUploadMode(undefined)).toBe("none");
     });
 });
 
 describe("decideStockTransfer (ID 173)", () => {
-    it("lets Admin, Inventory Manager and partner move stock between any dealers", () => {
-        for (const role of ["admin", "inventory_manager", "partner"]) {
+    it("lets Admin, Sales Head, Inventory Manager and partner move stock between any dealers", () => {
+        for (const role of ["admin", "inventory_manager", "partner", "sales_head"]) {
             expect(
                 decideStockTransfer({ role, sourceDealerId: "ACC-1", targetDealerId: "ACC-2", ownDealerCode: null }),
             ).toEqual({ ok: true, sourceDealerId: "ACC-1", targetDealerId: "ACC-2", scope: "any" });
@@ -94,8 +95,8 @@ describe("decideStockTransfer (ID 173)", () => {
         if (!none.ok) expect(none.status).toBe(400);
     });
 
-    it("refuses everyone else, Sales Head and Ops included", () => {
-        for (const role of ["sales_head", "ops_manager", "super_admin", "ceo", "user", "", null]) {
+    it("refuses everyone else, Ops included", () => {
+        for (const role of ["ops_manager", "super_admin", "ceo", "user", "", null]) {
             const d = decideStockTransfer({ role, sourceDealerId: "ACC-1", targetDealerId: "ACC-2", ownDealerCode: "ACC-1" });
             expect(d.ok).toBe(false);
             if (!d.ok) expect(d.status).toBe(403);

@@ -6,9 +6,10 @@
  *
  * Decision (Kartik, 10 Oct): Admin, Inventory Manager and partner (Chirag,
  * via ID 174) for any dealer; a dealer login only for its own account;
- * everyone else refused — Sales Head and Ops included, although they keep
- * VIEWING Admin › Inventory (INVENTORY_ADMIN_ROLES in auth-utils.ts is the
- * view list and is deliberately not this one).
+ * everyone else refused. Updated 1 Dec: the Sales Head now also uploads
+ * (and transfers) stock for any dealer. Ops is still refused, although it
+ * keeps VIEWING Admin › Inventory (INVENTORY_ADMIN_ROLES in auth-utils.ts is
+ * the view list and is deliberately not this one).
  *
  * `super_admin` is in some older role lists but no login has it (checked on
  * database-1, 16 Oct), so it is not carried here.
@@ -22,6 +23,7 @@ export const STOCK_UPLOAD_ANY_DEALER_ROLES: ReadonlySet<string> = new Set([
     "admin",
     "inventory_manager",
     "partner",
+    "sales_head",
 ]);
 
 /**
@@ -99,7 +101,7 @@ export function decideStockUpload(input: {
     return {
         ok: false,
         status: 403,
-        message: "Only Admin, the Inventory Manager, the partner login or the dealer itself can add stock.",
+        message: "Only Admin, the Sales Head, the Inventory Manager, the partner login or the dealer itself can add stock.",
     };
 }
 
@@ -107,7 +109,8 @@ export function decideStockUpload(input: {
  * Whether this role may submit a stock transfer at all — what the Transfer
  * page uses to show or hide its form. Same rule decideStockTransfer() applies
  * on the server (any role it does not refuse outright), so the page and the
- * API cannot drift: Sales Head and Ops keep the transfer list but no form.
+ * API cannot drift: Ops keeps the transfer list but no form (the Sales Head
+ * now gets the form, 1 Dec).
  */
 export function canSubmitStockTransfer(role: string | null | undefined): boolean {
     return stockUploadMode(role) !== "none";
@@ -120,10 +123,10 @@ export type StockTransferDecision =
 /**
  * Decide one stock transfer (Admin › Inventory › Transfer). Same rule as an
  * upload, because a transfer puts serials into the target dealer's stock (the
- * target's acknowledgement rewrites inventory.dealer_id): Admin, Inventory
- * Manager and partner from any dealer to any dealer; a dealer only out of its
- * own stock; everyone else refused — Sales Head and Ops included, although
- * they keep the transfer list view.
+ * target's acknowledgement rewrites inventory.dealer_id): Admin, Sales Head,
+ * Inventory Manager and partner from any dealer to any dealer; a dealer only
+ * out of its own stock; everyone else refused — Ops included, although it
+ * keeps the transfer list view.
  */
 export function decideStockTransfer(input: {
     role: string | null | undefined;
@@ -136,7 +139,7 @@ export function decideStockTransfer(input: {
         return {
             ok: false,
             status: 403,
-            message: "Only Admin, the Inventory Manager, the partner login or the dealer itself can move stock.",
+            message: "Only Admin, the Sales Head, the Inventory Manager, the partner login or the dealer itself can move stock.",
         };
     }
     const source = (input.sourceDealerId ?? "").trim();
