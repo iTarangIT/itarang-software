@@ -2268,10 +2268,12 @@ export async function startCallCostBackfillTicker() {
 }
 
 /**
- * Priya KPI task 5 — the AI dialer quality readout: one row per dialling day
- * (dials, humans, complete conversations per 100 dials, humans gone in 15 s,
- * inbound answered) emailed to Settings › Dialer alerts, once a day from
- * 19:20 IST (dialling ends at 19:00). A 5-minute tick claims the day in
+ * Priya KPI task 5 — the AI dialer daily report, emailed to Settings › Dialer
+ * alerts once a day from 19:20 IST (dialling ends at 19:00). Since 3 Dec 2026
+ * it is one "Current Campaign Snapshot" per active campaign (funnel, outcomes,
+ * retries, drops, quality KPIs vs the previous day, AI-written issues and
+ * actions — src/lib/ai-dialer/readout/campaignSnapshot*.ts), not one
+ * all-campaigns table. A 5-minute tick claims the day in
  * digest_runs (kind 'ai_dialer_readout'). Off with ENABLE_AI_DIALER_READOUT=0;
  * like every job send, suppressed off the live site.
  */
@@ -2287,8 +2289,10 @@ export async function startAiDialerReadoutTicker() {
     inFlight = true;
     try {
       const { runOncePerIstDay } = await import("@/lib/runtime/dailyJob");
-      const { runNightlyReadout } = await import("@/lib/ai-dialer/readout/readoutQuery");
-      const r = await runOncePerIstDay("ai_dialer_readout", { hour: 19, minute: 20 }, () => runNightlyReadout());
+      // 3 Dec 2026: the all-campaigns readout became one "Current Campaign
+      // Snapshot" email per active campaign. Same digest_runs kind and time.
+      const { runDailyCampaignSnapshots } = await import("@/lib/ai-dialer/readout/campaignSnapshotQuery");
+      const r = await runOncePerIstDay("ai_dialer_readout", { hour: 19, minute: 20 }, () => runDailyCampaignSnapshots());
       if (r.ran) console.log(`[instrumentation:ai-dialer-readout] ${r.istDate}: ${JSON.stringify(r.counts)}`);
     } catch (err) {
       console.error(

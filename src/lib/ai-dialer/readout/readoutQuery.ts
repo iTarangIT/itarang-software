@@ -9,7 +9,7 @@
 // Read-only except for the email. Days before E-373 have no rows until
 // scripts/backfill-dial-dispositions.ts has been run for them.
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hasDialDispositionTables } from "@/lib/ai/storage/dialDisposition";
 import { hasInboundTable } from "../inbound";
@@ -28,6 +28,17 @@ export function istDayAgo(now: Date, daysAgo: number): string {
 
 /** Every dial (both directions) on one IST day, with what the defect flags need. */
 export async function readoutDialsForDay(day: string): Promise<ReadoutDial[]> {
+    return readoutDials(sql`(d.dialled_at AT TIME ZONE 'Asia/Kolkata')::date = ${day}::date`);
+}
+
+/** One campaign's dials with from < dialled_at <= to (the daily campaign snapshot). */
+export async function readoutDialsForCampaign(campaignId: string, from: Date, to: Date): Promise<ReadoutDial[]> {
+    return readoutDials(
+        sql`d.campaign_id = ${campaignId} AND d.dialled_at > ${from.toISOString()}::timestamptz AND d.dialled_at <= ${to.toISOString()}::timestamptz`,
+    );
+}
+
+async function readoutDials(where: SQL): Promise<ReadoutDial[]> {
     if (!(await hasDialDispositionTables())) return [];
     const r = rowsOf<{
         direction: string;
@@ -45,7 +56,7 @@ export async function readoutDialsForDay(day: string): Promise<ReadoutDial[]> {
                    acl.transcript, to_jsonb(acl) -> 'transcript_turns' AS turns
               FROM ai_dial_dispositions d
               LEFT JOIN ai_call_logs acl ON acl.call_id = d.dial_key
-             WHERE (d.dialled_at AT TIME ZONE 'Asia/Kolkata')::date = ${day}::date
+             WHERE ${where}
         `),
     );
     return r.map((x) => ({
@@ -86,7 +97,7 @@ export async function buildReadout(now: Date = new Date(), days = 7): Promise<Re
 }
 
 /** Everyone on Settings › Dialer alerts, as email addresses (users + extras). */
-async function readoutRecipients(): Promise<string[]> {
+export async function readoutRecipients(): Promise<string[]> {
     const s = await getDialerAlertSettings();
     const users = s.userIds.length
         ? rowsOf<{ email: string }>(
