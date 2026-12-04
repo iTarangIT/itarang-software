@@ -17,10 +17,13 @@ export const dynamic = "force-dynamic";
 export default async function VisitCapturePage({
     searchParams,
 }: {
-    searchParams: Promise<{ lead?: string; account?: string }>;
+    searchParams: Promise<{ lead?: string; account?: string; next?: string }>;
 }) {
     const user = await requireAuth();
     const sp = await searchParams;
+    // E-401 PJP: "Check-in" opens this page and wants to come back to the plan. A
+    // relative path only — never an absolute URL someone pasted into the link.
+    const next = sp.next && /^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(sp.next) && !sp.next.startsWith("//") ? sp.next : null;
     const shell = (body: React.ReactNode) => (
         <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
             <h1 className="text-xl font-semibold text-gray-900">Log a visit</h1>
@@ -53,7 +56,7 @@ export default async function VisitCapturePage({
             segments: string[];
         }>;
         if (!lead) return refuse("That lead was not found.", "/");
-        const back = leadHrefFor(user.role, lead.id);
+        const back = next ?? leadHrefFor(user.role, lead.id);
         if (lead.current_owner_id !== user.id) return refuse("Only the lead's owner can log a visit on it.", back);
         return shell(
             <LeadVisitCapture
@@ -71,7 +74,7 @@ export default async function VisitCapturePage({
               FROM accounts a LEFT JOIN account_ownership ao ON ao.account_id = a.id
              WHERE a.id = ${sp.account}
         `)) as unknown as Array<{ id: string; name: string; owner_id: string | null }>;
-        const back = `/my-dealers/${encodeURIComponent(sp.account)}`;
+        const back = next ?? `/my-dealers/${encodeURIComponent(sp.account)}`;
         if (!acct) return refuse("Dealer not found.", "/my-dealers");
         const ok = mayLogAccountVisit({ userId: user.id, ownerId: acct.owner_id, teamIds: await getTeamMemberIds(user.id), role: user.role });
         if (!ok) return refuse("Only this dealer's owner or their manager can log a visit here.", back);

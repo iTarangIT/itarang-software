@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  CalendarCheck,
   LayoutDashboard,
   Store,
   UserPlus,
@@ -2383,6 +2384,8 @@ const roleNavigation: Record<string, any[]> = {
         },
         // E-307 — Ecofy leads the Sales Head assigned to this ASM + the calculator.
         ecofyWorkerSubnav("asm", "/asm"),
+        // E-401 — the week's dealer plan (PJP), day by day.
+        { id: "asm-pjp", label: "PJP", icon: CalendarCheck, href: "/asm/pjp" },
         // ID 5 — the dealers this user owns, with "Order placed".
         { id: "asm-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.

@@ -98,6 +98,7 @@ describe("log_visit proposals (UC-01)", () => {
             // Already Under_Discussion, and the ASM stated the interest: nothing auto.
             interest: "hot", status_to: null, lost: null, auto: { status: false, interest: false }, photos: [], gps: null, proof: null,
             business_type: null, segments: [], // the lead is already typed (mock): nothing to write
+            pjp_stop_id: null, // E-401: no PJP stop named (the Check-in tap sets it)
         });
         expect(a.preview).toMatchObject({ title: "Log visit — ABC Traders", resets_idle_clock: true, warning: null, needs_second_confirm: false });
         expect(a.preview.lines).toEqual([
@@ -347,6 +348,7 @@ describe("gate 5 appliers (run inside the executor's transaction)", () => {
             {
                 leadId: "DL-1042", asmId: "asm-1", visit_status: "visited", visit_outcome: "productive",
                 actual_visit_date: "2026-09-24", visit_remarks: "owner Ramesh", next_action: "next_visit", next_visit_date: "2026-09-25",
+                pjpStopId: null,
             },
             { tx: TX },
         );

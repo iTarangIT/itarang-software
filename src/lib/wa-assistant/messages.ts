@@ -53,6 +53,9 @@ export const HANDLING = [
     // E-396 — a done visit's proof: the location pin, then the camera Flow photo.
     "visit_pin",
     "visit_photo",
+    // E-401 — a PJP tap (ast:pjp:…) and the typed "PJP" entry.
+    "tap_pjp",
+    "pjp_text",
     "error",
 ] as const;
 export type Handling = (typeof HANDLING)[number];
@@ -129,7 +132,7 @@ export async function applyStatus(wamid: string, status: string): Promise<boolea
 export async function recordOutbound(o: {
     waPhone: string;
     userId: string | null;
-    type: "text" | "buttons" | "list" | "location_request" | "flow";
+    type: "text" | "buttons" | "list" | "location_request" | "flow" | "template";
     text: string;
     wamid: string | null;
     error?: string | null;
@@ -184,6 +187,21 @@ export async function pendingCardIsLatest(userId: string): Promise<boolean> {
                  ORDER BY created_at DESC LIMIT 1) last
           JOIN assistant_actions a ON a.id = last.action_id
          WHERE a.user_id = ${userId}::uuid AND a.status = 'pending' AND a.expires_at > now()
+    `);
+    return rows.length > 0;
+}
+
+/**
+ * E-401: did this number write to us in the last 24 hours? Inside Meta's
+ * customer-service window an interactive push may go out; outside it only an
+ * approved template may (pjpPush.ts).
+ */
+export async function hasInboundWithin24h(waPhone: string): Promise<boolean> {
+    const rows = await db.execute<{ one: number }>(sql`
+        SELECT 1 AS one FROM assistant_wa_messages
+         WHERE direction = 'in' AND wa_phone = ${waPhone}
+           AND created_at > now() - interval '24 hours'
+         LIMIT 1
     `);
     return rows.length > 0;
 }

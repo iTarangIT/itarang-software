@@ -22,6 +22,12 @@ const Schema = z.object({
         .default("v21.0"),
     /** Display only: the number shown on the Link WhatsApp page. */
     WA_ASSIST_DISPLAY_NUMBER: z.string().optional(),
+    /**
+     * E-401: the approved utility templates the PJP pushes use outside the
+     * 24-hour window — "week_prompt=pjp_week_prompt:en,today=pjp_today:en,…".
+     * A kind without one is skipped (logged) outside the window.
+     */
+    WA_ASSIST_PJP_TEMPLATES: z.string().optional(),
 });
 
 export type WaAssistEnv = z.infer<typeof Schema>;
@@ -39,6 +45,7 @@ export function readWaAssistEnv(source: NodeJS.ProcessEnv = process.env): WaAssi
         WA_ASSIST_VERIFY_TOKEN: source.WA_ASSIST_VERIFY_TOKEN || undefined,
         WA_ASSIST_GRAPH_VERSION: source.WA_ASSIST_GRAPH_VERSION || undefined,
         WA_ASSIST_DISPLAY_NUMBER: source.WA_ASSIST_DISPLAY_NUMBER || undefined,
+        WA_ASSIST_PJP_TEMPLATES: source.WA_ASSIST_PJP_TEMPLATES || undefined,
     });
     if (parsed.success) return { ok: true, env: parsed.data };
     return {
@@ -51,6 +58,26 @@ export class WaAssistConfigError extends Error {
     constructor(problems: string[]) {
         super(`WhatsApp Assistant is not configured: ${problems.join("; ")}`);
     }
+}
+
+export const PJP_TEMPLATE_KINDS = ["week_prompt", "today", "tomorrow", "eod"] as const;
+export type PjpTemplateKind = (typeof PJP_TEMPLATE_KINDS)[number];
+export type PjpTemplate = { name: string; language: string };
+
+/**
+ * E-401: "week_prompt=pjp_week_prompt:en,today=pjp_today" → per kind
+ * { name, language } (language defaults to "en"). Unknown kinds and malformed
+ * entries are ignored. Pure.
+ */
+export function parsePjpTemplates(raw: string | undefined): Partial<Record<PjpTemplateKind, PjpTemplate>> {
+    const out: Partial<Record<PjpTemplateKind, PjpTemplate>> = {};
+    for (const part of (raw ?? "").split(",")) {
+        const m = /^\s*([a-z_]+)\s*=\s*([a-z0-9_]+)(?::([a-zA-Z_]{2,10}))?\s*$/.exec(part);
+        if (!m) continue;
+        if (!(PJP_TEMPLATE_KINDS as readonly string[]).includes(m[1]!)) continue;
+        out[m[1] as PjpTemplateKind] = { name: m[2]!, language: m[3] ?? "en" };
+    }
+    return out;
 }
 
 /** Throws WaAssistConfigError when misconfigured. */

@@ -22,6 +22,15 @@ import { updateLeadApplier } from "./tools/write/updateLead";
 import { recordReinquiryApplier } from "./tools/write/recordReinquiry";
 
 import { createAccountQuoteApplier } from "./tools/write/createAccountQuote";
+import {
+    addPjpStopApplier,
+    dropPjpStopApplier,
+    movePjpStopApplier,
+    recordPjpOutcomeApplier,
+    savePjpWeekApplier,
+    setPjpDayOffApplier,
+    setPjpPurposeApplier,
+} from "./tools/pjp/write";
 
 export const APPLIERS: Readonly<Record<WriteToolName, Applier<unknown>>> = Object.freeze({
     log_call: logCallApplier,
@@ -42,4 +51,12 @@ export const APPLIERS: Readonly<Record<WriteToolName, Applier<unknown>>> = Objec
     update_lead: updateLeadApplier,
     record_reinquiry: recordReinquiryApplier,
     create_account_quote: createAccountQuoteApplier,
+    // E-401 — PJP.
+    save_pjp_week: savePjpWeekApplier,
+    add_pjp_stop: addPjpStopApplier,
+    drop_pjp_stop: dropPjpStopApplier,
+    move_pjp_stop: movePjpStopApplier,
+    set_pjp_purpose: setPjpPurposeApplier,
+    set_pjp_day_off: setPjpDayOffApplier,
+    record_pjp_outcome: recordPjpOutcomeApplier,
 });

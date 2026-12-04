@@ -238,6 +238,13 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     cronPaths: [],
     runner: { kind: "ticker", job: "wa-assistant-sweep", everyMs: MIN, offSwitch: "ENABLE_WA_ASSIST_SWEEP" },
   },
+  {
+    id: "pjp",
+    title: "PJP: ASM plan pushes and nightly sweep",
+    what: "Mon 09:00 week prompt, 07:00 today's stops, 19:00 end-of-day reasons + tomorrow's confirm (WhatsApp Assistant number); 00:10 planned → not visited, Saturday closes the week. Idle until E-401 is applied.",
+    cronPaths: [],
+    runner: { kind: "ticker", job: "pjp", everyMs: 5 * MIN, dailyKind: "pjp_today", dailyAt: "00:10 / 07:00 / Mon 09:00 / 19:00 IST", offSwitch: "ENABLE_PJP_JOBS" },
+  },
 
   // ── Emails and reports ───────────────────────────────────────────────────
   {

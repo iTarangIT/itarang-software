@@ -35,6 +35,8 @@ import { updateLead } from "./tools/write/updateLead";
 import { recordReinquiryTool } from "./tools/write/recordReinquiry";
 import { accountVisitLink, getAccountDetails, myDealers } from "./tools/accounts";
 import { createAccountQuote } from "./tools/write/createAccountQuote";
+import { findDealer, getLastVisit, getPjp, getPjpSuggestions, pjpCheckinLink } from "./tools/pjp/read";
+import { addPjpStop, dropPjpStop, movePjpStop, recordPjpOutcome, savePjpWeek, setPjpDayOff, setPjpPurpose } from "./tools/pjp/write";
 
 const FACTORIES: Readonly<Record<ToolName, ToolFactory>> = Object.freeze({
     my_queue: myQueue,
@@ -66,6 +68,19 @@ const FACTORIES: Readonly<Record<ToolName, ToolFactory>> = Object.freeze({
     get_account_details: getAccountDetails,
     account_visit_link: accountVisitLink,
     create_account_quote: createAccountQuote,
+    // E-401 — PJP (ASM only, see ROLE_TOOLS).
+    get_pjp: getPjp,
+    get_pjp_suggestions: getPjpSuggestions,
+    find_dealer: findDealer,
+    get_last_visit: getLastVisit,
+    pjp_checkin_link: pjpCheckinLink,
+    save_pjp_week: savePjpWeek,
+    add_pjp_stop: addPjpStop,
+    drop_pjp_stop: dropPjpStop,
+    move_pjp_stop: movePjpStop,
+    set_pjp_purpose: setPjpPurpose,
+    set_pjp_day_off: setPjpDayOff,
+    record_pjp_outcome: recordPjpOutcome,
 });
 
 /**
@@ -92,6 +107,9 @@ export const ROLE_TOOLS: Readonly<Record<AssistantRole, readonly ToolName[]>> = 
         "product_catalogue", "quote_status", "create_quote", "send_quote", "withdraw_quote",
         "read_document", "attach_document", "update_lead",
         "my_dealers", "get_account_details", "account_visit_link", "create_account_quote",
+        // E-401 — PJP: the ASM's own weekly plan. Not for ISRs (they have no field plan).
+        "get_pjp", "get_pjp_suggestions", "find_dealer", "get_last_visit", "pjp_checkin_link",
+        "save_pjp_week", "add_pjp_stop", "drop_pjp_stop", "move_pjp_stop", "set_pjp_purpose", "set_pjp_day_off", "record_pjp_outcome",
     ] as const),
 });
 
