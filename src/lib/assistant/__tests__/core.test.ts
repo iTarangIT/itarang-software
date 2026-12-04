@@ -434,6 +434,16 @@ describe("sanitizeResult", () => {
         expect(redactText("id 919812345678")).toBe("id [redacted]");
         expect(redactDeep({ note: ["PAN abcde1234f"] })).toEqual({ note: ["PAN [redacted]"] });
     });
+
+    it("a CRM record id keeps its digits, in text and in links (the PJP check-in link, 4 Dec)", () => {
+        const url = "https://crm.itarang.com/visits/capture?lead=DL-1795525594615-WkNXjJ2O&next=%2Fasm%2Fpjp";
+        expect(redactText(url)).toBe(url);
+        expect(redactText("stop DL-1795525594615-WkNXjJ2O aur ACC-20261204-9f3ab1c2 dekho")).toBe("stop DL-1795525594615-WkNXjJ2O aur ACC-20261204-9f3ab1c2 dekho");
+        // Still masked: a long number that is not shaped like an id.
+        expect(redactText("acct 1795525594615 hai")).toBe("acct [redacted] hai");
+        expect(redactText("x-1795525594615 hai")).toBe("x-[redacted] hai");
+        expect(redactDeep({ kind: "link", url, note: "aadhaar 2345 6789 0123" })).toEqual({ kind: "link", url, note: "aadhaar [redacted]" });
+    });
 });
 
 // ── Memory ──────────────────────────────────────────────────────────────────

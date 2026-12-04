@@ -32,11 +32,23 @@ const RULES: [RegExp, string][] = [
 
 const LONG_NUMBER = /(\+?)(\d{9,18})/g;
 
+/**
+ * A CRM record id: `DL-1795525594615-WkNXjJ2O`, `ACC-20261204-9f3a…` — a letter
+ * prefix, a hyphen, the digits, a hyphen, the random tail. The digit run is a
+ * timestamp, not a number about a person, and masking it breaks every link
+ * that carries the id (the PJP check-in link did, 4 Dec).
+ */
+function isRecordId(s: string, start: number, end: number): boolean {
+    return /[A-Za-z]-$/.test(s.slice(Math.max(0, start - 2), start)) && /^-[A-Za-z0-9]/.test(s.slice(end, end + 2));
+}
+
 function maskLongNumbers(s: string): string {
-    return s.replace(LONG_NUMBER, (whole, plus: string, digits: string) => {
+    return s.replace(LONG_NUMBER, (whole, plus: string, digits: string, offset: number) => {
         const mobile = /^[6-9]\d{9}$/.test(digits);
         const plus91Mobile = plus === "+" && /^91[6-9]\d{9}$/.test(digits);
-        return mobile || plus91Mobile ? whole : `${plus}${MASK}`;
+        if (mobile || plus91Mobile) return whole;
+        if (!plus && isRecordId(s, offset, offset + whole.length)) return whole;
+        return `${plus}${MASK}`;
     });
 }
 
@@ -47,7 +59,7 @@ export function redactText(s: string): string {
 }
 
 /** Keys whose values are identifiers or links, never free text. */
-const EXEMPT_KEYS = new Set(["id", "lead_id", "action_id", "crm_url", "phone", "owner_id", "tab"]);
+const EXEMPT_KEYS = new Set(["id", "lead_id", "action_id", "crm_url", "url", "phone", "owner_id", "tab", "stop_id", "plan_id", "account_id", "dealer_lead_id", "visit_id"]);
 
 /** Scrub every string leaf of a JSON-ish value, except the exempt keys. */
 export function redactDeep<T>(value: T, key?: string): T {
