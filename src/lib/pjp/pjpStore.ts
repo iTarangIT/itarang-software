@@ -155,7 +155,8 @@ export type DealerHit = {
 };
 
 export type Suggestion = {
-    kind: "pending" | "due" | "stale";
+    /** pending = not visited last week · due = a visit booked this week · next = a "next visit" date from the last visit · stale = own dealer, 30+ days */
+    kind: "pending" | "due" | "next" | "stale";
     account_id: string | null;
     dealer_lead_id: string | null;
     dealer_name: string;
@@ -782,7 +783,7 @@ export async function findDealers(user: { id: string; role: string }, query: str
 export async function suggestions(user: { id: string; role: string }, weekStart: string): Promise<Suggestion[]> {
     const { start, end } = weekOf(weekStart);
     const prev = weekOf(new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)).start;
-    const [pending, due, dealers] = await Promise.all([
+    const [pending, due, next, dealers, planned] = await Promise.all([
         db.execute<{ account_id: string | null; dealer_lead_id: string | null; dealer_name: string | null; purpose: PjpPurpose; planned_date: string; skip_reason: string | null }>(sql`
             SELECT s.account_id, s.dealer_lead_id, s.dealer_name, s.purpose, s.planned_date::text AS planned_date, s.skip_reason
               FROM pjp_plan_stops s JOIN pjp_plans p ON p.id = s.plan_id
@@ -803,8 +804,28 @@ export async function suggestions(user: { id: string; role: string }, weekStart:
              ORDER BY v.scheduled_date
              LIMIT 10
         `),
+        // 5 Dec — the "next visit" date the ASM wrote on the last done visit falls in this week.
+        db.execute<{ dealer_lead_id: string | null; account_id: string | null; name: string | null; next_visit_date: string }>(sql`
+            SELECT DISTINCT ON (COALESCE(to_jsonb(v) ->> 'account_id', v.dealer_lead_id))
+                   v.dealer_lead_id, to_jsonb(v) ->> 'account_id' AS account_id,
+                   COALESCE(a.business_entity_name, NULLIF(dl.shop_name, ''), dl.dealer_name) AS name,
+                   v.next_visit_date::text AS next_visit_date
+              FROM lead_visits v
+              LEFT JOIN dealer_leads dl ON dl.id = v.dealer_lead_id
+              LEFT JOIN accounts a ON a.id = (to_jsonb(v) ->> 'account_id')
+             WHERE v.asm_id = ${user.id} AND v.visit_status = 'visited'
+               AND v.next_visit_date BETWEEN ${start}::date AND ${end}::date
+             ORDER BY COALESCE(to_jsonb(v) ->> 'account_id', v.dealer_lead_id), v.actual_visit_date DESC NULLS LAST
+             LIMIT 10
+        `),
         myDealerRows(user).then((r) => r.rows.filter((a) => a.account_id && a.scope === "own" && a.not_visited_30).slice(0, 10)),
+        // Already on this week's plan (any live stop): not a suggestion any more.
+        db.execute<{ account_id: string | null; dealer_lead_id: string | null }>(sql`
+            SELECT s.account_id, s.dealer_lead_id FROM pjp_plan_stops s JOIN pjp_plans p ON p.id = s.plan_id
+             WHERE p.owner_user_id = ${user.id} AND p.period_start = ${start}::date AND s.plan_status <> 'not_visited'
+        `),
     ]);
+    const onPlan = new Set(rowsOf<{ account_id: string | null; dealer_lead_id: string | null }>(planned).map((s) => s.account_id ?? `L:${s.dealer_lead_id}`));
     const out: Suggestion[] = [];
     for (const s of rowsOf<{ account_id: string | null; dealer_lead_id: string | null; dealer_name: string | null; purpose: PjpPurpose; planned_date: string; skip_reason: string | null }>(pending)) {
         out.push({ kind: "pending", account_id: s.account_id, dealer_lead_id: s.dealer_lead_id, dealer_name: s.dealer_name ?? "Dealer", purpose: s.purpose, date: s.planned_date, note: `pichhle hafte reh gaya${s.skip_reason ? ` (${s.skip_reason})` : ""}` });
@@ -812,10 +833,20 @@ export async function suggestions(user: { id: string; role: string }, weekStart:
     for (const v of rowsOf<{ dealer_lead_id: string | null; account_id: string | null; name: string | null; scheduled_date: string }>(due)) {
         out.push({ kind: "due", account_id: v.account_id, dealer_lead_id: v.account_id ? null : v.dealer_lead_id, dealer_name: v.name ?? "Dealer", purpose: null, date: v.scheduled_date, note: `visit booked ${v.scheduled_date}` });
     }
+    for (const v of rowsOf<{ dealer_lead_id: string | null; account_id: string | null; name: string | null; next_visit_date: string }>(next)) {
+        out.push({ kind: "next", account_id: v.account_id, dealer_lead_id: v.account_id ? null : v.dealer_lead_id, dealer_name: v.name ?? "Dealer", purpose: null, date: v.next_visit_date, note: `next visit due ${v.next_visit_date}` });
+    }
     for (const a of dealers) {
         out.push({ kind: "stale", account_id: a.account_id, dealer_lead_id: null, dealer_name: a.dealer, purpose: null, date: a.last_visit_date, note: a.last_visit_date ? `last visit ${a.last_visit_date}` : "kabhi visit nahi hua" });
     }
-    return out;
+    // One row per dealer, and none that is already planned this week.
+    const seen = new Set<string>();
+    return out.filter((s) => {
+        const key = s.account_id ?? `L:${s.dealer_lead_id}`;
+        if (onPlan.has(key) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }
 
 /** The revisit card: the last visit to this dealer and what was pending. */

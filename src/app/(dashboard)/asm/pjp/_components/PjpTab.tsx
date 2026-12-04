@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRightLeft, ChevronLeft, ChevronRight, History, Lock, Plus } from "lucide-react";
+import { ArrowRightLeft, ChevronLeft, ChevronRight, History, Lock, Plus, X } from "lucide-react";
 import { STATUS_LABEL, type TransferRequestStatus } from "@/lib/leads/transferRequestRules";
 import {
     LOCK_MESSAGE,
@@ -163,7 +163,7 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
             {canEdit ? <TransferRequestsNote onAdd={(p) => setSheet({ kind: "add", prefill: p })} /> : null}
 
             {/* Suggestions (empty week only) */}
-            {data && canEdit && empty && data.suggestions.length > 0 ? (
+            {data && canEdit && data.suggestions.length > 0 ? (
                 <SuggestionsCard rows={data.suggestions} onAdd={(s) => setSheet({ kind: "add", prefill: s })} />
             ) : null}
             {data && !canEdit && empty ? <p className="text-sm text-gray-500">No plan for this week yet. PJP is planned by the ASM in their own login.</p> : null}
@@ -244,6 +244,7 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
                 open={sheet?.kind === "add"}
                 onClose={() => setSheet(null)}
                 days={days}
+                suggestions={data?.suggestions ?? []}
                 initialDate={sheet?.kind === "add" ? (sheet.date ?? (selected?.lock === "open" ? selected.date : null)) : null}
                 prefill={sheet?.kind === "add" ? (sheet.prefill ?? null) : null}
                 onSaved={refresh}
@@ -392,8 +393,30 @@ function TransferRequestsNote({ onAdd }: { onAdd: (p: Prefill) => void }) {
         retry: false,
         staleTime: 30_000,
     });
-    const rows = (q.data?.rows ?? []).filter((r) => r.status !== "cancelled").slice(0, 6);
+    // 5 Dec — the × in the corner hides the card for the requests shown now (remembered in this
+    // browser); a new request, or a decision on a pending one, brings it back.
+    const DISMISS_KEY = "pjp-transfer-note-dismissed";
+    const [dismissed, setDismissed] = useState<string[]>([]);
+    useEffect(() => {
+        try {
+            setDismissed(JSON.parse(window.localStorage.getItem(DISMISS_KEY) ?? "[]") as string[]);
+        } catch {
+            setDismissed([]);
+        }
+    }, []);
+    const rows = (q.data?.rows ?? [])
+        .filter((r) => r.status !== "cancelled" && !dismissed.includes(`${r.id}:${r.status}`))
+        .slice(0, 6);
     if (!q.data?.enabled || rows.length === 0) return null;
+    const dismiss = () => {
+        const next = [...dismissed, ...rows.map((r) => `${r.id}:${r.status}`)].slice(-50);
+        setDismissed(next);
+        try {
+            window.localStorage.setItem(DISMISS_KEY, JSON.stringify(next));
+        } catch {
+            /* private mode — the card simply comes back next visit */
+        }
+    };
     const tone: Record<TransferRequestStatus, string> = {
         pending: "bg-sky-100 text-sky-800",
         approved: "bg-emerald-100 text-emerald-800",
@@ -401,8 +424,17 @@ function TransferRequestsNote({ onAdd }: { onAdd: (p: Prefill) => void }) {
         cancelled: "bg-gray-100 text-gray-600",
     };
     return (
-        <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-violet-900">
+        <div className="relative rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+            <button
+                type="button"
+                onClick={dismiss}
+                aria-label="Hide these transfer requests"
+                title="Hide (comes back when something new happens)"
+                className="absolute right-2 top-2 rounded-md p-1.5 text-violet-700 hover:bg-violet-100"
+            >
+                <X className="h-4 w-4" />
+            </button>
+            <h2 className="flex items-center gap-1.5 pr-8 text-sm font-semibold text-violet-900">
                 <ArrowRightLeft className="h-4 w-4" /> Lead transfer requests
             </h2>
             <ul className="mt-2 divide-y divide-violet-100">
@@ -439,7 +471,8 @@ function TransferRequestsNote({ onAdd }: { onAdd: (p: Prefill) => void }) {
 function SuggestionsCard({ rows, onAdd }: { rows: Suggestion[]; onAdd: (p: Prefill) => void }) {
     return (
         <section className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
-            <h2 className="text-sm font-semibold text-sky-900">Suggestions for this week</h2>
+            <h2 className="text-sm font-semibold text-sky-900">Suggested visits this week</h2>
+            <p className="text-xs text-sky-800/80">Not visited last week, visits booked or due this week, and dealers not seen for 30 days — none of them on the plan yet.</p>
             <ul className="mt-2 divide-y divide-sky-100">
                 {rows.slice(0, 8).map((s, i) => {
                     const kind = s.account_id ? "account" : "lead";
