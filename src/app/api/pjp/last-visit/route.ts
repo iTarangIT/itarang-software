@@ -1,12 +1,12 @@
 // GET /api/pjp/last-visit?account=|lead=  — the revisit card: last visit + what was pending.
 import { withErrorHandler, errorResponse } from "@/lib/api-utils";
-import { notConfigured, ok, pjpOn, pjpViewer } from "@/lib/pjp/pjpRoute";
+import { notConfigured, ok, pjpOn, requirePjpViewer } from "@/lib/pjp/pjpRoute";
 import { lastVisitCard } from "@/lib/pjp/pjpStore";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withErrorHandler(async (req: Request) => {
-    await pjpViewer();
+    await requirePjpViewer();
     if (!(await pjpOn())) return notConfigured();
     const sp = new URL(req.url).searchParams;
     const account = sp.get("account");

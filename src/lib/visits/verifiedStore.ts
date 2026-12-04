@@ -238,23 +238,27 @@ export async function applyCaptureToVisit(
 /**
  * E-401 PJP: tie the verified visit to the planned stop for that dealer on
  * that day (or record it as off-plan). Loaded lazily and never allowed to
- * fail the visit: a PJP miss is logged, the visit stands. Reads happen first
- * so a logic miss leaves the transaction usable; the one INSERT / UPDATE is
- * guarded by the store's own checks.
+ * fail the visit: a PJP miss is logged, the visit stands. The bind runs in a
+ * nested transaction (a SAVEPOINT), because in Postgres ANY failed statement
+ * aborts the enclosing transaction — a plain try/catch would still sink the
+ * visit's later writes with "current transaction is aborted" (4 Dec: a
+ * done-visit save on sandbox failed exactly so).
  */
 async function bindPjpStop(tx: Tx, visitId: string, capture: VisitCapture, preferStopId: string | null): Promise<void> {
     try {
         const { hasPjp, bindVisit } = await import("@/lib/pjp/pjpStore");
         if (!(await hasPjp())) return;
-        await bindVisit(tx, {
-            userId: capture.user_id,
-            visitId,
-            captureId: capture.id,
-            leadId: capture.dealer_lead_id,
-            accountId: capture.account_id,
-            dayIst: new Date(new Date(capture.captured_at).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10),
-            preferStopId,
-        });
+        await tx.transaction((inner) =>
+            bindVisit(inner, {
+                userId: capture.user_id,
+                visitId,
+                captureId: capture.id,
+                leadId: capture.dealer_lead_id,
+                accountId: capture.account_id,
+                dayIst: new Date(new Date(capture.captured_at).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10),
+                preferStopId,
+            }),
+        );
     } catch (err) {
         console.warn("[pjp] bind visit failed", visitId, err instanceof Error ? err.message : err);
     }

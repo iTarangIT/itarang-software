@@ -6,12 +6,16 @@
 //
 // Probes the tables and indexes the migration creates, the lock as the DB's
 // own clock sees it, the audit trail per action, and — given an ASM's user id
-// — the three groups a PJP dealer search returns for them (accounts, own
-// leads, unowned territory leads) through the real query builder. Only SELECTs.
+// — the four groups a PJP dealer search returns for them (accounts, own
+// leads, unowned territory leads, leads owned by someone else) through the
+// real query builder, and the visit→stop match hook (bindVisit) against their
+// first planned stop of today. Only SELECTs — the hook runs inside a
+// transaction that is always rolled back (4 Dec: it had failed on real rows
+// with a Drizzle array parameter and sank every done-visit save on sandbox).
 
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { hasPjp, findDealers, suggestions, pushCandidates } from "@/lib/pjp/pjpStore";
+import { hasPjp, findDealers, suggestions, pushCandidates, bindVisit } from "@/lib/pjp/pjpStore";
 import { istToday, lockedDay, weekOf, LOCK_MESSAGE } from "@/lib/pjp/pjpRules";
 
 type Row = Record<string, unknown>;
@@ -94,7 +98,37 @@ async function main() {
         await line(`findDealers("${query || "a"}")`, async () => {
             const r = await findDealers({ id: asmId, role: "asm" }, query || "a", 5);
             const fmt = (xs: { name: string; city: string | null }[]) => (xs.length ? xs.map((x) => `${x.name}${x.city ? ` (${x.city})` : ""}`).join(", ") : "—");
-            return `accounts: ${fmt(r.accounts)} | own leads: ${fmt(r.leads)} | unowned (claimable): ${fmt(r.unowned)}`;
+            return `accounts: ${fmt(r.accounts)} | own leads: ${fmt(r.leads)} | unowned (claimable): ${fmt(r.unowned)} | owned by others (request): ${fmt(r.others)}`;
+        });
+        await line("bindVisit (rolled back)", async () => {
+            const stop = await one(sql`
+                SELECT s.id::text AS id, s.dealer_lead_id, s.account_id, s.dealer_name, s.planned_date::text AS day
+                  FROM pjp_plan_stops s JOIN pjp_plans p ON p.id = s.plan_id
+                 WHERE p.owner_user_id = ${asmId} AND s.planned_date = (now() AT TIME ZONE 'Asia/Kolkata')::date AND s.plan_status = 'planned'
+                 ORDER BY s.sequence LIMIT 1`);
+            if (!stop.id) return "no planned stop today for this ASM — nothing to match against";
+            class Rollback extends Error {}
+            const out: string[] = [];
+            for (const prefer of [null, String(stop.id)]) {
+                try {
+                    await db.transaction(async (tx) => {
+                        const r = await bindVisit(tx, {
+                            userId: asmId,
+                            visitId: "00000000-0000-4000-8000-000000000001",
+                            captureId: "00000000-0000-4000-8000-000000000002",
+                            leadId: (stop.dealer_lead_id as string | null) ?? null,
+                            accountId: (stop.account_id as string | null) ?? null,
+                            dayIst: String(stop.day),
+                            preferStopId: prefer,
+                        });
+                        out.push(`${prefer ? "by stop id" : "by dealer"} → ${r}`);
+                        throw new Rollback();
+                    });
+                } catch (e) {
+                    if (!(e instanceof Rollback)) out.push(`${prefer ? "by stop id" : "by dealer"} → FAILED: ${(e as Error).message.split("\n")[0].slice(0, 80)}`);
+                }
+            }
+            return `${stop.dealer_name}: ${out.join(" · ")}`;
         });
         await line("Suggestions", async () => {
             const s = await suggestions({ id: asmId, role: "asm" }, weekOf(istToday()).start);

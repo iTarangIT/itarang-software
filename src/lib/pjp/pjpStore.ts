@@ -877,12 +877,17 @@ export async function bindVisit(tx: Q, v: BindVisitInput, source: PjpSource = "a
         const p = await loadOwnStop(v.preferStopId, v.userId, tx, true);
         if (p && p.plan_status === "planned" && p.planned_date === v.dayIst) target = p;
     }
-    if (!target) {
+    if (!target && (accountIds.length || leadIds.length)) {
+        // IN lists, not `= ANY(${array})`: drizzle expands a JS array to a row
+        // constructor, which errors at the DB and aborts the visit's transaction.
+        const inList = (ids: string[]) => sql.join(ids.map((x) => sql`${x}`), sql`, `);
+        const byAccount = accountIds.length ? sql`s.account_id IN (${inList(accountIds)})` : sql`false`;
+        const byLead = leadIds.length ? sql`s.dealer_lead_id IN (${inList(leadIds)})` : sql`false`;
         const r = rowsOf<StopRow>(
             await tx.execute(sql`
                 SELECT ${STOP_COLS} FROM pjp_plan_stops s JOIN pjp_plans p ON p.id = s.plan_id
                  WHERE p.owner_user_id = ${v.userId} AND s.planned_date = ${v.dayIst}::date AND s.plan_status = 'planned'
-                   AND (s.account_id = ANY(${accountIds}::text[]) OR s.dealer_lead_id = ANY(${leadIds}::text[]))
+                   AND (${byAccount} OR ${byLead})
                  ORDER BY s.sequence LIMIT 1
                  FOR UPDATE OF s
             `),

@@ -16,12 +16,12 @@ export class PjpForbiddenError extends Error {
     readonly status = 403;
 }
 
-export async function pjpViewer() {
+export async function requirePjpViewer() {
     return requireRole([...PJP_VIEW_ROLES]);
 }
 
 /** Writes: the ASM's own plan only. */
-export async function pjpWriter() {
+export async function requirePjpWriter() {
     const user = await requireRole([...PJP_VIEW_ROLES]);
     if (user.role !== "asm") throw new PjpForbiddenError("Only an ASM can change a PJP.");
     return user;

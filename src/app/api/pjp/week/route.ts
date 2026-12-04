@@ -1,7 +1,7 @@
 // GET  /api/pjp/week?start=YYYY-MM-DD  — the ASM's week (plan, days with lock state, stops, counts; suggestions when empty)
 // POST /api/pjp/week                   — save a whole week at once (Off days + stops); adds to an existing plan
 import { withErrorHandler } from "@/lib/api-utils";
-import { notConfigured, ok, pjpOn, pjpViewer, pjpWriter } from "@/lib/pjp/pjpRoute";
+import { notConfigured, ok, pjpOn, requirePjpViewer, requirePjpWriter } from "@/lib/pjp/pjpRoute";
 import { istToday, weekOf, ISO_DATE_RE } from "@/lib/pjp/pjpRules";
 import { saveWeekSchema } from "@/lib/pjp/pjpSchemas";
 import { listWeek, saveWeek, suggestions } from "@/lib/pjp/pjpStore";
@@ -9,7 +9,7 @@ import { listWeek, saveWeek, suggestions } from "@/lib/pjp/pjpStore";
 export const dynamic = "force-dynamic";
 
 export const GET = withErrorHandler(async (req: Request) => {
-    const user = await pjpViewer();
+    const user = await requirePjpViewer();
     if (!(await pjpOn())) return notConfigured();
     const url = new URL(req.url);
     const start = url.searchParams.get("start");
@@ -21,7 +21,7 @@ export const GET = withErrorHandler(async (req: Request) => {
 });
 
 export const POST = withErrorHandler(async (req: Request) => {
-    const user = await pjpWriter();
+    const user = await requirePjpWriter();
     if (!(await pjpOn())) return notConfigured();
     const body = saveWeekSchema.parse(await req.json());
     const r = await saveWeek(user.id, body, { id: user.id, source: "crm" });
