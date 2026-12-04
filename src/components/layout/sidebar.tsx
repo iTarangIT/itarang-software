@@ -886,6 +886,8 @@ const roleNavigation: Record<string, any[]> = {
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
+        // 5 Dec — every PJP change across ASMs, by date / dealer / type, with CSV.
+        { id: "pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         { id: "deals", label: "Deals", icon: FileCheck, href: "/deals" },
@@ -1036,6 +1038,7 @@ const roleNavigation: Record<string, any[]> = {
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "sh-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "sh-transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
+        { id: "sh-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "sh-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
@@ -1411,6 +1414,8 @@ const roleNavigation: Record<string, any[]> = {
         },
         // E-358 — every dealer account, each with its account quotations.
         { id: "partner-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
+        // 5 Dec — every ASM's PJP changes, by date / dealer / type, with CSV.
+        { id: "partner-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
       ],
     },
     {
@@ -1710,6 +1715,7 @@ const roleNavigation: Record<string, any[]> = {
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "admin-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "admin-transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
+        { id: "admin-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "admin-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
         {
@@ -2393,6 +2399,7 @@ const roleNavigation: Record<string, any[]> = {
         ecofyWorkerSubnav("asm", "/asm"),
         // E-401 — the week's dealer plan (PJP), day by day.
         { id: "asm-pjp", label: "PJP", icon: CalendarCheck, href: "/asm/pjp" },
+        { id: "asm-pjp-tracking", label: "PJP tracking", icon: History, href: "/leads/team/pjp" },
         // ID 5 — the dealers this user owns, with "Order placed".
         { id: "asm-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.

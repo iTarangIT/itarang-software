@@ -26,13 +26,13 @@ const IST = new Intl.DateTimeFormat("en-IN", {
 });
 const when = (iso: string | null) => (iso ? IST.format(new Date(iso)) : "—");
 const words = (v: string | null | undefined) => (v ? v.replace(/_/g, " ") : "—");
-const dayLabel = (d: string | null) =>
+export const dayLabel = (d: string | null) =>
     d
         ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
         : "—";
 
 /** The URL query as state: set() replaces the URL, keeping the other params. */
-function useQueryState() {
+export function useQueryState() {
     const sp = useSearchParams();
     const router = useRouter();
     const pathname = usePathname();
@@ -47,9 +47,9 @@ function useQueryState() {
     };
     return { sp, get, set };
 }
-type QueryState = ReturnType<typeof useQueryState>;
+export type QueryState = ReturnType<typeof useQueryState>;
 
-function useTeamFetch<T>(url: string) {
+export function useTeamFetch<T>(url: string) {
     const [data, setData] = useState<T | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -76,7 +76,7 @@ function useTeamFetch<T>(url: string) {
     return { data, error, loading };
 }
 
-const selectCls = "rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm";
+export const selectCls = "rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm";
 
 function CommonFilters({ q, people }: { q: QueryState; people: Person[] }) {
     const [city, setCity] = useState(q.get("city"));
@@ -137,7 +137,7 @@ function CommonFilters({ q, people }: { q: QueryState; people: Person[] }) {
     );
 }
 
-function DateRange({ q, from, to, label }: { q: QueryState; from: string; to: string; label: string }) {
+export function DateRange({ q, from, to, label }: { q: QueryState; from: string; to: string; label: string }) {
     return (
         <div className="text-xs text-gray-600">
             <span className="block">{label}</span>
@@ -150,7 +150,7 @@ function DateRange({ q, from, to, label }: { q: QueryState; from: string; to: st
     );
 }
 
-function DownloadLink({ href }: { href: string }) {
+export function DownloadLink({ href }: { href: string }) {
     return (
         <a
             href={href}
@@ -162,7 +162,7 @@ function DownloadLink({ href }: { href: string }) {
     );
 }
 
-function Shell({
+export function Shell({
     loading,
     error,
     truncated,
@@ -188,8 +188,8 @@ function Shell({
     );
 }
 
-const th = "px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap";
-const td = "px-3 py-2 align-top text-sm text-gray-800";
+export const th = "px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500 whitespace-nowrap";
+export const td = "px-3 py-2 align-top text-sm text-gray-800";
 
 function BizChip({ v, segments }: { v: string | null; segments?: unknown }) {
     const segs = storedSegments(segments);
@@ -414,8 +414,8 @@ export function TeamVisitsView({ leadBase }: { leadBase: string }) {
     );
 }
 
-/** The two tabs at the top of both pages. */
-export function TeamTabs({ active }: { active: "leads" | "visits" }) {
+/** The tabs at the top of the Team pages (PJP tracking added 5 Dec). */
+export function TeamTabs({ active }: { active: "leads" | "visits" | "pjp" }) {
     const tab = (href: string, label: string, on: boolean) => (
         <Link
             href={href}
@@ -430,6 +430,7 @@ export function TeamTabs({ active }: { active: "leads" | "visits" }) {
         <nav className="flex gap-5 border-b border-gray-200">
             {tab("/leads/team", "Team leads", active === "leads")}
             {tab("/leads/team/visits", "Team visits", active === "visits")}
+            {tab("/leads/team/pjp", "PJP tracking", active === "pjp")}
         </nav>
     );
 }

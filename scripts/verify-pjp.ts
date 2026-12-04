@@ -17,6 +17,8 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hasPjp, findDealers, suggestions, pushCandidates, bindVisit } from "@/lib/pjp/pjpStore";
 import { istToday, lockedDay, weekOf, LOCK_MESSAGE } from "@/lib/pjp/pjpRules";
+import { listPjpHistory, trackingFiltersFromParams, trackingPeople } from "@/lib/pjp/pjpTracking";
+import { teamScopeFor } from "@/lib/team/teamLeads";
 
 type Row = Record<string, unknown>;
 const rows = async (q: ReturnType<typeof sql>): Promise<Row[]> => (await db.execute(q)) as unknown as Row[];
@@ -75,6 +77,14 @@ async function main() {
             SELECT action, count(*)::int AS n, count(*) FILTER (WHERE performed_by IS NULL)::int AS system
               FROM audit_logs WHERE entity_type IN ('pjp_plan', 'pjp_stop') GROUP BY action ORDER BY action`);
         return r.length ? r.map((x) => `${x.action} ${x.n}${Number(x.system) ? ` (${x.system} auto)` : ""}`).join(" · ") : "no PJP audit rows yet";
+    });
+    await line("Tracking (all ASMs)", async () => {
+        // The /leads/team/pjp page's query as a Sales Head sees it: default range, then by changed-day.
+        const scope = await teamScopeFor({ id: "verify", role: "sales_head" });
+        const people = await trackingPeople(scope);
+        const a = await listPjpHistory(scope, trackingFiltersFromParams(new URLSearchParams("")));
+        const b = await listPjpHistory(scope, trackingFiltersFromParams(new URLSearchParams("dateBy=changed")));
+        return `${people.length} ASM(s) with a plan · ${a.rows.length} rows by planned day (default range) · ${b.rows.length} by changed-day (30 d)${a.truncated || b.truncated ? " · truncated" : ""}`;
     });
     await line("Visits bound to stops", async () => {
         const r = await one(sql`SELECT count(*)::int AS bound, count(*) FILTER (WHERE plan_status = 'off_plan')::int AS off_plan FROM pjp_plan_stops WHERE visit_id IS NOT NULL`);
