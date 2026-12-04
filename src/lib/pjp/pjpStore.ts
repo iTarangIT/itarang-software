@@ -736,7 +736,11 @@ export async function findDealers(user: { id: string; role: string }, query: str
                  LIMIT ${limit}
             `)
             : Promise.resolve([] as Array<{ id: string; name: string | null; city: string | null; phone: string | null }>),
-        // E-402: in the territory, owned by someone else, not field-linked to me — ask, don't claim.
+        // E-402: owned by someone else and not field-linked to me — ask, don't claim.
+        // No territory filter (5 Dec): a request takes nothing without the owner's
+        // or management's say-so, and many leads carry no city/state at all (the
+        // first real test, an ISR's lead with both NULL, never showed up). Leads in
+        // the ASM's territory simply sort first.
         user.role === "asm"
             ? db.execute<OtherRow>(sql`
                 SELECT dl.id, COALESCE(NULLIF(dl.shop_name, ''), dl.dealer_name) AS name, dl.city, dl.phone,
@@ -745,17 +749,14 @@ export async function findDealers(user: { id: string; role: string }, query: str
                   LEFT JOIN users u ON u.id::text = dl.current_owner_id::text
                  WHERE dl.current_owner_id IS NOT NULL AND dl.current_owner_id::text <> ${user.id}
                    AND (dl.asm_id IS NULL OR dl.asm_id::text <> ${user.id})
-                   AND EXISTS (
-                        SELECT 1 FROM asm_territories t
-                        WHERE t.asm_id = ${user.id}
-                          AND t.state = dl.state
-                          AND (t.city IS NULL OR t.city = dl.city)
-                          AND (t.active_from IS NULL OR t.active_from <= CURRENT_DATE)
-                          AND (t.active_to IS NULL OR t.active_to >= CURRENT_DATE)
-                   )
                    AND dl.lead_status IS DISTINCT FROM 'Converted' AND dl.lead_status IS DISTINCT FROM 'Lost' AND dl.is_active IS NOT FALSE
                    AND (dl.shop_name ILIKE ${pattern} OR dl.dealer_name ILIKE ${pattern} OR dl.phone LIKE ${pattern})
-                 ORDER BY COALESCE(dl.last_touchpoint_at, dl.created_at) DESC NULLS LAST
+                 ORDER BY EXISTS (
+                            SELECT 1 FROM asm_territories t
+                            WHERE t.asm_id = ${user.id} AND t.state = dl.state AND (t.city IS NULL OR t.city = dl.city)
+                              AND (t.active_from IS NULL OR t.active_from <= CURRENT_DATE) AND (t.active_to IS NULL OR t.active_to >= CURRENT_DATE)
+                          ) DESC,
+                          COALESCE(dl.last_touchpoint_at, dl.created_at) DESC NULLS LAST
                  LIMIT ${limit}
             `)
             : Promise.resolve([] as OtherRow[]),
