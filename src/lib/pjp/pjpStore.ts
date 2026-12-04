@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { generateId } from "@/lib/api-utils";
 import { claimLead, type ClaimOutcome } from "@/lib/inside-sales/claimLead";
+import { pendingByLead } from "@/lib/leads/transferRequests";
 import { myDealerRows } from "@/lib/accounts/myDealers";
 import { tabFilter } from "@/lib/asm/queryBuilder";
 import {
@@ -139,7 +140,7 @@ export type PjpWeek = {
 export type DealerRef = { account_id?: string | null; dealer_lead_id?: string | null };
 
 export type DealerHit = {
-    kind: "account" | "lead" | "unowned_lead";
+    kind: "account" | "lead" | "unowned_lead" | "other_lead";
     id: string;
     name: string;
     city: string | null;
@@ -147,6 +148,10 @@ export type DealerHit = {
     last_visit: string | null;
     /** An unowned lead in the ASM's territory: adding it claims it first. */
     claimable: boolean;
+    /** E-402 — an in-territory lead SOMEONE ELSE owns: the ASM can only ask for it. */
+    owner?: { id: string; name: string | null; role: string | null } | null;
+    /** E-402 — the ASM's open transfer request for that lead, if any. */
+    request_id?: string | null;
 };
 
 export type Suggestion = {
@@ -691,17 +696,20 @@ export async function saveWeekIn(tx: Tx, ownerId: string, input: SaveWeekInput, 
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 
+type OtherRow = { id: string; name: string | null; city: string | null; phone: string | null; owner_id: string; owner_name: string | null; owner_role: string | null };
+
 /**
- * What the ASM can put on the plan: his dealer accounts, his own leads, and
- * UNOWNED leads inside his territory (the Unclaimed tab's rule — adding one
- * claims it). Up to `limit` per group.
+ * What the ASM can put on the plan: his dealer accounts, his own leads (owned
+ * or field-linked), and UNOWNED leads inside his territory (the Unclaimed
+ * tab's rule — adding one claims it). Up to `limit` per group. E-402 adds a
+ * fourth group he can only ASK for: in-territory leads someone else owns.
  */
-export async function findDealers(user: { id: string; role: string }, query: string, limit = 5): Promise<{ accounts: DealerHit[]; leads: DealerHit[]; unowned: DealerHit[] }> {
+export async function findDealers(user: { id: string; role: string }, query: string, limit = 5): Promise<{ accounts: DealerHit[]; leads: DealerHit[]; unowned: DealerHit[]; others: DealerHit[] }> {
     const q = query.trim();
-    if (q.length < 2) return { accounts: [], leads: [], unowned: [] };
+    if (q.length < 2) return { accounts: [], leads: [], unowned: [], others: [] };
     const ql = q.toLowerCase();
     const pattern = like(q);
-    const [mine, leads, unowned] = await Promise.all([
+    const [mine, leads, unowned, others] = await Promise.all([
         myDealerRows(user).then((r) =>
             r.rows
                 .filter((a) => a.account_id && (a.scope === "own" || user.role !== "asm") && a.dealer.toLowerCase().includes(ql))
@@ -712,7 +720,7 @@ export async function findDealers(user: { id: string; role: string }, query: str
             SELECT dl.id, COALESCE(NULLIF(dl.shop_name, ''), dl.dealer_name) AS name, dl.city, dl.phone,
                    (SELECT MAX(v.actual_visit_date)::text FROM lead_visits v WHERE v.dealer_lead_id = dl.id AND v.visit_status = 'visited') AS last_visit
               FROM dealer_leads dl
-             WHERE dl.current_owner_id = ${user.id}
+             WHERE (dl.current_owner_id = ${user.id} OR dl.asm_id = ${user.id})
                AND dl.lead_status IS DISTINCT FROM 'Converted' AND dl.lead_status IS DISTINCT FROM 'Lost' AND dl.is_active IS NOT FALSE
                AND (dl.shop_name ILIKE ${pattern} OR dl.dealer_name ILIKE ${pattern} OR dl.phone LIKE ${pattern})
              ORDER BY COALESCE(dl.last_touchpoint_at, dl.created_at) DESC NULLS LAST
@@ -728,8 +736,37 @@ export async function findDealers(user: { id: string; role: string }, query: str
                  LIMIT ${limit}
             `)
             : Promise.resolve([] as Array<{ id: string; name: string | null; city: string | null; phone: string | null }>),
+        // E-402: in the territory, owned by someone else, not field-linked to me — ask, don't claim.
+        user.role === "asm"
+            ? db.execute<OtherRow>(sql`
+                SELECT dl.id, COALESCE(NULLIF(dl.shop_name, ''), dl.dealer_name) AS name, dl.city, dl.phone,
+                       dl.current_owner_id::text AS owner_id, u.name AS owner_name, u.role AS owner_role
+                  FROM dealer_leads dl
+                  LEFT JOIN users u ON u.id::text = dl.current_owner_id::text
+                 WHERE dl.current_owner_id IS NOT NULL AND dl.current_owner_id::text <> ${user.id}
+                   AND (dl.asm_id IS NULL OR dl.asm_id::text <> ${user.id})
+                   AND EXISTS (
+                        SELECT 1 FROM asm_territories t
+                        WHERE t.asm_id = ${user.id}
+                          AND t.state = dl.state
+                          AND (t.city IS NULL OR t.city = dl.city)
+                          AND (t.active_from IS NULL OR t.active_from <= CURRENT_DATE)
+                          AND (t.active_to IS NULL OR t.active_to >= CURRENT_DATE)
+                   )
+                   AND dl.lead_status IS DISTINCT FROM 'Converted' AND dl.lead_status IS DISTINCT FROM 'Lost' AND dl.is_active IS NOT FALSE
+                   AND (dl.shop_name ILIKE ${pattern} OR dl.dealer_name ILIKE ${pattern} OR dl.phone LIKE ${pattern})
+                 ORDER BY COALESCE(dl.last_touchpoint_at, dl.created_at) DESC NULLS LAST
+                 LIMIT ${limit}
+            `)
+            : Promise.resolve([] as OtherRow[]),
     ]);
+    const otherRows = rowsOf<OtherRow>(others);
+    const pending = await pendingByLead(user.id, otherRows.map((o) => o.id)).catch(() => new Map<string, string>());
     return {
+        others: otherRows.map((l) => ({
+            kind: "other_lead" as const, id: l.id, name: l.name ?? "Lead", city: l.city, phone: l.phone, last_visit: null, claimable: false,
+            owner: { id: l.owner_id, name: l.owner_name, role: l.owner_role }, request_id: pending.get(l.id) ?? null,
+        })),
         accounts: mine,
         leads: rowsOf<{ id: string; name: string | null; city: string | null; phone: string | null; last_visit: string | null }>(leads).map((l) => ({
             kind: "lead", id: l.id, name: l.name ?? "Lead", city: l.city, phone: l.phone, last_visit: l.last_visit, claimable: false,

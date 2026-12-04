@@ -153,6 +153,11 @@ export const CATEGORY_BY_TYPE: Record<string, NotificationCategory> = {
   "lead.dealer_check_pending": "Leads",
   "lead.dealer_check_approved": "Leads",
   "lead.dealer_check_rejected": "Leads",
+  // E-402 — someone asked for a lead another person owns (from the PJP plan);
+  // the owner / Sales Head / Partner / CEO approve or decline from the bell.
+  "lead.transfer_requested": "Leads",
+  "lead.transfer_approved": "Leads",
+  "lead.transfer_declined": "Leads",
   // E-391 — the file went to an NBFC automatically by a routing rule.
   "lead.auto_routed": "Leads",
   "lead.dealer_progress": "Leads",
