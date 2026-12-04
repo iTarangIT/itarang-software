@@ -15,8 +15,8 @@ export const GET = withErrorHandler(async (req: Request) => {
     const start = url.searchParams.get("start");
     const anchor = start && ISO_DATE_RE.test(start) ? start : istToday();
     const week = await listWeek(user.id, weekOf(anchor).start);
-    const empty = week.days.every((d) => d.stops.length === 0);
-    const sugg = empty && user.role === "asm" ? await suggestions(user, week.week_start) : [];
+    // 5 Dec: every week, not only an empty one — the Add stop sheet offers them per day.
+    const sugg = user.role === "asm" ? await suggestions(user, week.week_start) : [];
     return ok({ ...week, suggestions: sugg, can_edit: user.role === "asm" });
 });
 

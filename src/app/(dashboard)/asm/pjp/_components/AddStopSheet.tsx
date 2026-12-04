@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Search, Send } from "lucide-react";
 import { PJP_PURPOSES, PURPOSE_LABEL, shortDate, type PjpPurpose } from "@/lib/pjp/pjpRules";
 import { Sheet } from "./Sheet";
-import { ApiError, NEW_LEAD_HREF, api, type DealerHit, type RevisitCard, type WeekDay } from "./pjpClient";
+import { ApiError, NEW_LEAD_HREF, api, type DealerHit, type RevisitCard, type Suggestion, type WeekDay } from "./pjpClient";
 
 export type Prefill = { kind: DealerHit["kind"]; id: string; name: string; purpose?: PjpPurpose | null };
 
@@ -16,6 +16,7 @@ export function AddStopSheet({
     days,
     initialDate,
     prefill,
+    suggestions = [],
     onSaved,
 }: {
     open: boolean;
@@ -23,6 +24,8 @@ export function AddStopSheet({
     days: WeekDay[];
     initialDate?: string | null;
     prefill?: Prefill | null;
+    /** 5 Dec — the week's system suggestions; shown under the search box until the ASM types. */
+    suggestions?: Suggestion[];
     onSaved: () => void;
 }) {
     const openDays = useMemo(() => days.filter((d) => d.lock === "open" && !d.off), [days]);
@@ -81,6 +84,13 @@ export function AddStopSheet({
         const param = dealer.kind === "account" ? `account=${encodeURIComponent(dealer.id)}` : `lead=${encodeURIComponent(dealer.id)}`;
         api<RevisitCard | null>(`/api/pjp/last-visit?${param}`).then(setCard).catch(() => setCard(null));
     }, [dealer]);
+
+    // Suggestions with something to add (an account or a lead id), newest-date first within the kind order.
+    const suggestable = useMemo(() => suggestions.filter((x) => x.account_id || x.dealer_lead_id), [suggestions]);
+    function pickSuggestion(x: Suggestion) {
+        setDealer({ kind: x.account_id ? "account" : "lead", id: x.account_id ?? x.dealer_lead_id ?? "", name: x.dealer_name, purpose: x.purpose ?? null });
+        if (x.purpose) setPurpose(x.purpose);
+    }
 
     const needsRemark = purpose === "other" && !remark.trim();
     const canSave = Boolean(date && dealer && purpose) && !needsRemark && !saving;
@@ -272,6 +282,16 @@ export function AddStopSheet({
                                 </span>
                             </label>
                             {searching ? <p className="mt-2 text-xs text-gray-500">Searching…</p> : null}
+                            {!hits && q.trim().length < 2 && suggestable.length > 0 ? (
+                                <>
+                                    <Suggested
+                                        title={`Suggested for ${date ? shortDate(date) : "this day"}`}
+                                        rows={suggestable.filter((x) => x.date === date)}
+                                        onPick={pickSuggestion}
+                                    />
+                                    <Suggested title="Other suggestions this week" rows={suggestable.filter((x) => x.date !== date)} onPick={pickSuggestion} />
+                                </>
+                            ) : null}
                             {hits ? (
                                 <>
                                     <Group title="My dealers" rows={hits.accounts} />
@@ -331,5 +351,38 @@ export function AddStopSheet({
                 </div>
             )}
         </Sheet>
+    );
+}
+
+const SUGGESTION_KIND_LABEL: Record<Suggestion["kind"], string> = {
+    pending: "Not visited last week",
+    due: "Visit booked",
+    next: "Next visit due",
+    stale: "Not seen 30+ days",
+};
+
+/** System suggestions under the empty search box: tap one and it becomes the dealer. */
+function Suggested({ title, rows, onPick }: { title: string; rows: Suggestion[]; onPick: (x: Suggestion) => void }) {
+    if (rows.length === 0) return null;
+    return (
+        <div className="mt-3">
+            <div className="text-xs font-semibold uppercase tracking-wide text-sky-800">{title}</div>
+            <ul className="mt-1 divide-y divide-sky-100 rounded-md border border-sky-200 bg-sky-50/50">
+                {rows.slice(0, 8).map((x, i) => (
+                    <li key={`${x.account_id ?? x.dealer_lead_id}:${i}`}>
+                        <button type="button" onClick={() => onPick(x)} className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-sky-100/70">
+                            <span className="min-w-0">
+                                <span className="block truncate text-sm font-medium text-gray-900">{x.dealer_name}</span>
+                                <span className="block text-xs text-gray-600">
+                                    {SUGGESTION_KIND_LABEL[x.kind]}
+                                    {x.purpose ? ` · ${PURPOSE_LABEL[x.purpose]}` : ""} · {x.note}
+                                </span>
+                            </span>
+                            <span className="shrink-0 text-xs font-medium text-sky-800">Use</span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </div>
     );
 }
