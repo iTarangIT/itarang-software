@@ -1,4 +1,3 @@
--- migration-gate: held
 -- E-402 — Lead transfer requests (4 Dec 2026; PJP follow-up).
 --
 -- An ASM planning his week finds a dealer whose lead is OWNED BY SOMEONE ELSE
