@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Search } from "lucide-react";
+import { Search, Send } from "lucide-react";
 import { PJP_PURPOSES, PURPOSE_LABEL, shortDate, type PjpPurpose } from "@/lib/pjp/pjpRules";
 import { Sheet } from "./Sheet";
 import { ApiError, NEW_LEAD_HREF, api, type DealerHit, type RevisitCard, type WeekDay } from "./pjpClient";
@@ -28,7 +28,11 @@ export function AddStopSheet({
     const openDays = useMemo(() => days.filter((d) => d.lock === "open" && !d.off), [days]);
     const [date, setDate] = useState<string>("");
     const [q, setQ] = useState("");
-    const [hits, setHits] = useState<{ accounts: DealerHit[]; leads: DealerHit[]; unowned: DealerHit[] } | null>(null);
+    const [hits, setHits] = useState<{ accounts: DealerHit[]; leads: DealerHit[]; unowned: DealerHit[]; others?: DealerHit[] } | null>(null);
+    // E-402 — a lead someone else owns: the ASM asks for it instead of adding it.
+    const [asking, setAsking] = useState<DealerHit | null>(null);
+    const [askNote, setAskNote] = useState("");
+    const [sending, setSending] = useState(false);
     const [searching, setSearching] = useState(false);
     const [dealer, setDealer] = useState<Prefill | null>(null);
     const [card, setCard] = useState<RevisitCard | null>(null);
@@ -47,6 +51,8 @@ export function AddStopSheet({
         setRemark("");
         setDup(false);
         setCard(null);
+        setAsking(null);
+        setAskNote("");
     }, [open, initialDate, prefill, openDays]);
 
     useEffect(() => {
@@ -108,6 +114,30 @@ export function AddStopSheet({
         }
     }
 
+    async function sendRequest() {
+        if (!asking) return;
+        setSending(true);
+        try {
+            const out = await api<{ request: { id: string }; created: boolean }>("/api/pjp/transfer-requests", {
+                method: "POST",
+                json: { lead_id: asking.id, note: askNote.trim() || null, planned_date: date || null, purpose },
+            });
+            toast.success(out.created ? `Request sent to ${asking.owner?.name ?? "the owner"} and the Sales Head. You can add ${asking.name} once it is approved.` : "You already asked for this lead — waiting for a decision.");
+            setHits((h) => (h ? { ...h, others: (h.others ?? []).map((o) => (o.id === asking.id ? { ...o, request_id: out.request.id } : o)) } : h));
+            setAsking(null);
+            setAskNote("");
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setSending(false);
+        }
+    }
+
+    const ownerRole = (r: string | null | undefined) => {
+        const x = (r ?? "").toLowerCase();
+        return x === "asm" ? "ASM" : x === "inside_sales_rep" ? "ISR" : x === "sales_head" ? "Sales Head" : x === "partner" ? "Partner" : x ? x.replace(/_/g, " ") : "";
+    };
+
     const Group = ({ title, rows, note }: { title: string; rows: DealerHit[]; note?: string }) =>
         rows.length === 0 ? null : (
             <div>
@@ -120,7 +150,7 @@ export function AddStopSheet({
                         <li key={`${h.kind}:${h.id}`}>
                             <button
                                 type="button"
-                                onClick={() => setDealer({ kind: h.kind, id: h.id, name: h.name })}
+                                onClick={() => (h.kind === "other_lead" ? setAsking(h) : setDealer({ kind: h.kind, id: h.id, name: h.name }))}
                                 className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50"
                             >
                                 <span className="min-w-0">
@@ -128,9 +158,17 @@ export function AddStopSheet({
                                     <span className="block truncate text-xs text-gray-500">
                                         {h.city ?? ""}
                                         {h.last_visit ? ` · last visit ${h.last_visit}` : ""}
+                                        {h.kind === "other_lead" && h.owner ? `${h.city ? " · " : ""}with ${h.owner.name ?? "someone else"}${ownerRole(h.owner.role) ? ` (${ownerRole(h.owner.role)})` : ""}` : ""}
                                     </span>
                                 </span>
                                 {h.claimable ? <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">Unowned · claim</span> : null}
+                                {h.kind === "other_lead" ? (
+                                    h.request_id ? (
+                                        <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-800">Requested · waiting</span>
+                                    ) : (
+                                        <span className="shrink-0 rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800">Owned · request</span>
+                                    )
+                                ) : null}
                             </button>
                         </li>
                     ))}
@@ -156,7 +194,43 @@ export function AddStopSheet({
                         </select>
                     </label>
 
-                    {dealer ? (
+                    {asking ? (
+                        <div className="rounded-md border border-violet-200 bg-violet-50 p-3 text-sm">
+                            <div className="font-medium text-gray-900">{asking.name}</div>
+                            <p className="mt-1 text-xs text-gray-700">
+                                This lead is with <span className="font-medium">{asking.owner?.name ?? "someone else"}</span>
+                                {ownerRole(asking.owner?.role) ? ` (${ownerRole(asking.owner?.role)})` : ""}. You cannot add it until it is transferred to you.
+                                {asking.request_id
+                                    ? " You have already asked — waiting for the owner or the Sales Head."
+                                    : " Send a request: the owner and the Sales Head / Partner / CEO get it and can approve or decline. Once approved, add it here."}
+                            </p>
+                            {!asking.request_id ? (
+                                <textarea
+                                    value={askNote}
+                                    onChange={(e) => setAskNote(e.target.value)}
+                                    rows={2}
+                                    maxLength={500}
+                                    placeholder="Why do you need it? (optional) e.g. dealer is on my Tuesday route"
+                                    className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                                />
+                            ) : null}
+                            <div className="mt-2 flex items-center justify-end gap-2">
+                                <button type="button" onClick={() => setAsking(null)} className="min-h-[40px] rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700">
+                                    Back
+                                </button>
+                                {!asking.request_id ? (
+                                    <button
+                                        type="button"
+                                        onClick={sendRequest}
+                                        disabled={sending}
+                                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+                                    >
+                                        <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send transfer request"}
+                                    </button>
+                                ) : null}
+                            </div>
+                        </div>
+                    ) : dealer ? (
                         <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
                             <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
@@ -203,7 +277,8 @@ export function AddStopSheet({
                                     <Group title="My dealers" rows={hits.accounts} />
                                     <Group title="My leads" rows={hits.leads} />
                                     <Group title="Unowned in my territory" rows={hits.unowned} note="adding claims the lead to you" />
-                                    {hits.accounts.length + hits.leads.length + hits.unowned.length === 0 ? (
+                                    <Group title="Owned by someone else" rows={hits.others ?? []} note="ask for a transfer — add after approval" />
+                                    {hits.accounts.length + hits.leads.length + hits.unowned.length + (hits.others?.length ?? 0) === 0 ? (
                                         <p className="mt-2 text-sm text-gray-600">
                                             Nothing matches.{" "}
                                             <Link href={`${NEW_LEAD_HREF}?shop_name=${encodeURIComponent(q.trim())}`} className="font-medium text-brand-sky hover:underline">

@@ -2,14 +2,14 @@
 // Today's stop: only drop (with a reason) and outcome. Open day: everything. Past: nothing (409).
 import { withErrorHandler } from "@/lib/api-utils";
 import { db } from "@/lib/db";
-import { notConfigured, ok, pjpOn, pjpWriter } from "@/lib/pjp/pjpRoute";
+import { notConfigured, ok, pjpOn, requirePjpWriter } from "@/lib/pjp/pjpRoute";
 import { patchStopSchema } from "@/lib/pjp/pjpSchemas";
 import { dropStop, moveStop, recordOutcome, setPurpose, setRemark } from "@/lib/pjp/pjpStore";
 
 export const dynamic = "force-dynamic";
 
 export const PATCH = withErrorHandler(async (req: Request, ctx: { params: { id: string } }) => {
-    const user = await pjpWriter();
+    const user = await requirePjpWriter();
     if (!(await pjpOn())) return notConfigured();
     const id = ctx.params.id;
     const body = patchStopSchema.parse(await req.json());

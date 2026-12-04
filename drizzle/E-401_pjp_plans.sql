@@ -1,7 +1,6 @@
 -- =============================================================================
 -- E-401 — PRE-JOURNEY PLAN (PJP): the ASM's weekly dealer plan + planned-vs-actual
 -- =============================================================================
--- migration-gate: held
 --   Remove the line above (and tick MIGRATION_CHECKLIST.md) once the file is
 --   applied, so the release gate (scripts/check-migrations-applied.mjs --gate)
 --   does not stop a deploy for a table that is not there yet.

@@ -166,6 +166,10 @@ export const TYPE_LABELS: Record<string, string> = {
   "lead.onboarding_submitted": "A dealer's onboarding was submitted on your lead",
   "lead.team_lead_moved": "A team member's lead was reassigned (to their manager)",
   "lead.visit_update": "Field visit booked / done / not needed (to the owner at transfer and whoever transferred it)",
+  // E-402 — an ASM / ISR asks for a lead someone else owns; owner / manager / Sales Head / Partner / CEO decide.
+  "lead.transfer_requested": "Lead transfer requested (to the owner and Sales Head / Partner / CEO)",
+  "lead.transfer_approved": "Your lead transfer request was approved",
+  "lead.transfer_declined": "Your lead transfer request was declined",
   "lead.deal_card_changed": "Deal card on your lead changed by the Sales Head",
   "lead.discarded": "Lead discarded",
   "lead.closed": "Lead closed",

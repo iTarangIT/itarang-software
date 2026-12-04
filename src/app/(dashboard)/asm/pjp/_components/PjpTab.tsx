@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, History, Lock, Plus } from "lucide-react";
+import { ArrowRightLeft, ChevronLeft, ChevronRight, History, Lock, Plus } from "lucide-react";
+import { STATUS_LABEL, type TransferRequestStatus } from "@/lib/leads/transferRequestRules";
 import {
     LOCK_MESSAGE,
     OFF_REASONS,
@@ -39,6 +40,7 @@ type SheetState =
  */
 export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; todayIst: string; initialWeek: string }) {
     const router = useRouter();
+    const sp = useSearchParams();
     const qc = useQueryClient();
     const [weekStart, setWeekStart] = useState(initialWeek);
     const [day, setDay] = useState<string>(() => (weekOf(todayIst).start === initialWeek ? todayIst : initialWeek));
@@ -50,6 +52,17 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
         retry: false,
     });
     const refresh = () => qc.invalidateQueries({ queryKey: ["pjp-week"] });
+
+    // E-402 — the "Transfer approved" bell opens /asm/pjp?add_lead=<id>&name=…:
+    // straight into Add stop with that lead picked.
+    const addLead = sp.get("add_lead");
+    const addLeadName = sp.get("name");
+    useEffect(() => {
+        if (!addLead || !canEdit) return;
+        setSheet({ kind: "add", prefill: { kind: "lead", id: addLead, name: addLeadName || "Lead" } });
+        router.replace("/asm/pjp");
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [addLead]);
 
     function goWeek(start: string) {
         setWeekStart(start);
@@ -146,6 +159,8 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
             </div>
 
             {q.isLoading ? <div className="h-40 animate-pulse rounded-xl bg-gray-100" /> : null}
+
+            {canEdit ? <TransferRequestsNote onAdd={(p) => setSheet({ kind: "add", prefill: p })} /> : null}
 
             {/* Suggestions (empty week only) */}
             {data && canEdit && empty && data.suggestions.length > 0 ? (
@@ -364,6 +379,60 @@ function DayPanel(props: Omit<DayBodyProps, "onAdd">) {
             ) : null}
             <DayBody {...props} />
         </section>
+    );
+}
+
+type MyRequest = { id: string; lead_id: string; dealer_name: string | null; city: string | null; status: TransferRequestStatus; from_owner_name: string | null; decided_by_name: string | null; decision_note: string | null; created_at: string };
+
+/** E-402 — the ASM's own transfer requests: what is waiting, what was approved (add it now), what was declined. */
+function TransferRequestsNote({ onAdd }: { onAdd: (p: Prefill) => void }) {
+    const q = useQuery({
+        queryKey: ["pjp-transfer-requests"],
+        queryFn: () => api<{ enabled: boolean; rows: MyRequest[] }>("/api/leads/transfer-requests?scope=mine"),
+        retry: false,
+        staleTime: 30_000,
+    });
+    const rows = (q.data?.rows ?? []).filter((r) => r.status !== "cancelled").slice(0, 6);
+    if (!q.data?.enabled || rows.length === 0) return null;
+    const tone: Record<TransferRequestStatus, string> = {
+        pending: "bg-sky-100 text-sky-800",
+        approved: "bg-emerald-100 text-emerald-800",
+        declined: "bg-rose-100 text-rose-700",
+        cancelled: "bg-gray-100 text-gray-600",
+    };
+    return (
+        <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-violet-900">
+                <ArrowRightLeft className="h-4 w-4" /> Lead transfer requests
+            </h2>
+            <ul className="mt-2 divide-y divide-violet-100">
+                {rows.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
+                        <span className="min-w-0">
+                            <span className="font-medium text-gray-900">{r.dealer_name ?? "Lead"}</span>
+                            <span className="text-xs text-gray-500">
+                                {r.city ? ` · ${r.city}` : ""}
+                                {r.status === "pending" ? ` · with ${r.from_owner_name ?? "the owner"} — waiting for the owner / Sales Head` : ""}
+                                {r.status === "approved" ? ` · approved by ${r.decided_by_name ?? "management"}` : ""}
+                                {r.status === "declined" ? ` · declined by ${r.decided_by_name ?? "management"}${r.decision_note ? `: ${r.decision_note}` : ""}` : ""}
+                            </span>
+                        </span>
+                        <span className="flex items-center gap-2">
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone[r.status]}`}>{STATUS_LABEL[r.status]}</span>
+                            {r.status === "approved" ? (
+                                <button
+                                    type="button"
+                                    onClick={() => onAdd({ kind: "lead", id: r.lead_id, name: r.dealer_name ?? "Lead" })}
+                                    className="rounded-md border border-emerald-300 bg-white px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-50"
+                                >
+                                    Add to plan
+                                </button>
+                            ) : null}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </div>
     );
 }
 
