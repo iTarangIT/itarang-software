@@ -2,23 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Sheet } from "./Sheet";
-import { ACTION_LABEL, SOURCE_LABEL, api, fmtWhen, type AuditRow } from "./pjpClient";
+import Link from "next/link";
+import { ACTION_LABEL, SOURCE_LABEL, api, changeDetail, fmtWhen, type AuditRow } from "./pjpClient";
 
 type Row = AuditRow & { dealer_name?: string | null };
-
-function detail(r: Row): string {
-    const n = (r.new_data ?? {}) as Record<string, unknown>;
-    const o = (r.old_data ?? {}) as Record<string, unknown>;
-    const bits: string[] = [];
-    if (r.action === "pjp_stop_add" && n.planned_date) bits.push(`${n.dealer ?? ""} on ${n.planned_date} · ${n.purpose ?? ""}`);
-    if (r.action === "pjp_stop_drop") bits.push(String(n.reason_text ?? n.reason ?? ""), n.moved_to_date ? `→ ${n.moved_to_date}` : "");
-    if (r.action === "pjp_stop_move") bits.push(`${o.planned_date ?? "?"} → ${n.planned_date ?? "?"}`);
-    if (r.action === "pjp_stop_purpose") bits.push(`${o.purpose ?? ""} → ${n.purpose ?? ""}`.trim() === "→" ? `remark: ${n.remark ?? ""}` : `${o.purpose ?? ""} → ${n.purpose ?? ""}`);
-    if (r.action === "pjp_day_off") bits.push(`${n.date}: ${n.reason ?? "working day"}`);
-    if (r.action === "pjp_stop_matched") bits.push(String(n.plan_status ?? ""));
-    if (r.action === "pjp_week_close") bits.push(`adherence ${(n as { adherence_pct?: number | null }).adherence_pct ?? "–"}%`);
-    return bits.filter(Boolean).join(" ");
-}
 
 export function HistoryList({ rows }: { rows: Row[] }) {
     if (rows.length === 0) return <p className="text-sm text-gray-500">No changes yet.</p>;
@@ -35,7 +22,7 @@ export function HistoryList({ rows }: { rows: Row[] }) {
                     </div>
                     <div className="text-xs text-gray-600">
                         by {r.performed_by_name ?? (r.source === "auto" ? "system" : "–")} · {SOURCE_LABEL[r.source ?? ""] ?? r.source ?? "–"}
-                        {detail(r) ? ` · ${detail(r)}` : ""}
+                        {changeDetail(r.action, r.old_data, r.new_data) ? ` · ${changeDetail(r.action, r.old_data, r.new_data)}` : ""}
                     </div>
                 </li>
             ))}
@@ -51,6 +38,9 @@ export function HistoryDrawer({ open, onClose, weekStart }: { open: boolean; onC
     });
     return (
         <Sheet open={open} onClose={onClose} title="This week's changes">
+            <Link href="/leads/team/pjp" className="mb-3 inline-block text-xs font-medium text-emerald-700 hover:underline">
+                Search by date, dealer or change type and download CSV →
+            </Link>
             {q.isLoading ? <p className="text-sm text-gray-500">Loading…</p> : q.error ? <p className="text-sm text-rose-600">{(q.error as Error).message}</p> : <HistoryList rows={q.data?.rows ?? []} />}
         </Sheet>
     );

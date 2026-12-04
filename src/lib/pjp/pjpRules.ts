@@ -338,3 +338,63 @@ export function stopLine(s: { dealer_name: string | null; purpose: string }): st
     const p = isPurpose(s.purpose) ? PURPOSE_LABEL[s.purpose] : s.purpose;
     return `${s.dealer_name ?? "Dealer"} (${p})`;
 }
+
+// ---------------------------------------------------------------------------
+// History rows (audit_logs) — labels and the one-line detail. Pure, so the web
+// drawer, the tracking page and its CSV all describe a change the same way.
+// ---------------------------------------------------------------------------
+
+export const PJP_ACTIONS = [
+    "pjp_plan_save",
+    "pjp_stop_add",
+    "pjp_stop_drop",
+    "pjp_stop_move",
+    "pjp_stop_purpose",
+    "pjp_stop_outcome",
+    "pjp_stop_matched",
+    "pjp_off_plan",
+    "pjp_day_off",
+    "pjp_claim_from_plan",
+    "pjp_tomorrow_confirmed",
+    "pjp_sweep",
+    "pjp_week_close",
+] as const;
+export type PjpAction = (typeof PJP_ACTIONS)[number];
+
+export const ACTION_LABEL: Record<string, string> = {
+    pjp_plan_save: "Plan created",
+    pjp_stop_add: "Stop added",
+    pjp_stop_drop: "Stop cancelled",
+    pjp_stop_move: "Moved to another day",
+    pjp_stop_purpose: "Purpose / remark changed",
+    pjp_stop_outcome: "Outcome recorded",
+    pjp_stop_matched: "Visit verified",
+    pjp_off_plan: "Off-plan visit",
+    pjp_day_off: "Day off changed",
+    pjp_claim_from_plan: "Lead claimed from plan",
+    pjp_tomorrow_confirmed: "Tomorrow confirmed",
+    pjp_sweep: "Not visited (auto)",
+    pjp_week_close: "Week closed",
+};
+
+export const SOURCE_LABEL: Record<string, string> = { crm: "Web", whatsapp: "WhatsApp", auto: "System" };
+
+export const isPjpAction = (v: unknown): v is PjpAction => typeof v === "string" && (PJP_ACTIONS as readonly string[]).includes(v);
+
+/** What changed, in one line — "payment → service", "2026-12-04 → 2026-12-05", the cancel reason… */
+export function changeDetail(action: string, oldData: unknown, newData: unknown): string {
+    const n = (newData && typeof newData === "object" ? newData : {}) as Record<string, unknown>;
+    const o = (oldData && typeof oldData === "object" ? oldData : {}) as Record<string, unknown>;
+    const bits: string[] = [];
+    if (action === "pjp_stop_add" && n.planned_date) bits.push(`${n.dealer ?? ""} on ${n.planned_date} · ${n.purpose ?? ""}`);
+    if (action === "pjp_stop_drop") bits.push(String(n.reason_text ?? n.reason ?? ""), n.moved_to_date ? `→ ${n.moved_to_date}` : "");
+    if (action === "pjp_stop_move") bits.push(`${o.planned_date ?? "?"} → ${n.planned_date ?? "?"}`);
+    if (action === "pjp_stop_purpose") {
+        const same = `${o.purpose ?? ""} → ${n.purpose ?? ""}`.trim() === "→";
+        bits.push(same ? `remark: ${n.remark ?? ""}` : `${o.purpose ?? ""} → ${n.purpose ?? ""}`);
+    }
+    if (action === "pjp_day_off") bits.push(`${n.date}: ${n.reason ?? "working day"}`);
+    if (action === "pjp_stop_matched") bits.push(String(n.plan_status ?? ""));
+    if (action === "pjp_week_close") bits.push(`adherence ${(n as { adherence_pct?: number | null }).adherence_pct ?? "–"}%`);
+    return bits.filter(Boolean).join(" ");
+}

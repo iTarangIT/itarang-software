@@ -238,6 +238,8 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
             ...bothAs("leads-team", { label: "Team leads & visits", isNew: true }),
             // E-402 (4 Dec): approve / decline an ASM's ask for a colleague's lead.
             ...bothAs("transfer-requests", { isNew: true }),
+            // 5 Dec: PJP changes across ASMs, by date / dealer / type, CSV.
+            ...bothAs("pjp-tracking", { isNew: true }),
             {
                 node: "Downloads & email reports",
                 isNew: true,
@@ -365,6 +367,7 @@ export const NAV_LAYOUTS: Record<string, Layout> = {
                     { id: "leads-team", label: "Team leads", isNew: true },
                     // E-402 (4 Dec): lead transfer requests the CEO may decide.
                     { id: "transfer-requests", isNew: true },
+                    { id: "pjp-tracking", isNew: true },
                     "ceo-escalations",
                     { node: "Review queues", children: ["kyc-review", "product-review", "dealer-validation"] },
                     {
