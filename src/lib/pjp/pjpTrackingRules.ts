@@ -56,6 +56,8 @@ export function trackingFiltersFromParams(sp: URLSearchParams, today = istToday(
     };
 }
 
+export type TrackingPerson = { id: string; name: string };
+
 export type TrackingRow = {
     id: string;
     entity_type: string;

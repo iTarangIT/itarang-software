@@ -11,13 +11,11 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import type { TeamScope } from "@/lib/team/teamFilters";
-import { TRACKING_PAGE_LIMIT, type TrackingFilters, type TrackingRow } from "./pjpTrackingRules";
+import { TRACKING_PAGE_LIMIT, type TrackingFilters, type TrackingPerson, type TrackingRow } from "./pjpTrackingRules";
 
 export * from "./pjpTrackingRules";
 
 const rowsOf = <T,>(r: unknown): T[] => (Array.isArray(r) ? r : ((r as { rows?: T[] })?.rows ?? [])) as T[];
-
-export type TrackingPerson = { id: string; name: string };
 
 const UUID_RE = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
