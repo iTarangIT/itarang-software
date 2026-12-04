@@ -603,6 +603,8 @@ export const setPjpDayOffApplier = defineApplier<SetPjpDayOffPlan>({
 
 // ── record_pjp_outcome ──────────────────────────────────────────────────────
 
+const Answer = z.string().trim().min(1).max(300);
+
 export const RecordPjpOutcomePlan = z.object({
     stop_id: z.string().uuid(),
     answers: z.record(z.string(), z.string()),
@@ -620,7 +622,12 @@ export const recordPjpOutcome: ToolFactory = () =>
             "Not for a stop still planned — that needs the check-in first. Nothing is saved until Confirm.",
         schema: z.object({
             stop_id: StopId,
-            answers: z.record(z.string().min(1).max(20), z.string().trim().min(1).max(300)).describe("Keyed q1, q2 — the purpose's questions in order"),
+            // An explicit object, not z.record: a record's JSON schema carries
+            // `propertyNames`, which Gemini's function declarations reject (400) —
+            // and with it every model call of the role (4 Dec 2026).
+            answers: z
+                .object({ q1: Answer.optional(), q2: Answer.optional(), q3: Answer.optional() })
+                .describe("The purpose's questions in order: q1, q2 (q3 when there are three). Send {} to be told the questions."),
             next_visit_date: IsoDate.optional(),
         }),
         run: async (ctx, input): Promise<ToolResult> => {
@@ -639,7 +646,8 @@ export const recordPjpOutcome: ToolFactory = () =>
                     crm_url: pjpUrl(),
                 };
             }
-            if (Object.keys(input.answers).length === 0) return { kind: "question", question: PURPOSE_QUESTIONS[stop.purpose as PjpPurpose]?.join(" ") ?? "Kya hua?" };
+            const answers: Record<string, string> = Object.fromEntries(Object.entries(input.answers).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].length > 0));
+            if (Object.keys(answers).length === 0) return { kind: "question", question: PURPOSE_QUESTIONS[stop.purpose as PjpPurpose]?.join(" ") ?? "Kya hua?" };
             if (input.next_visit_date) {
                 const locked = lockOr("add", input.next_visit_date, ctx.now);
                 if (locked) return { kind: "question", question: `Agli visit ${shortDate(input.next_visit_date)} ko plan nahi ho sakti (${(locked as { reason: string }).reason}) – koi aur din?` };
@@ -649,12 +657,12 @@ export const recordPjpOutcome: ToolFactory = () =>
                 { label: "Day", value: shortDate(stop.planned_date) },
                 { label: "Purpose", value: purposeLabel(stop.purpose) },
             ];
-            Object.entries(input.answers).forEach(([k, v], i) => {
+            Object.entries(answers).forEach(([k, v], i) => {
                 const q = /^q(\d+)$/i.test(k) ? qs[Number(k.slice(1)) - 1] : undefined;
                 lines.push({ label: q ?? (qs[i] ?? k), value: v });
             });
             if (input.next_visit_date) lines.push({ label: "Next visit", value: shortDate(input.next_visit_date) });
-            const stored: RecordPjpOutcomePlan = { stop_id: stop.id, answers: input.answers, next_visit_date: input.next_visit_date ?? null };
+            const stored: RecordPjpOutcomePlan = { stop_id: stop.id, answers, next_visit_date: input.next_visit_date ?? null };
             const preview = pjpPreview(`Visit outcome — ${stop.dealer_name ?? "Dealer"}`, lines);
             const { id } = await createPending({
                 userId: ctx.user.id,
