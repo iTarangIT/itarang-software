@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ db: { execute: vi.fn() } }));
-const { historyFromStored, toolsetStamp } = await import("../memory");
+const { historyFromStored, holdsMaskedRecordId, toolsetStamp } = await import("../memory");
 
 // A history is only valid for the tool set it was built with. When the user's
 // tools change (a deploy adds transfer_to_asm, or they join the write pilot),
@@ -34,5 +34,19 @@ describe("historyFromStored", () => {
     it("anything unreadable → start fresh", () => {
         expect(historyFromStored(null, stamp)).toBeNull();
         expect(historyFromStored({ toolset: stamp }, stamp)).toBeNull();
+    });
+
+    it("a history holding a masked record id (the dead check-in link, 4 Dec) → start fresh", () => {
+        const dead = "https://crm.itarang.com/visits/capture?lead=DL-[redacted]-H67eW7q1&next=%2Fasm%2Fpjp";
+        const poisoned = [
+            { type: "human", data: { content: "check in - qanirudh demo" } },
+            { type: "ai", data: { content: `Yeh raha check-in link: ${dead}` } },
+        ];
+        expect(holdsMaskedRecordId(poisoned)).toBe(true);
+        expect(historyFromStored({ toolset: stamp, messages: poisoned }, stamp)).toBeNull();
+        // Ordinary masking of a number about a person is not a poisoned history.
+        const fine = [{ type: "ai", data: { content: "Aadhaar [redacted], acct x-[redacted] hai" } }];
+        expect(holdsMaskedRecordId(fine)).toBe(false);
+        expect(historyFromStored({ toolset: stamp, messages: fine }, stamp)).toEqual(fine);
     });
 });

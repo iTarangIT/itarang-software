@@ -91,7 +91,21 @@ export function historyFromStored(raw: unknown, toolset: string): StoredMessage[
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const h = raw as { toolset?: unknown; messages?: unknown };
     if (h.toolset !== toolset || !Array.isArray(h.messages)) return null;
+    if (holdsMaskedRecordId(h.messages)) return null;
     return h.messages as StoredMessage[];
+}
+
+/**
+ * A record id the old scrubber blanked: `DL-[redacted]-WkNXjJ2O` in a check-in
+ * link. Until 4 Dec 2026 redactDeep masked the 13-digit timestamp inside every
+ * lead id, and the model kept re-sending that dead link from memory after the
+ * scrubber was fixed (Sonu, 10:36 pm). A history that holds one is poisoned:
+ * start fresh once, and the next turn's tool result carries the real id.
+ */
+const MASKED_RECORD_ID = /[A-Za-z]-\[redacted\]-[A-Za-z0-9]/;
+
+export function holdsMaskedRecordId(messages: unknown): boolean {
+    return MASKED_RECORD_ID.test(JSON.stringify(messages) ?? "");
 }
 
 export async function loadHistory(
