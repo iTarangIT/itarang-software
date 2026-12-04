@@ -123,6 +123,8 @@ export const LogVisitPlan = z.object({
         .default(null),
     /** 24 Nov tree: a Type of Business / Segments stated with the visit, written with it (null / [] = the lead's own stay). */
     ...visitTypePlanShape,
+    /** E-401 — the PJP stop this visit is the check-in for (the Check-in tap's note); the hook matches by dealer + day otherwise. */
+    pjp_stop_id: z.string().uuid().nullable().default(null),
 });
 export type LogVisitPlan = z.infer<typeof LogVisitPlan>;
 
@@ -172,6 +174,7 @@ export const logVisit: ToolFactory = () =>
                 photo_ids: z.array(AttachmentId).max(10).optional(),
                 location_id: AttachmentId.optional(),
                 ...visitTypeInputShape,
+                stop_id: z.string().uuid().optional().describe("The PJP stop_id when the visit is the check-in for a planned stop (from a [check-in stop …] note)"),
             })
             .refine((v) => v.visit_status !== "visited" || !!v.outcome, {
                 message: "outcome is required when visit_status is visited",
@@ -351,6 +354,7 @@ export const logVisit: ToolFactory = () =>
 
             const plan: LogVisitPlan = {
                 lead_id: lead.id,
+                pjp_stop_id: input.stop_id ?? null,
                 visit_status: input.visit_status,
                 visit_outcome: visited ? input.outcome! : null,
                 visit_date: visitDate,
@@ -478,6 +482,8 @@ export const logVisitApplier = defineApplier<LogVisitPlan>({
                 ...(p.gps ? { gps_check_in_lat: p.gps.lat, gps_check_in_lng: p.gps.lng } : {}),
                 // The capture decides photo, location and date (recordVisit), and marks the visit verified.
                 ...(capture ? { capture } : {}),
+                // E-401: the planned stop this check-in belongs to (the match hook binds it).
+                pjpStopId: p.pjp_stop_id,
             },
             { tx },
         );

@@ -1,0 +1,401 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ChevronLeft, ChevronRight, History, Lock, Plus } from "lucide-react";
+import {
+    LOCK_MESSAGE,
+    OFF_REASONS,
+    OFF_REASON_LABEL,
+    PAST_MESSAGE,
+    PURPOSE_LABEL,
+    addDays,
+    dayName,
+    weekLabel,
+    weekOf,
+    type OffReason,
+    type PjpPurpose,
+} from "@/lib/pjp/pjpRules";
+import { ApiError, api, type StopRow, type Suggestion, type WeekDay, type WeekResponse } from "./pjpClient";
+import { StopCard } from "./StopCard";
+import { AddStopSheet, type Prefill } from "./AddStopSheet";
+import { StopActionsSheet } from "./StopActionsSheet";
+import { HistoryDrawer } from "./HistoryDrawer";
+import { Sheet } from "./Sheet";
+
+type SheetState =
+    | { kind: "add"; date?: string | null; prefill?: Prefill | null }
+    | { kind: "actions"; stop: StopRow }
+    | { kind: "off"; date: string }
+    | { kind: "history" }
+    | null;
+
+/**
+ * One component, two layouts at the 640 px Tailwind `sm` breakpoint: six-day
+ * grid on the desktop, day strip + bottom sheets on the phone. Everything the
+ * ASM does goes through /api/pjp/*, which holds the lock and the audit trail.
+ */
+export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; todayIst: string; initialWeek: string }) {
+    const router = useRouter();
+    const qc = useQueryClient();
+    const [weekStart, setWeekStart] = useState(initialWeek);
+    const [day, setDay] = useState<string>(() => (weekOf(todayIst).start === initialWeek ? todayIst : initialWeek));
+    const [sheet, setSheet] = useState<SheetState>(null);
+
+    const q = useQuery({
+        queryKey: ["pjp-week", weekStart],
+        queryFn: () => api<WeekResponse>(`/api/pjp/week?start=${weekStart}`),
+        retry: false,
+    });
+    const refresh = () => qc.invalidateQueries({ queryKey: ["pjp-week"] });
+
+    function goWeek(start: string) {
+        setWeekStart(start);
+        setDay(weekOf(todayIst).start === start ? todayIst : start);
+        router.replace(`/asm/pjp?week=${start}`);
+    }
+
+    const data = q.data;
+    const days = data?.days ?? [];
+    const selected = useMemo(() => days.find((d) => d.date === day) ?? days[0], [days, day]);
+    const empty = days.every((d) => d.stops.length === 0);
+
+    async function checkin(stop: StopRow) {
+        try {
+            const { url } = await api<{ url: string }>(`/api/pjp/checkin-url?stop=${stop.id}`);
+            router.push(url);
+        } catch (e) {
+            toast.error((e as Error).message);
+        }
+    }
+
+    async function setOff(date: string, reason: OffReason | null) {
+        try {
+            await api("/api/pjp/days-off", { method: "POST", json: { date, reason } });
+            toast.success(reason ? `${dayName(date)} marked ${OFF_REASON_LABEL[reason]}` : `${dayName(date)} is a working day again`);
+            refresh();
+            setSheet(null);
+        } catch (e) {
+            toast.error((e as Error).message);
+        }
+    }
+
+    if (q.error) {
+        const err = q.error as ApiError;
+        return (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                {err.status === 503 ? "PJP is not set up on this server yet (E-401)." : err.message}
+            </div>
+        );
+    }
+
+    const summary = data?.summary;
+    const lockText = (lock: WeekDay["lock"]) => (lock === "today" ? LOCK_MESSAGE : lock === "past" ? PAST_MESSAGE : null);
+    const addDisabledReason = selected ? (selected.lock !== "open" ? lockText(selected.lock) : selected.off ? "Day is Off – unmark it first." : null) : null;
+
+    return (
+        <div className="space-y-4 pb-24 sm:pb-0">
+            {/* Week header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm">
+                <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => goWeek(addDays(weekStart, -7))} className="rounded-md p-2 hover:bg-gray-100" aria-label="Previous week">
+                        <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <div className="min-w-[8rem] text-center">
+                        <div className="text-sm font-semibold text-gray-900">{weekLabel(weekStart)}</div>
+                        <div className="text-[11px] text-gray-500">
+                            {data?.plan ? (data.plan.status === "completed" ? "Closed" : "Active") : "No plan yet"}
+                            {summary
+                                ? ` · ${summary.planned} planned · ${summary.verified} verified${summary.adherence_pct !== null ? ` · ${summary.adherence_pct}%` : ""}`
+                                : ""}
+                        </div>
+                    </div>
+                    <button type="button" onClick={() => goWeek(addDays(weekStart, 7))} className="rounded-md p-2 hover:bg-gray-100" aria-label="Next week">
+                        <ChevronRight className="h-5 w-5" />
+                    </button>
+                    {weekOf(todayIst).start !== weekStart ? (
+                        <button
+                            type="button"
+                            onClick={() => goWeek(weekOf(todayIst).start)}
+                            className="ml-1 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                            This week
+                        </button>
+                    ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setSheet({ kind: "history" })}
+                        className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    >
+                        <History className="h-3.5 w-3.5" /> History
+                    </button>
+                    {canEdit ? (
+                        <button
+                            type="button"
+                            onClick={() => setSheet({ kind: "add" })}
+                            className="hidden items-center gap-1 rounded-md bg-brand-sky px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 sm:inline-flex"
+                        >
+                            <Plus className="h-4 w-4" /> Add stop
+                        </button>
+                    ) : null}
+                </div>
+            </div>
+
+            {q.isLoading ? <div className="h-40 animate-pulse rounded-xl bg-gray-100" /> : null}
+
+            {/* Suggestions (empty week only) */}
+            {data && canEdit && empty && data.suggestions.length > 0 ? (
+                <SuggestionsCard rows={data.suggestions} onAdd={(s) => setSheet({ kind: "add", prefill: s })} />
+            ) : null}
+            {data && !canEdit && empty ? <p className="text-sm text-gray-500">No plan for this week yet. PJP is planned by the ASM in their own login.</p> : null}
+
+            {/* Desktop: six-day grid */}
+            {data ? (
+                <div className="hidden gap-3 sm:grid sm:grid-cols-3 lg:grid-cols-6">
+                    {days.map((d) => (
+                        <DayColumn
+                            key={d.date}
+                            d={d}
+                            canEdit={canEdit}
+                            onAdd={() => setSheet({ kind: "add", date: d.date })}
+                            onOff={() => setSheet({ kind: "off", date: d.date })}
+                            onWorking={() => setOff(d.date, null)}
+                            onCheckin={checkin}
+                            onMore={(s) => setSheet({ kind: "actions", stop: s })}
+                        />
+                    ))}
+                </div>
+            ) : null}
+
+            {/* Phone: day strip + one day */}
+            {data && selected ? (
+                <div className="sm:hidden">
+                    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+                        {days.map((d) => {
+                            const active = d.date === selected.date;
+                            return (
+                                <button
+                                    key={d.date}
+                                    type="button"
+                                    onClick={() => setDay(d.date)}
+                                    className={`flex min-w-[3.6rem] flex-col items-center rounded-lg border px-2 py-1.5 text-xs ${
+                                        active
+                                            ? "border-brand-sky bg-sky-50 text-sky-900"
+                                            : d.off
+                                              ? "border-dashed border-gray-300 bg-gray-50 text-gray-500"
+                                              : "border-gray-200 bg-white text-gray-700"
+                                    } ${d.lock === "past" ? "opacity-70" : ""}`}
+                                >
+                                    <span className="font-medium">{dayName(d.date)}</span>
+                                    <span className="text-[11px]">{d.date.slice(8)}</span>
+                                    <span className="mt-0.5 flex items-center gap-0.5 text-[10px] text-gray-500">
+                                        {d.lock === "today" ? <Lock className="h-3 w-3" /> : null}
+                                        {d.off ? "Off" : `${d.stops.length}`}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <DayPanel
+                        d={selected}
+                        canEdit={canEdit}
+                        onCheckin={checkin}
+                        onMore={(s) => setSheet({ kind: "actions", stop: s })}
+                        onOff={() => setSheet({ kind: "off", date: selected.date })}
+                        onWorking={() => setOff(selected.date, null)}
+                    />
+                    {canEdit ? (
+                        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 p-3 backdrop-blur sm:hidden">
+                            {addDisabledReason ? <p className="mb-1 text-center text-[11px] text-amber-700">{addDisabledReason}</p> : null}
+                            <button
+                                type="button"
+                                disabled={Boolean(addDisabledReason)}
+                                onClick={() => setSheet({ kind: "add", date: selected.date })}
+                                className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-lg bg-brand-sky px-4 text-sm font-semibold text-white disabled:bg-gray-300"
+                            >
+                                <Plus className="h-4 w-4" /> Add stop · {dayName(selected.date)}
+                            </button>
+                        </div>
+                    ) : null}
+                </div>
+            ) : null}
+
+            {/* Sheets */}
+            <AddStopSheet
+                open={sheet?.kind === "add"}
+                onClose={() => setSheet(null)}
+                days={days}
+                initialDate={sheet?.kind === "add" ? (sheet.date ?? (selected?.lock === "open" ? selected.date : null)) : null}
+                prefill={sheet?.kind === "add" ? (sheet.prefill ?? null) : null}
+                onSaved={refresh}
+            />
+            {sheet?.kind === "actions" ? (
+                <StopActionsSheet
+                    stop={sheet.stop}
+                    lock={days.find((d) => d.date === sheet.stop.planned_date)?.lock ?? "open"}
+                    days={days}
+                    canEdit={canEdit}
+                    onClose={() => setSheet(null)}
+                    onChanged={refresh}
+                />
+            ) : null}
+            <HistoryDrawer open={sheet?.kind === "history"} onClose={() => setSheet(null)} weekStart={weekStart} />
+            <Sheet open={sheet?.kind === "off"} onClose={() => setSheet(null)} title={sheet?.kind === "off" ? `Mark ${dayName(sheet.date)} off` : ""}>
+                <div className="space-y-2">
+                    {OFF_REASONS.map((r) => (
+                        <button
+                            key={r}
+                            type="button"
+                            onClick={() => sheet?.kind === "off" && setOff(sheet.date, r)}
+                            className="flex min-h-[44px] w-full items-center rounded-md border border-gray-200 px-3 text-left text-sm font-medium text-gray-800 hover:bg-gray-50"
+                        >
+                            {OFF_REASON_LABEL[r]}
+                        </button>
+                    ))}
+                </div>
+            </Sheet>
+        </div>
+    );
+}
+
+function DayHeader({ d }: { d: WeekDay }) {
+    return (
+        <div className="flex items-center justify-between">
+            <div>
+                <span className={`text-sm font-semibold ${d.lock === "today" ? "text-sky-900" : "text-gray-900"}`}>{dayName(d.date)}</span>
+                <span className="ml-1 text-xs text-gray-500">{d.date.slice(8)}</span>
+            </div>
+            {d.lock === "today" ? (
+                <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title={LOCK_MESSAGE}>
+                    <Lock className="h-3 w-3" /> Locked
+                </span>
+            ) : d.lock === "past" ? (
+                <span className="text-[10px] text-gray-400">done</span>
+            ) : null}
+        </div>
+    );
+}
+
+type DayBodyProps = {
+    d: WeekDay;
+    canEdit: boolean;
+    onCheckin: (s: StopRow) => void;
+    onMore: (s: StopRow) => void;
+    onOff: () => void;
+    onWorking: () => void;
+    onAdd?: () => void;
+};
+
+function DayBody({ d, canEdit, onCheckin, onMore, onOff, onWorking, onAdd }: DayBodyProps) {
+    const planned = d.stops.filter((s) => s.plan_status === "planned").length;
+    return (
+        <>
+            {d.off ? (
+                <div className="rounded-md border border-dashed border-gray-300 bg-[repeating-linear-gradient(45deg,#f9fafb,#f9fafb_6px,#f3f4f6_6px,#f3f4f6_12px)] p-3 text-center text-xs text-gray-600">
+                    Off · {OFF_REASON_LABEL[d.off.reason as OffReason] ?? d.off.reason}
+                    {canEdit && d.lock === "open" ? (
+                        <button type="button" onClick={onWorking} className="mt-1 block w-full text-[11px] font-medium text-brand-sky hover:underline">
+                            Working day
+                        </button>
+                    ) : null}
+                </div>
+            ) : null}
+            <div className="space-y-2">
+                {d.stops.map((s) => (
+                    <StopCard key={s.id} stop={s} lock={d.lock} canEdit={canEdit} onCheckin={onCheckin} onMore={onMore} />
+                ))}
+            </div>
+            {!d.off && d.stops.length === 0 ? (
+                <p className="py-3 text-center text-xs text-gray-400">{d.lock === "past" ? "Nothing planned" : "No stops yet"}</p>
+            ) : null}
+            {canEdit && d.lock === "open" && !d.off ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                    {onAdd ? (
+                        <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 text-xs font-medium text-brand-sky hover:underline">
+                            <Plus className="h-3.5 w-3.5" /> Add
+                        </button>
+                    ) : (
+                        <span />
+                    )}
+                    {planned === 0 ? (
+                        <button type="button" onClick={onOff} className="text-xs font-medium text-gray-500 hover:underline">
+                            Mark Off
+                        </button>
+                    ) : null}
+                </div>
+            ) : null}
+        </>
+    );
+}
+
+function DayColumn(props: DayBodyProps & { onAdd: () => void }) {
+    const { d } = props;
+    return (
+        <section
+            className={`flex min-h-[14rem] flex-col gap-2 rounded-xl border p-2.5 ${
+                d.lock === "today" ? "border-sky-300 bg-sky-50/40" : d.lock === "past" ? "border-gray-200 bg-gray-50" : "border-gray-200 bg-white"
+            }`}
+        >
+            <DayHeader d={d} />
+            {d.lock === "today" && props.canEdit ? <p className="text-[11px] text-amber-800">Locked for today — cancel only.</p> : null}
+            <DayBody {...props} />
+        </section>
+    );
+}
+
+function DayPanel(props: Omit<DayBodyProps, "onAdd">) {
+    const { d } = props;
+    const verified = d.stops.filter((s) => s.plan_status === "verified").length;
+    const pending = d.stops.filter((s) => s.plan_status === "planned").length;
+    return (
+        <section className="mt-3 space-y-2 rounded-xl border border-gray-200 bg-white p-3">
+            <DayHeader d={d} />
+            <p className="text-[11px] text-gray-500">
+                {d.stops.length} stops · {verified} verified · {pending} pending
+            </p>
+            {d.lock === "today" && props.canEdit ? (
+                <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {LOCK_MESSAGE}
+                </div>
+            ) : null}
+            <DayBody {...props} />
+        </section>
+    );
+}
+
+function SuggestionsCard({ rows, onAdd }: { rows: Suggestion[]; onAdd: (p: Prefill) => void }) {
+    return (
+        <section className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+            <h2 className="text-sm font-semibold text-sky-900">Suggestions for this week</h2>
+            <ul className="mt-2 divide-y divide-sky-100">
+                {rows.slice(0, 8).map((s, i) => {
+                    const kind = s.account_id ? "account" : "lead";
+                    const id = s.account_id ?? s.dealer_lead_id ?? "";
+                    return (
+                        <li key={`${kind}:${id}:${i}`} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+                            <div className="min-w-0">
+                                <span className="font-medium text-gray-900">{s.dealer_name}</span>
+                                <span className="text-gray-600">
+                                    {s.purpose ? ` · ${PURPOSE_LABEL[s.purpose as PjpPurpose]}` : ""} · {s.note}
+                                </span>
+                            </div>
+                            {id ? (
+                                <button
+                                    type="button"
+                                    onClick={() => onAdd({ kind, id, name: s.dealer_name, purpose: s.purpose })}
+                                    className="shrink-0 rounded-md border border-sky-300 bg-white px-2 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100"
+                                >
+                                    Add
+                                </button>
+                            ) : null}
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
+    );
+}

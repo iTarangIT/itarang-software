@@ -21,6 +21,7 @@ import type { CancelOutcome, ExecOutcome } from "@/lib/assistant/executor";
 import { PENDING_TTL_MINUTES } from "@/lib/assistant/actions";
 import type { ListRow } from "./client";
 import type { AgentStop } from "@/lib/assistant/agent";
+import { renderPjpResult } from "./renderPjp";
 
 export const RENDER_LIMITS = {
     text: 1000,
@@ -57,6 +58,19 @@ export type WaPayload =
           cta: string;
           screen: string;
           data: Record<string, unknown>;
+          followUp?: WaPayload;
+      }
+    /**
+     * E-401: an approved utility template (outside the 24-hour window, the PJP
+     * pushes). `body` is the rendered text for the outbound log only.
+     */
+    | {
+          kind: "template";
+          body: string;
+          name: string;
+          language: string;
+          bodyParams: string[];
+          buttons: { index: number; payload: string }[];
           followUp?: WaPayload;
       };
 
@@ -714,6 +728,14 @@ export function renderTurn(turn: {
         );
     const answer = answerAt?.result;
     const tool = answerAt?.tool ?? "";
+    // E-401 — PJP results are built from the rows (the model's one line is the lead-in).
+    const pjpAt = [...turn.results]
+        .reverse()
+        .find(({ result: r }) => r.kind === "pjp_week" || r.kind === "pjp_suggestions" || r.kind === "dealer_matches" || r.kind === "link");
+    if (pjpAt) {
+        const rendered = renderPjpResult(pjpAt.result, text);
+        if (rendered) return rendered;
+    }
     if (answer?.kind === "lead_report") {
         return renderLeadReports(results.filter((r): r is LeadReport => r.kind === "lead_report"), text);
     }

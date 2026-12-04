@@ -41,6 +41,12 @@ export const READ_TOOL_NAMES = [
     "my_dealers",
     "get_account_details",
     "account_visit_link",
+    // E-401 — PJP (the ASM's weekly dealer visit plan).
+    "get_pjp",
+    "get_pjp_suggestions",
+    "find_dealer",
+    "get_last_visit",
+    "pjp_checkin_link",
 ] as const;
 export const WRITE_TOOL_NAMES = [
     "log_call",
@@ -63,6 +69,14 @@ export const WRITE_TOOL_NAMES = [
     "record_reinquiry",
     // ID 211 — a quotation on a dealer account.
     "create_account_quote",
+    // E-401 — PJP writes (ASM only). Appliers are ownership "none"; a claim locks its own lead inside the store.
+    "save_pjp_week",
+    "add_pjp_stop",
+    "drop_pjp_stop",
+    "move_pjp_stop",
+    "set_pjp_purpose",
+    "set_pjp_day_off",
+    "record_pjp_outcome",
 ] as const;
 export type ReadToolName = (typeof READ_TOOL_NAMES)[number];
 export type WriteToolName = (typeof WRITE_TOOL_NAMES)[number];
@@ -166,6 +180,35 @@ export type Preview = {
     answers?: { confirm: string; cancel: string };
 };
 
+/** E-401 — one PJP stop as a tool hands it back. */
+export type PjpStopSummary = {
+    stop_id: string;
+    date: string;
+    dealer_name: string;
+    purpose: string;
+    purpose_label: string;
+    status: string;
+    status_label: string;
+    remark: string | null;
+    skip_reason: string | null;
+    account_id: string | null;
+    lead_id: string | null;
+};
+
+/** E-401 — one PJP day: its lock decides what the ASM may still do. */
+export type PjpDaySummary = {
+    date: string;
+    /** "Thu 10 Dec" */
+    label: string;
+    lock: "past" | "today" | "open";
+    /** Off reason, or null on a working day. */
+    off: string | null;
+    stops: PjpStopSummary[];
+};
+
+/** E-401 — a dealer find_dealer matched. */
+export type PjpDealerHit = { id: string; name: string; city: string | null; last_visit: string | null };
+
 /**
  * What a tool returns. Plain JSON — never pre-rendered WhatsApp text. The model
  * sees it (rows capped at MAX_TOOL_ROWS); the channel renders it deterministically.
@@ -224,6 +267,40 @@ export type ToolResult =
            */
           proof?: "location";
       }
+    // E-401 — PJP. Allowlisted projections (tools/pjp/common.ts), rendered by wa-assistant/renderPjp.ts.
+    | {
+          kind: "pjp_week";
+          week_start: string;
+          week_end: string;
+          /** "7–12 Dec" */
+          label: string;
+          today: string;
+          plan_status: "active" | "closed" | null;
+          days: PjpDaySummary[];
+          summary: { planned: number; verified: number; partial: number; rescheduled: number; not_visited: number; off_plan: number; pending: number; adherence_pct: number | null };
+          /** The one day asked for (today / tomorrow / a date), else null = the whole week. */
+          focus_day: string | null;
+          crm_url: string;
+      }
+    | {
+          kind: "pjp_suggestions";
+          week_start: string;
+          label: string;
+          total: number;
+          rows: { kind: string; account_id: string | null; lead_id: string | null; dealer_name: string; purpose: string | null; purpose_label: string | null; date: string | null; note: string }[];
+          crm_url: string;
+      }
+    | {
+          kind: "dealer_matches";
+          query: string;
+          accounts: PjpDealerHit[];
+          leads: PjpDealerHit[];
+          /** Unowned leads in the ASM's territory — adding one claims it (ask first). */
+          unowned: PjpDealerHit[];
+          total: number;
+      }
+    /** A link the rep opens (the Check-in page): title, URL, one line of what to do there. */
+    | { kind: "link"; title: string; url: string; note: string | null; stop_id?: string }
     | { kind: "not_found" }
     | { kind: "question"; question: string }
     | { kind: "declined"; reason: string; crm_url?: string | null }

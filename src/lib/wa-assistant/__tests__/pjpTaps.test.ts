@@ -1,0 +1,160 @@
+// E-401 — the PJP tap handler: today's stop offers Check-in + Cancel only, a
+// locked day refuses add / move / purpose with the lock line, a write tap ends
+// in the tool's card (runToolDirect), and "other" asks for the words first.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", () => ({ db: {} }));
+
+const hasPjp = vi.fn(async () => true);
+const loadOwnStop = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => null);
+const lastChange = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => null);
+const confirmTomorrow = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
+const listWeek = vi.fn<(...a: unknown[]) => Promise<unknown>>();
+vi.mock("@/lib/pjp/pjpStore", () => ({ hasPjp, loadOwnStop, lastChange, confirmTomorrow, listWeek }));
+
+const runToolDirect = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({
+    kind: "preview",
+    action_id: "act-1",
+    preview: { title: "Cancel stop — Rk Agency", lines: [{ label: "Reason", value: "Dukaan band" }], resets_idle_clock: false, warning: null, needs_second_confirm: false, crm_url: "https://crm/asm/pjp" },
+}));
+vi.mock("@/lib/assistant/turn", () => ({ runToolDirect }));
+vi.mock("@/lib/assistant/config", async (orig) => ({
+    ...(await orig<typeof import("@/lib/assistant/config")>()),
+    writesEnabledFor: () => true,
+    crmBaseUrl: () => "https://crm",
+}));
+
+const { handlePjpTap, openPjp } = await import("../pjpTaps");
+const { LOCK_MESSAGE } = await import("@/lib/pjp/pjpRules");
+import type { AssistantUser } from "@/lib/assistant/types";
+
+const ASM: AssistantUser = { id: "asm-1", name: "Rahul", role: "asm" };
+// Thu 24 Sep 2026, 17:30 IST → today 2026-09-24.
+const NOW = new Date("2026-09-24T12:00:00Z");
+const TODAY = "2026-09-24";
+const TOMORROW = "2026-09-25";
+const STOP_ID = "22222222-2222-4222-8222-222222222222";
+const stop = (over: Record<string, unknown> = {}) => ({
+    id: STOP_ID, plan_id: "p-1", planned_date: TODAY, account_id: "acc-1", dealer_lead_id: null, dealer_name: "Rk Agency",
+    purpose: "battery_sale", remark: null, sequence: 1, plan_status: "planned", visit_id: null, visit_capture_id: null,
+    outcome_json: null, skip_reason: null, moved_to_stop_id: null, from_stop_id: null, source: "crm", created_by: "asm-1",
+    edited_by: null, edited_at: null, completed_at: null, created_at: "2026-09-21T04:00:00Z", owner_user_id: "asm-1", ...over,
+});
+const week = (stops: ReturnType<typeof stop>[] = []) => ({
+    week_start: "2026-09-21", week_end: "2026-09-26", today: TODAY, plan: stops.length ? { id: "p-1", status: "active" } : null,
+    days: ["2026-09-21", "2026-09-22", "2026-09-23", TODAY, TOMORROW, "2026-09-26"].map((date) => ({
+        date, lock: date < TODAY ? "past" : date === TODAY ? "today" : "open", off: null, stops: stops.filter((s) => s.planned_date === date),
+    })),
+    summary: { planned: stops.length, verified: 0, partial: 0, rescheduled: 0, not_visited: 0, off_plan: 0, pending: stops.length, adherence_pct: null },
+});
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    hasPjp.mockResolvedValue(true);
+    loadOwnStop.mockResolvedValue(null);
+    lastChange.mockResolvedValue(null);
+    listWeek.mockResolvedValue(week());
+});
+
+describe("handlePjpTap", () => {
+    it("not a PJP token → null; a non-ASM → a fixed line; migration missing → the off line", async () => {
+        expect(await handlePjpTap(ASM, "bogus:1", "r", NOW)).toBeNull();
+        const isr = await handlePjpTap({ ...ASM, role: "inside_sales_rep" }, "week", "r", NOW);
+        expect(isr?.payload.body).toContain("sirf ASM");
+        hasPjp.mockResolvedValue(false);
+        expect((await handlePjpTap(ASM, "week", "r", NOW))?.payload.body).toContain("PJP abhi");
+    });
+
+    it("stop:<id> on today → Check-in + Cancel only, with the last change; someone else's stop → gone", async () => {
+        loadOwnStop.mockResolvedValue(stop());
+        lastChange.mockResolvedValue({ id: "a", action: "pjp_stop_add", performed_by: "asm-1", performed_by_name: "Rahul", source: "crm", old_data: null, new_data: {}, created_at: "2026-09-23T13:35:00Z" });
+        const r = await handlePjpTap(ASM, `stop:${STOP_ID}`, "r", NOW);
+        expect(r?.payload.kind).toBe("buttons");
+        if (r?.payload.kind !== "buttons") return;
+        expect(r.payload.buttons.map((b) => b.id)).toEqual([`ast:pjp:ci:${STOP_ID}`, `ast:pjp:drop:${STOP_ID}`]);
+        expect(r.payload.body).toContain(LOCK_MESSAGE);
+        expect(r.payload.body).toContain("Last changed: Rahul · CRM · 2026-09-23 13:35");
+        expect(r.note?.human).toContain(STOP_ID);
+        expect(loadOwnStop).toHaveBeenCalledWith(STOP_ID, "asm-1");
+
+        loadOwnStop.mockResolvedValue(null);
+        expect((await handlePjpTap(ASM, `stop:${STOP_ID}`, "r", NOW))?.payload.body).toContain("ab plan mein nahi");
+    });
+
+    it("stop:<id> on an open day → Cancel / Move / Purpose; mv: lists the other open days; pp: lists the purposes", async () => {
+        loadOwnStop.mockResolvedValue(stop({ planned_date: TOMORROW }));
+        listWeek.mockResolvedValue(week([stop({ planned_date: TOMORROW })]));
+        const card = await handlePjpTap(ASM, `stop:${STOP_ID}`, "r", NOW);
+        expect(card?.payload.kind === "buttons" && card.payload.buttons.map((b) => b.id.split(":")[2])).toEqual(["drop", "mv", "pp"]);
+        const mv = await handlePjpTap(ASM, `mv:${STOP_ID}`, "r", NOW);
+        expect(mv?.payload.kind === "list" && mv.payload.rows.map((x) => x.id)).toEqual([`ast:pjp:mvd:${STOP_ID}:2026-09-26`]);
+        const pp = await handlePjpTap(ASM, `pp:${STOP_ID}`, "r", NOW);
+        expect(pp?.payload.kind === "list" && pp.payload.rows.length).toBe(8);
+        expect(pp?.payload.kind === "list" && pp.payload.rows[0].id).toBe(`ast:pjp:ppv:${STOP_ID}:onboarding`);
+    });
+
+    it("the lock: mv / pp on today's stop and add / off on today answer the lock line, no tool call", async () => {
+        loadOwnStop.mockResolvedValue(stop());
+        for (const token of [`mv:${STOP_ID}`, `pp:${STOP_ID}`, `add:${TODAY}`, `off:${TODAY}`]) {
+            const r = await handlePjpTap(ASM, token, "r", NOW);
+            expect(r?.payload, token).toEqual({ kind: "text", body: LOCK_MESSAGE });
+        }
+        expect(runToolDirect).not.toHaveBeenCalled();
+    });
+
+    it("drop:<id> → the reason list; dr:<id>:<reason> → drop_pjp_stop's card; 'other' asks for the words first", async () => {
+        loadOwnStop.mockResolvedValue(stop());
+        const list = await handlePjpTap(ASM, `drop:${STOP_ID}`, "r", NOW);
+        expect(list?.payload.kind === "list" && list.payload.rows.map((x) => x.id.split(":")[4])).toEqual([
+            "dukaan_band", "time_nahi_mila", "dealer_unavailable", "kal_jaunga", "visit_kiya_tha", "other",
+        ]);
+        const card = await handlePjpTap(ASM, `dr:${STOP_ID}:dukaan_band`, "row-9", NOW);
+        expect(runToolDirect).toHaveBeenCalledWith(ASM, "drop_pjp_stop", { stop_id: STOP_ID, reason: "dukaan_band" }, { messageId: "row-9" });
+        expect(card?.payload.kind).toBe("buttons");
+        expect(card?.payload.kind === "buttons" && card.payload.buttons.map((b) => b.id)).toEqual(["ast:c:act-1", "ast:e:act-1", "ast:x:act-1"]);
+        expect(card?.note?.human).toContain("drop pjp stop");
+
+        runToolDirect.mockClear();
+        const other = await handlePjpTap(ASM, `eod:${STOP_ID}:other`, "r", NOW);
+        expect(other?.payload.body).toContain("kya hua");
+        expect(other?.note?.ai).toContain("reason=other");
+        expect(runToolDirect).not.toHaveBeenCalled();
+    });
+
+    it("ok:<date> confirms tomorrow (audit only); ci:<id> fetches the check-in link and remembers the stop", async () => {
+        const ok = await handlePjpTap(ASM, `ok:${TOMORROW}`, "r", NOW);
+        expect(confirmTomorrow).toHaveBeenCalledWith("asm-1", TOMORROW, { id: "asm-1", source: "whatsapp" });
+        expect(ok?.payload.body).toContain("confirm");
+
+        loadOwnStop.mockResolvedValue(stop());
+        runToolDirect.mockResolvedValueOnce({ kind: "link", title: "Check-in — Rk Agency", url: "https://crm/visits/capture?account=acc-1&next=/asm/pjp", note: "GPS + photo", stop_id: STOP_ID });
+        const ci = await handlePjpTap(ASM, `ci:${STOP_ID}`, "r", NOW);
+        expect(runToolDirect).toHaveBeenCalledWith(ASM, "pjp_checkin_link", { stop_id: STOP_ID }, { messageId: "r" });
+        expect(ci?.payload.body).toContain("https://crm/visits/capture");
+        expect(ci?.note?.human).toContain(`[check-in stop ${STOP_ID}`);
+        expect(ci?.note?.human).toContain(`stop_id=${STOP_ID}`);
+    });
+
+    it("suggest → get_pjp_suggestions for this week on Mon/Tue, next week later; write / leave leave a note for the agent", async () => {
+        runToolDirect.mockResolvedValueOnce({ kind: "pjp_suggestions", week_start: "2026-09-28", label: "28 Sep – 3 Oct", total: 0, rows: [], crm_url: "https://crm/asm/pjp" });
+        const s = await handlePjpTap(ASM, "suggest", "r", NOW); // Thursday → next week
+        expect(runToolDirect).toHaveBeenCalledWith(ASM, "get_pjp_suggestions", { week: "next" }, { messageId: "r" });
+        expect(s?.payload.body).toContain("koi suggestion nahi");
+        const w = await handlePjpTap(ASM, "write", "r", NOW);
+        expect(w?.payload.body).toContain("Mon – ");
+        expect(w?.note?.ai).toContain("save_pjp_week");
+        const l = await handlePjpTap(ASM, "leave", "r", NOW);
+        expect(l?.note?.ai).toContain("set_pjp_day_off");
+    });
+
+    it("openPjp: the week card (the three ways in when there is no plan) with a memory note", async () => {
+        const r = await openPjp(ASM, "r", NOW);
+        expect(r.payload.kind).toBe("buttons");
+        expect(r.payload.kind === "buttons" && r.payload.buttons.map((b) => b.id)).toEqual(["ast:pjp:suggest", "ast:pjp:write", "ast:pjp:leave"]);
+        expect(r.note?.human).toContain("typed PJP");
+        listWeek.mockResolvedValue(week([stop({ planned_date: TOMORROW })]));
+        const withPlan = await openPjp(ASM, "r", NOW);
+        expect(withPlan.payload.kind).toBe("list");
+        expect(withPlan.payload.body).toContain("Active");
+    });
+});
