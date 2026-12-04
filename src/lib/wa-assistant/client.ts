@@ -194,6 +194,35 @@ export class WaAssistClient {
     }
 
     /**
+     * E-401: an approved utility TEMPLATE — the only message allowed outside
+     * the 24-hour window (the PJP pushes). Body parameters in order; up to 3
+     * quick-reply buttons whose PAYLOAD is set per send (the label is fixed in
+     * the template). A tap comes back as `type: "button"` with that payload.
+     */
+    async sendTemplate(
+        waPhone: string,
+        t: { name: string; language: string; bodyParams: string[]; buttons?: { index: number; payload: string }[] },
+    ): Promise<SendResult> {
+        if (!/^[a-z0-9_]{1,512}$/.test(t.name)) throw new WaLimitError(`template name "${t.name}" is not lowercase letters, digits and underscores`);
+        const buttons = t.buttons ?? [];
+        if (buttons.length > WA_LIMITS.buttons) throw new WaLimitError(`${buttons.length} template buttons; WhatsApp allows up to ${WA_LIMITS.buttons}`);
+        for (const b of buttons) assertMax("button payload", b.payload, WA_LIMITS.replyId);
+        // Meta rejects newlines, tabs and 4+ consecutive spaces inside a parameter.
+        const params = t.bodyParams.map((p) => p.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim());
+        for (const p of params) assertMax("template parameter", p, 1024);
+        const components: Record<string, unknown>[] = [];
+        if (params.length) components.push({ type: "body", parameters: params.map((text) => ({ type: "text", text })) });
+        for (const b of buttons) {
+            components.push({ type: "button", sub_type: "quick_reply", index: String(b.index), parameters: [{ type: "payload", payload: b.payload }] });
+        }
+        return this.post("messages", {
+            to: WaAssistClient.to(waPhone),
+            type: "template",
+            template: { name: t.name, language: { code: t.language }, components },
+        });
+    }
+
+    /**
      * E-396: a "Send location" button. The reply comes back as an ordinary
      * `location` message (a static pin; WhatsApp gives bots no live location).
      */

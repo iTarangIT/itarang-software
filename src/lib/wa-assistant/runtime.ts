@@ -9,8 +9,8 @@ import { cancelAction, executeAction } from "@/lib/assistant/executor";
 import { beginEdit } from "@/lib/assistant/edit";
 import { agentTurn, runToolDirect } from "@/lib/assistant/turn";
 import { appendHistory } from "@/lib/assistant/memory";
-import type { WaAssistEnv } from "./env";
-import { WaAssistClient } from "./client";
+import { waAssistEnv, type WaAssistEnv } from "./env";
+import { WaAssistClient, type SendResult } from "./client";
 import { resolveSender } from "./identity";
 import { verifyLinkCode } from "./link";
 import { withUserLease } from "./lock";
@@ -30,6 +30,7 @@ import {
 import { loadVoiceVocab } from "./voice/vocab";
 import { voiceConfig } from "./voice/config";
 import { acceptVisitPhoto, acceptVisitPin } from "./visitProof";
+import { handlePjpTap, openPjp } from "./pjpTaps";
 import { REPLY } from "./replies";
 
 const LEAD_NOT_FOUND = "I couldn't find that lead.";
@@ -71,6 +72,74 @@ export async function pageListPayload(
     return { payload: renderTurn({ text: "", results: [{ tool: next.tool, result }] }), title: `${title} page ${next.page}` };
 }
 
+/**
+ * One outbound message: send, log the row, bind a preview's wamid to its
+ * action. Shared by the router's replies and the PJP pushes (E-401). Never
+ * throws; the result says whether Meta accepted it.
+ */
+export async function sendTracked(
+    client: WaAssistClient,
+    waPhone: string,
+    payload: WaPayload,
+    userId: string | null,
+    logFn: RouterDeps["log"],
+): Promise<SendResult> {
+    try {
+        const res =
+            payload.kind === "list"
+                ? await client.sendList(waPhone, {
+                      body: payload.body,
+                      button: payload.button,
+                      header: payload.header,
+                      rows: payload.rows,
+                  })
+                : payload.kind === "buttons"
+                  ? await client.sendButtons(waPhone, payload.body, payload.buttons)
+                  : payload.kind === "location_request"
+                    ? await client.sendLocationRequest(waPhone, payload.body)
+                    : payload.kind === "flow"
+                      ? await client.sendFlow(waPhone, payload)
+                      : payload.kind === "template"
+                        ? await client.sendTemplate(waPhone, payload)
+                        : await client.sendText(waPhone, payload.body);
+        const actionId = payload.kind === "buttons" ? (payload.actionId ?? null) : null;
+        await recordOutbound({
+            waPhone,
+            userId,
+            type: payload.kind,
+            text: payload.body,
+            wamid: res.ok ? res.wamid : null,
+            error: res.ok ? null : res.error,
+            actionId,
+            raw:
+                payload.kind === "list"
+                    ? { rows: payload.rows.map((r) => r.id) }
+                    : payload.kind === "buttons"
+                      ? { buttons: payload.buttons.map((b) => b.id) }
+                      : payload.kind === "flow"
+                        ? { flow_id: payload.flowId, flow_token: payload.token }
+                        : payload.kind === "template"
+                          ? { template: payload.name, buttons: payload.buttons.map((b) => b.payload) }
+                          : null,
+        });
+        if (actionId && res.ok) await setActionMessageId(actionId, res.wamid);
+        if (!res.ok) logFn("error", "[wa-assist] send failed", { status: res.status, error: res.error });
+        return res;
+    } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        logFn("error", "[wa-assist] reply failed", { error });
+        return { ok: false, error };
+    }
+}
+
+let assistantClient: WaAssistClient | null = null;
+
+/** E-401: the PJP pushes' sender — the Assistant number, the same outbound log. Throws when WA_ASSIST_* is not set. */
+export async function sendFromAssistant(waPhone: string, payload: WaPayload, userId: string | null): Promise<SendResult> {
+    if (!assistantClient) assistantClient = new WaAssistClient(waAssistEnv());
+    return sendTracked(assistantClient, waPhone, payload, userId, (level, msg, meta) => log[level](msg, meta));
+}
+
 export function defaultRouterDeps(env: WaAssistEnv): RouterDeps {
     const client = new WaAssistClient(env);
     const logFn: RouterDeps["log"] = (level, msg, meta) => log[level](msg, meta);
@@ -83,47 +152,7 @@ export function defaultRouterDeps(env: WaAssistEnv): RouterDeps {
     };
 
     const sendOne: RouterDeps["sendPayload"] = async (waPhone, payload, userId) => {
-        try {
-            const res =
-                payload.kind === "list"
-                    ? await client.sendList(waPhone, {
-                          body: payload.body,
-                          button: payload.button,
-                          header: payload.header,
-                          rows: payload.rows,
-                      })
-                    : payload.kind === "buttons"
-                      ? await client.sendButtons(waPhone, payload.body, payload.buttons)
-                      : payload.kind === "location_request"
-                        ? await client.sendLocationRequest(waPhone, payload.body)
-                        : payload.kind === "flow"
-                          ? await client.sendFlow(waPhone, payload)
-                          : await client.sendText(waPhone, payload.body);
-            const actionId = payload.kind === "buttons" ? (payload.actionId ?? null) : null;
-            await recordOutbound({
-                waPhone,
-                userId,
-                type: payload.kind,
-                text: payload.body,
-                wamid: res.ok ? res.wamid : null,
-                error: res.ok ? null : res.error,
-                actionId,
-                raw:
-                    payload.kind === "list"
-                        ? { rows: payload.rows.map((r) => r.id) }
-                        : payload.kind === "buttons"
-                          ? { buttons: payload.buttons.map((b) => b.id) }
-                          : payload.kind === "flow"
-                            ? { flow_id: payload.flowId, flow_token: payload.token }
-                            : null,
-            });
-            if (actionId && res.ok) await setActionMessageId(actionId, res.wamid);
-            if (!res.ok) logFn("error", "[wa-assist] send failed", { status: res.status, error: res.error });
-        } catch (err) {
-            logFn("error", "[wa-assist] reply failed", {
-                error: err instanceof Error ? err.message : String(err),
-            });
-        }
+        await sendTracked(client, waPhone, payload, userId, logFn);
     };
 
     return {
@@ -165,6 +194,17 @@ export function defaultRouterDeps(env: WaAssistEnv): RouterDeps {
                 acceptVisitPhoto(user, reply, (id, max) => client.downloadMedia(id, max)),
             );
             return leased.ok ? leased.value : { payload: { kind: "text", body: REPLY.busy }, actionId: null };
+        },
+        // E-401 — PJP taps and the typed "PJP": deterministic, under the user's
+        // lease (a tap may create a card; an agent turn running at the same
+        // moment would supersede it mid-step).
+        pjpTap: async (user, token, messageRowId) => {
+            const leased = await withUserLease(user.id, () => handlePjpTap(user, token, messageRowId));
+            return leased.ok ? leased.value : { payload: { kind: "text", body: REPLY.busy } };
+        },
+        pjpOpen: async (user, messageRowId) => {
+            const leased = await withUserLease(user.id, () => openPjp(user, messageRowId));
+            return leased.ok ? leased.value : { payload: { kind: "text", body: REPLY.busy } };
         },
         isDisabled: () => assistantConfig().disabled,
         isVoiceDisabled: () => voiceConfig().disabled,

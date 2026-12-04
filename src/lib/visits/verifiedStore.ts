@@ -214,7 +214,13 @@ export async function loadVisitCapture(id: string, tx?: Tx): Promise<VisitCaptur
  * Mark a lead_visits row as verified by `capture` and the capture as used —
  * in the visit's own transaction, so a failed visit leaves the photo free.
  */
-export async function applyCaptureToVisit(tx: Tx, visitId: string, capture: VisitCapture): Promise<void> {
+export async function applyCaptureToVisit(
+    tx: Tx,
+    visitId: string,
+    capture: VisitCapture,
+    /** E-401: the PJP stop the Check-in was tapped on, when the channel knows it. */
+    opts?: { pjpStopId?: string | null },
+): Promise<void> {
     await tx.execute(sql`
         UPDATE lead_visits
            SET verified = true,
@@ -226,6 +232,36 @@ export async function applyCaptureToVisit(tx: Tx, visitId: string, capture: Visi
          WHERE visit_id = ${visitId}::uuid
     `);
     await tx.execute(sql`UPDATE visit_captures SET visit_id = ${visitId}::uuid WHERE id = ${capture.id}::uuid`);
+    await bindPjpStop(tx, visitId, capture, opts?.pjpStopId ?? null);
+}
+
+/**
+ * E-401 PJP: tie the verified visit to the planned stop for that dealer on
+ * that day (or record it as off-plan). Loaded lazily and never allowed to
+ * fail the visit: a PJP miss is logged, the visit stands. The bind runs in a
+ * nested transaction (a SAVEPOINT), because in Postgres ANY failed statement
+ * aborts the enclosing transaction — a plain try/catch would still sink the
+ * visit's later writes with "current transaction is aborted" (4 Dec: a
+ * done-visit save on sandbox failed exactly so).
+ */
+async function bindPjpStop(tx: Tx, visitId: string, capture: VisitCapture, preferStopId: string | null): Promise<void> {
+    try {
+        const { hasPjp, bindVisit } = await import("@/lib/pjp/pjpStore");
+        if (!(await hasPjp())) return;
+        await tx.transaction((inner) =>
+            bindVisit(inner, {
+                userId: capture.user_id,
+                visitId,
+                captureId: capture.id,
+                leadId: capture.dealer_lead_id,
+                accountId: capture.account_id,
+                dayIst: new Date(new Date(capture.captured_at).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10),
+                preferStopId,
+            }),
+        );
+    } catch (err) {
+        console.warn("[pjp] bind visit failed", visitId, err instanceof Error ? err.message : err);
+    }
 }
 
 /** Visit-row fields a capture fills (the GPS + photo the visit stores). */

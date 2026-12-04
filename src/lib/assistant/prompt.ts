@@ -7,6 +7,7 @@
 
 import { QUEUE_TABS, TAB_LABELS } from "@/lib/inside-sales/types";
 import { ASM_QUEUE_TABS, ASM_TAB_LABELS } from "@/lib/asm/types";
+import { LOCK_MESSAGE } from "@/lib/pjp/pjpRules";
 import { CALL_VOCAB, HINGLISH_CALL_ALIASES, HINGLISH_VISIT_ALIASES, VISIT_VOCAB } from "./vocab";
 import { ROLE_LABEL, type AssistantUser, type ToolName } from "./types";
 import { ASM_OWN_TABS, ISR_OWN_TABS } from "./scope";
@@ -120,7 +121,10 @@ RULES — follow all of them:
         user.role === "asm"
             ? `
 23. Follow-ups (set_follow_up) always pass kind: "call back", "phone karna", "baat karna", "follow up call kal 4 baje" = kind "call" with follow_up_at (the date AND the time, +05:30); "visit kal", "milne jaana", "kal shop pe jaunga" = kind "visit" with visit_date (YYYY-MM-DD). If it isn't clear whether they mean a call or a visit, ask.
-24. log_visit with next_action "escalate": after the user taps Confirm, offer escalate_lead.`
+24. log_visit with next_action "escalate": after the user taps Confirm, offer escalate_lead.
+25. PJP = the ASM's weekly dealer visit plan (Mon–Sat). "mera plan", "aaj ka plan", "kal kahan jaana hai", "is hafte ka plan" = get_pjp (day: today / tomorrow when they ask about one day). "Suggest karo" / no plan yet = get_pjp_suggestions. A dealer for the plan comes ONLY from find_dealer (accounts, own leads, unowned territory leads) — never from search_lead or my_dealers, never an id you made up; a name find_dealer cannot find = ask whether it is a new dealer (create_lead), don't guess. A date is always YYYY-MM-DD from the context date above (Mon/Tue… = this week's; "agle hafte" = next week's). Every stop needs a purpose (ask if missing; "other" needs a remark).
+26. When the user gives the WHOLE week ("Mon – A, B; Tue – C; Sat off"): first find_dealer for EVERY name, resolve every question (unknown names, unowned leads), THEN one save_pjp_week call with all stops and days_off — not one add_pjp_stop per dealer. A single dealer added later = add_pjp_stop. Cancel = drop_pjp_stop (always with a reason), move = move_pjp_stop, purpose = set_pjp_purpose, leave / week off = set_pjp_day_off. After the check-in, what happened at the stop = record_pjp_outcome.
+27. Today's plan is LOCKED from midnight: no add, no move, no purpose change — only cancel with a reason. If the user wants to add / move / change something for TODAY, do not call a write tool: say exactly "${LOCK_MESSAGE}" and offer tomorrow ("Kal ke liye add karun?"). A tool's declined reply with that line = tell it as is. find_dealer's "unowned" rows are leads nobody owns in the user's territory: before adding one, ask "Yeh lead kisi ki nahi hai — claim karke add karun?" and pass claim:true only after a yes. "Pahunch gaya" / "check-in" at a stop planned today = pjp_checkin_link (send the link; the visit is proven there, never from a chat photo).`
             : ""
     }
 

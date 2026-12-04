@@ -2314,6 +2314,63 @@ export async function startAiDialerReadoutTicker() {
 }
 
 /**
+ * E-401 — PJP (the ASM's weekly dealer plan): the Monday 09:00 week prompt,
+ * the 07:00 today list, the 19:00 end-of-day reasons + tomorrow's confirm,
+ * and the 00:10 nightly sweep (planned → not visited; Saturday closes the
+ * week). One 5-minute tick; runOncePerIstDay claims each job's day in
+ * digest_runs. Off outside production unless ENABLE_PJP_JOBS=1, and idle
+ * until E-401 is applied (hasPjp). Pushes go out from the Assistant number.
+ */
+export async function startPjpTicker() {
+  if (process.env.VERCEL === "1") return;
+  if (process.env.NODE_ENV !== "production" && process.env.ENABLE_PJP_JOBS === undefined) return;
+  if (process.env.ENABLE_PJP_JOBS === "0") return;
+
+  const TICK_INTERVAL_MS = 5 * 60_000;
+  let inFlight = false;
+  let offLogged = false;
+
+  const tick = async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const { hasPjp } = await import("@/lib/pjp/pjpStore");
+      if (!(await hasPjp())) {
+        if (!offLogged) console.log("[instrumentation:pjp] pjp_plans missing (apply E-401) — jobs idle");
+        offLogged = true;
+        return;
+      }
+      const { runOncePerIstDay } = await import("@/lib/runtime/dailyJob");
+      const jobs = await import("@/lib/pjp/pjpJobs");
+      const slots: Array<[string, { hour: number; minute: number }, () => Promise<Record<string, unknown>>]> = [
+        ["pjp_nightly", { hour: 0, minute: 10 }, () => jobs.runPjpNightly()],
+        ["pjp_today", { hour: 7, minute: 0 }, () => jobs.runPjpTodayList()],
+        ["pjp_week_prompt", { hour: 9, minute: 0 }, () => jobs.runPjpWeekPrompt()],
+        ["pjp_tomorrow", { hour: 19, minute: 0 }, () => jobs.runPjpTomorrow()],
+      ];
+      for (const [kind, slot, fn] of slots) {
+        try {
+          const r = await runOncePerIstDay(kind, slot, fn);
+          if (r.ran) console.log(`[instrumentation:pjp] ${kind} ${r.istDate}: ${JSON.stringify(r.counts)}`);
+        } catch (err) {
+          console.error(`[instrumentation:pjp] ${kind} failed:`, err instanceof Error ? err.message : err);
+        }
+      }
+    } catch (err) {
+      console.error("[instrumentation:pjp] tick failed:", err instanceof Error ? err.message : err);
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  const kickoff = setTimeout(trackTick(tick), 295_000);
+  if (typeof kickoff.unref === "function") kickoff.unref();
+  const interval = setInterval(trackTick(tick), TICK_INTERVAL_MS);
+  if (typeof interval.unref === "function") interval.unref();
+  console.log("[instrumentation] pjp jobs (00:10 / 07:00 / Mon 09:00 / 19:00 IST) started in-process");
+}
+
+/**
  * NBFC nightly: CDS → PCI → anomaly flags → COR expiry, once a day from 05:30
  * IST (the old vercel.json time). A 5-minute tick claims the day in
  * digest_runs (kind 'nbfc_nightly'). Off outside production unless opted in,

@@ -54,6 +54,7 @@ export async function register() {
       startAiDialerReadoutTicker,
       startDigilockerExpiryTicker,
       startLinkedInTicker,
+      startPjpTicker,
     } = await import("./instrumentation-node");
     // ID 125 — every ticker runs as a named job. Its timers inherit the job
     // context, so the email / WhatsApp / Telegram senders drop what a job tries
@@ -103,6 +104,8 @@ export async function register() {
     await runAsJob("digilocker-expiry", startDigilockerExpiryTicker);
     // E-393 — LinkedIn Outreach search / poll / paced send (kickoff 300s out).
     await runAsJob("linkedin-outreach", startLinkedInTicker);
+    // E-401 — PJP pushes + nightly sweep (kickoff 295s out).
+    await runAsJob("pjp", startPjpTicker);
     await runAsJob("recording-transcription", startRecordingTranscriptionTicker);
     await runAsJob("drive-mirror", startDriveMirrorTicker);
     // E-280 — Drive sales-invoice scan. Kickoff staggered 195s out, the last

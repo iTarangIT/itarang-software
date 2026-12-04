@@ -110,6 +110,15 @@ export type RouterDeps = {
         reply: NonNullable<InboundMessage["flowReply"]>,
         messageRowId: string,
     ) => Promise<{ payload: WaPayload; actionId: string | null }>;
+    /**
+     * E-401: a PJP tap (ast:pjp:<verb>…) → the plan / a day / a stop card / a
+     * pick list, or a write PREVIEW (its Confirm is the ordinary ast:c:). No
+     * model. null = not one of the PJP tokens (→ tap_ignored). Optional so a
+     * host without PJP skips it.
+     */
+    pjpTap?: (user: AssistantUser, token: string, messageRowId: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } } | null>;
+    /** E-401: the typed "PJP" / "mera plan" → this week's plan card, no model. */
+    pjpOpen?: (user: AssistantUser, messageRowId: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } }>;
     /** Cancel tap (ast:x:<id>). */
     cancelAction: (user: AssistantUser, actionId: string) => Promise<WaPayload>;
     /** ASSISTANT_DISABLED, read per message. */
@@ -153,7 +162,7 @@ export const ALBUM_QUIET_MS = 4000;
 
 const ATTACHMENT_TYPES = new Set(["image", "document", "location"]);
 
-const TAP_RE = /^ast:(c|x|e|lead|inv|more|ptype|prod):(.+)$/;
+const TAP_RE = /^ast:(c|x|e|lead|inv|more|ptype|prod|pjp):(.+)$/;
 const PRODUCT_TYPE_RE = /^(battery|charger|paraphernalia)$/;
 const PRODUCT_TAP_RE = /^(battery|charger|paraphernalia):([^:]{1,64})$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -168,6 +177,16 @@ const TYPED_CONFIRM_RE =
 
 export function isTypedConfirm(text: string | null | undefined): boolean {
     return TYPED_CONFIRM_RE.test(text ?? "");
+}
+
+/**
+ * E-401: a message that is nothing but "PJP" / "mera plan" — the plan card,
+ * no model. A longer message (a day-wise plan) goes to the agent as usual.
+ */
+const PJP_ENTRY_RE = /^\s*(pjp|pjp plan|plan|mera plan|aaj ka plan|kal ka plan|week plan|weekly plan|is hafte ka plan)\s*[.!?]*\s*$/i;
+
+export function isPjpEntry(text: string | null | undefined): boolean {
+    return PJP_ENTRY_RE.test(text ?? "");
 }
 
 const NOTE_MAX = 300;
@@ -339,6 +358,17 @@ export async function routeMessage(msg: InboundMessage, rowId: string, deps: Rou
                 await remember(productNote(product, payload));
                 return;
             }
+            // E-401: PJP taps — deterministic; a write ends in a card with Confirm.
+            if (tap?.[1] === "pjp" && deps.pjpTap) {
+                const r = await deps.pjpTap(user, tap[2], rowId);
+                if (r) {
+                    await deps.markHandled(rowId, "tap_pjp", { userId });
+                    await deps.sendPayload(msg.waPhone, r.payload, userId);
+                    deps.log("info", "[wa-assist] pjp tap", { ...meta, userId, tap: tap[2].split(":")[0], reply: r.payload.kind, latencyMs: Date.now() - started });
+                    if (r.note) await remember(r.note);
+                    return;
+                }
+            }
             await deps.markHandled(rowId, "tap_ignored", { userId });
             deps.log("info", "[wa-assist] tap ignored", { ...meta, userId, tap: tap?.[1] ?? "unknown" });
             return;
@@ -446,6 +476,22 @@ export async function routeMessage(msg: InboundMessage, rowId: string, deps: Rou
         if (!viaMedia && isTypedConfirm(text) && (cardIsLatest ?? (await deps.hasPendingAction(userId)))) {
             await deps.markHandled(rowId, "typed_confirm", logged);
             await deps.replyText(msg.waPhone, REPLY.tapConfirm, userId);
+            return;
+        }
+
+        // E-401: "PJP" / "mera plan" on its own → the plan card, no model.
+        if (!viaMedia && deps.pjpOpen && isPjpEntry(text)) {
+            const r = await deps.pjpOpen(user, rowId);
+            await deps.markHandled(rowId, "pjp_text", logged);
+            await deps.sendPayload(msg.waPhone, r.payload, userId);
+            deps.log("info", "[wa-assist] pjp entry", { ...meta, userId, reply: r.payload.kind, latencyMs: Date.now() - started });
+            if (r.note) {
+                try {
+                    await deps.noteTap?.(user, r.note);
+                } catch (err) {
+                    deps.log("warn", "[wa-assist] tap note failed", { ...meta, userId, error: err instanceof Error ? err.message : String(err) });
+                }
+            }
             return;
         }
 

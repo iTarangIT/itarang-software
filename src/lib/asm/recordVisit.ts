@@ -37,6 +37,8 @@ export type RecordVisitInput = VisitInput & {
     asmId: string;
     /** ID 196: the verified camera photo + live location (checked by the caller). */
     capture?: VisitCapture | null;
+    /** E-401: the PJP stop this visit is the check-in for (WhatsApp Check-in tap). */
+    pjpStopId?: string | null;
 };
 
 export type RecordVisitResult = {
@@ -205,7 +207,7 @@ export async function recordVisit(
         if (input.visit_status === "visited" && oneOpenBookingRule() && plan.visitRow.actual_visit_date) {
             await cancelOtherOpenBookings(tx, input.leadId, inserted[0]?.visit_id ?? null, plan.visitRow.actual_visit_date);
         }
-        if (capture && inserted[0]?.visit_id) await applyCaptureToVisit(tx, inserted[0].visit_id, capture);
+        if (capture && inserted[0]?.visit_id) await applyCaptureToVisit(tx, inserted[0].visit_id, capture, { pjpStopId: input.pjpStopId ?? null });
         await writeTouchpoint(plan.touchpoint, { tx });
         const scheduled = plan.scheduled
             ? await scheduleVisit(plan.scheduled, { tx })

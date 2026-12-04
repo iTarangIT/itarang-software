@@ -28,6 +28,8 @@ const MessageSchema = z.object({
     type: z.string().min(1),
     text: z.object({ body: z.string() }).optional(),
     interactive: InteractiveSchema.optional(),
+    /** E-401: a quick-reply tap on a TEMPLATE message arrives as type "button", not "interactive". */
+    button: z.object({ payload: z.string().max(256), text: z.string().max(256).optional() }).optional(),
     audio: z
         .object({ id: z.string().min(1).max(256), mime_type: z.string().max(100).optional(), voice: z.boolean().optional() })
         .optional(),
@@ -149,6 +151,10 @@ function parseMessage(phoneNumberId: string, raw: unknown): InboundMessage | nul
         const reply = msg.interactive?.button_reply ?? msg.interactive?.list_reply;
         replyId = reply?.id ?? null;
         text = reply?.title ?? null;
+    } else if (msg.type === "button" && msg.button) {
+        // E-401: a template's quick-reply button — a genuine tap, routed like an interactive reply.
+        replyId = msg.button.payload;
+        text = msg.button.text ?? null;
     }
     const flowReply = msg.type === "interactive" && msg.interactive?.nfm_reply ? parseFlowResponse(msg.interactive.nfm_reply.response_json) : null;
     const audio = msg.type === "audio" && msg.audio ? { id: msg.audio.id, mimeType: msg.audio.mime_type ?? null } : null;
@@ -178,7 +184,7 @@ function parseMessage(phoneNumberId: string, raw: unknown): InboundMessage | nul
         phoneNumberId,
         providerMessageId: msg.id,
         waPhone: toE164(msg.from),
-        type: msg.type,
+        type: msg.type === "button" && msg.button ? "interactive" : msg.type,
         text,
         replyId,
         audio,

@@ -236,6 +236,10 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
             // the Team visits tab. Here, not under SALES: that group is open by
             // default and already at the ID 90 line target.
             ...bothAs("leads-team", { label: "Team leads & visits", isNew: true }),
+            // E-402 (4 Dec): approve / decline an ASM's ask for a colleague's lead.
+            ...bothAs("transfer-requests", { isNew: true }),
+            // 5 Dec: PJP changes across ASMs, by date / dealer / type, CSV.
+            ...bothAs("pjp-tracking", { isNew: true }),
             {
                 node: "Downloads & email reports",
                 isNew: true,
@@ -361,6 +365,9 @@ export const NAV_LAYOUTS: Record<string, Layout> = {
                     "leads",
                     // 24 Nov (CRM items 5 + 7): team leads + Team visits tab.
                     { id: "leads-team", label: "Team leads", isNew: true },
+                    // E-402 (4 Dec): lead transfer requests the CEO may decide.
+                    { id: "transfer-requests", isNew: true },
+                    { id: "pjp-tracking", isNew: true },
                     "ceo-escalations",
                     { node: "Review queues", children: ["kyc-review", "product-review", "dealer-validation"] },
                     {
