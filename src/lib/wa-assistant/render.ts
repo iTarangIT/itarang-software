@@ -327,18 +327,21 @@ const PREVIEW_VALUE_MAX = 200;
  */
 export function renderPreview(preview: Preview, actionId: string, opts: { edit?: boolean } = {}): WaPayload {
     const head = `*${fit(preview.title, RENDER_LIMITS.header)}*`;
-    const footer =
-        `Resets idle clock: ${preview.resets_idle_clock ? "yes" : "no"} · Expires in ${PENDING_TTL_MINUTES} min` +
-        (preview.needs_second_confirm ? "\nYou'll be asked to confirm once more." : "");
+    // 5 Dec (Kartik): plain words — no "idle clock" line; no expiry line on a card that does not expire (PJP).
+    const footerLines = [
+        ...(preview.no_expiry ? [] : [`Expires in ${PENDING_TTL_MINUTES} min`]),
+        ...(preview.needs_second_confirm ? ["You'll be asked to confirm once more."] : []),
+    ];
+    const footer = footerLines.length ? `\n${footerLines.join("\n")}` : "";
     const warning = preview.warning ? `\n${fit(preview.warning, 300)}` : "";
-    const room = RENDER_LIMITS.previewBody - head.length - footer.length - warning.length - 2;
+    const room = RENDER_LIMITS.previewBody - head.length - footer.length - warning.length - 1;
     const lines = fit(
         preview.lines.map((l) => `${l.label}: ${fit(l.value.replace(/\s+/g, " "), PREVIEW_VALUE_MAX)}`).join("\n"),
         Math.max(room, 0),
     );
     return {
         kind: "buttons",
-        body: `${head}\n${lines}${warning}\n${footer}`,
+        body: `${head}\n${lines}${warning}${footer}`,
         // Edit sits between Confirm and Cancel. Not on a high-impact second
         // confirmation or a dealer invite: there is nothing left to edit.
         // A question card (ID 137) answers Yes / No and has nothing to edit.

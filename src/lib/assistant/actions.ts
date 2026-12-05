@@ -13,6 +13,8 @@ import { redactDeep } from "./redact";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const PENDING_TTL_MINUTES = 10;
+/** A preview marked `no_expiry` (PJP cards, 5 Dec) stays open until confirmed, cancelled or superseded. */
+const NO_EXPIRY_YEARS = 10;
 
 export type NewPendingAction = {
     userId: string;
@@ -55,7 +57,7 @@ export async function createPending(
              ${a.leadVersion ? a.leadVersion.toISOString() : null}::timestamptz,
              ${JSON.stringify(a.plan)}::jsonb, ${JSON.stringify(redactDeep(a.preview))}::jsonb, ${JSON.stringify(a.before)}::jsonb,
              'pending', ${a.step ?? 1}, ${a.parentActionId ?? null}::uuid,
-             now() + make_interval(mins => ${PENDING_TTL_MINUTES}),
+             ${a.preview.no_expiry ? sql`now() + make_interval(years => ${NO_EXPIRY_YEARS})` : sql`now() + make_interval(mins => ${PENDING_TTL_MINUTES})`},
              ${a.sourceMessageId}::uuid)
         RETURNING id, expires_at
         ), sup AS (

@@ -33,7 +33,7 @@ vi.mock("@/lib/pjp/pjpStore", () => ({
 
 const { toolsFor } = await import("../registry");
 const { APPLIERS } = await import("../appliers");
-const { LOCK_MESSAGE, PjpLockedError } = await import("@/lib/pjp/pjpRules");
+const { LOCK_MESSAGE, PAST_MESSAGE, PjpLockedError } = await import("@/lib/pjp/pjpRules");
 import type { AssistantUser, Preview, ToolContext } from "../types";
 
 const ASM: AssistantUser = { id: "asm-1", name: "Rahul", role: "asm" };
@@ -86,11 +86,12 @@ describe("gates", () => {
 });
 
 describe("add_pjp_stop", () => {
-    it("today is locked: declined with the lock line, no card, no dealer lookup", async () => {
+    it("today is open for adding (5 Dec: a closed shop → another one): a card, like any other day", async () => {
         const r = await run("add_pjp_stop", { date: TODAY, account_id: "acc-1", purpose: "battery_sale" });
-        expect(r).toMatchObject({ kind: "declined", reason: LOCK_MESSAGE });
-        expect(createPending).not.toHaveBeenCalled();
-        expect(resolveDealer).not.toHaveBeenCalled();
+        expect(r.kind).toBe("preview");
+        expect(createPending).toHaveBeenCalledTimes(1);
+        expect(stored().plan).toMatchObject({ planned_date: TODAY, account_id: "acc-1" });
+        expect(stored().preview.no_expiry).toBe(true);
     });
 
     it("a past day and a Sunday are declined too", async () => {
@@ -124,15 +125,15 @@ describe("add_pjp_stop", () => {
         resolveDealer.mockResolvedValue(unowned);
         const ask = await run("add_pjp_stop", { date: TOMORROW, lead_id: "DL-77", purpose: "onboarding" });
         expect(ask.kind).toBe("question");
-        expect(ask.kind === "question" && ask.question).toContain("Claim karke");
+        expect(ask.kind === "question" && ask.question).toContain("Aapke naam karke");
         expect(createPending).not.toHaveBeenCalled();
 
         const r = await run("add_pjp_stop", { date: TOMORROW, lead_id: "DL-77", purpose: "onboarding", claim: true });
         expect(r.kind).toBe("preview");
         const a = stored();
         expect(a.plan).toMatchObject({ claim_lead_id: "DL-77", dealer_lead_id: null, dealer_name: "Shree Balaji" });
-        expect(a.preview.warning).toContain("claim hogi");
-        expect(a.preview.lines[1]).toEqual({ label: "Dealer", value: "Shree Balaji, Nashik (unowned lead – claim hogi)" });
+        expect(a.preview.warning).toContain("aapke naam ho jayegi");
+        expect(a.preview.lines[1]).toEqual({ label: "Dealer", value: "Shree Balaji, Nashik (abhi kisi ke paas nahi – aapke naam ho jayegi)" });
     });
 
     it("no id yet → asks for find_dealer; 'other' without a remark → asks; same dealer same day → asks unless force", async () => {
@@ -238,9 +239,10 @@ describe("set_pjp_purpose / set_pjp_day_off", () => {
 });
 
 describe("save_pjp_week — one card for the whole week", () => {
-    it("a stop on today is skipped with the lock line in the warning; the rest go in, grouped by day", async () => {
+    it("a stop on a past day is skipped with the past line in the warning; today (5 Dec) and the rest go in, grouped by day", async () => {
         const r = await run("save_pjp_week", {
             stops: [
+                { date: "2026-09-23", account_id: "acc-1", purpose: "battery_sale" },
                 { date: TODAY, account_id: "acc-1", purpose: "battery_sale" },
                 { date: TOMORROW, account_id: "acc-1", purpose: "payment" },
                 { date: "2026-09-26", account_id: "acc-1", purpose: "service" },
@@ -249,18 +251,22 @@ describe("save_pjp_week — one card for the whole week", () => {
         });
         expect(r.kind).toBe("preview");
         const a = stored();
+        // Today cannot be marked Off (the day has begun), so that Off is dropped too.
         expect(a.plan).toMatchObject({ week_start: "2026-09-21", days_off: [] });
-        expect((a.plan.stops as unknown[]).length).toBe(2);
+        expect((a.plan.stops as unknown[]).length).toBe(3);
         expect(a.preview.lines).toEqual([
+            { label: "Thu 24 Sep", value: "Rk Agency (Battery sale)" },
             { label: "Fri 25 Sep", value: "Rk Agency (Payment)" },
             { label: "Sat 26 Sep", value: "Rk Agency (Service)" },
         ]);
-        expect(a.preview.warning).toContain(LOCK_MESSAGE);
-        expect(a.preview.title).toBe("PJP 21–26 Sep — 2 stops");
+        expect(a.preview.warning).toContain(PAST_MESSAGE);
+        expect(a.preview.warning).toContain(LOCK_MESSAGE); // the Off on today
+        expect(a.preview.title).toBe("PJP 21–26 Sep — 3 stops");
+        expect(a.preview.no_expiry).toBe(true);
     });
 
     it("only locked stops → declined, no card; an unresolved name → a question listing it", async () => {
-        expect((await run("save_pjp_week", { stops: [{ date: TODAY, account_id: "acc-1", purpose: "battery_sale" }] })).kind).toBe("declined");
+        expect((await run("save_pjp_week", { stops: [{ date: "2026-09-23", account_id: "acc-1", purpose: "battery_sale" }] })).kind).toBe("declined");
         expect(createPending).not.toHaveBeenCalled();
         const q = await run("save_pjp_week", { stops: [{ date: TOMORROW, dealer_name: "Shree Balaji", purpose: "onboarding" }] });
         expect(q.kind).toBe("question");
@@ -272,7 +278,7 @@ describe("save_pjp_week — one card for the whole week", () => {
         expect((await run("save_pjp_week", { stops: [{ date: TOMORROW, lead_id: "DL-77", purpose: "onboarding" }] })).kind).toBe("question");
         const r = await run("save_pjp_week", { stops: [{ date: TOMORROW, lead_id: "DL-77", purpose: "onboarding", claim: true }] });
         expect(r.kind).toBe("preview");
-        expect(stored().preview.warning).toBe("Claim hogi: Shree Balaji.");
+        expect(stored().preview.warning).toBe("Aapke naam ho jayegi: Shree Balaji.");
         expect((stored().plan.stops as Array<{ claim_lead_id: string | null }>)[0].claim_lead_id).toBe("DL-77");
     });
 });

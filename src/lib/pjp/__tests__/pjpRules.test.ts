@@ -29,7 +29,8 @@ describe("lockedDay / opAllowed", () => {
         expect(lockedDay("2026-12-11", today)).toBe("open");
     });
     it("today: only drop, check-in and outcome", () => {
-        expect(opAllowed("add", "today")).toEqual({ ok: false, reason: LOCK_MESSAGE });
+        expect(opAllowed("add", "today")).toEqual({ ok: true }); // 5 Dec: a closed shop → add another one today
+        expect(opAllowed("add", "past")).toEqual({ ok: false, reason: PAST_MESSAGE });
         expect(opAllowed("move_to", "today")).toEqual({ ok: false, reason: LOCK_MESSAGE });
         expect(opAllowed("move_from", "today")).toEqual({ ok: false, reason: LOCK_MESSAGE });
         expect(opAllowed("purpose", "today")).toEqual({ ok: false, reason: LOCK_MESSAGE });

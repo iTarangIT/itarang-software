@@ -306,7 +306,8 @@ describe("preview + tap rendering", () => {
         ]);
         expect(p.body.length).toBeLessThanOrEqual(RENDER_LIMITS.previewBody);
         expect(p.body.startsWith("*Log call — Shree Motors*")).toBe(true);
-        expect(p.body.endsWith("Resets idle clock: yes · Expires in 10 min")).toBe(true);
+        expect(p.body.endsWith("Expires in 10 min")).toBe(true);
+        expect(p.body).not.toContain("idle clock");
     });
 
     it("no Edit on a high-impact second confirmation or a dealer invite", () => {

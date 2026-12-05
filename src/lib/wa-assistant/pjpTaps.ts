@@ -145,12 +145,12 @@ export async function handlePjpTap(user: AssistantUser, token: string, messageRo
         case "ok": {
             if (!dateArg) return text(STOP_GONE);
             await confirmTomorrow(user.id, dateArg, { id: user.id, source: "whatsapp" });
-            return { payload: { kind: "text", body: `👍 ${shortDate(dateArg)} ka plan confirm. Subah 7 baje list aayegi; shop par pahunch ke Check-in.` }, note: { human: `[confirmed PJP for ${dateArg}]`, ai: "Confirmed." } };
+            return { payload: { kind: "text", body: `👍 ${shortDate(dateArg)} ka plan confirm. Subah 7 baje list aayegi. Shop par pahunch ke Check-in dabana.` }, note: { human: `[confirmed PJP for ${dateArg}]`, ai: "Confirmed." } };
         }
         case "add": {
             if (!dateArg) return text(STOP_GONE);
-            const lock = lockedDay(dateArg, today);
-            if (lock !== "open") return text(lock === "today" ? LOCK_MESSAGE : "Yeh din beet gaya – add nahi ho sakta.");
+            // 5 Dec: today is open for adding (a closed shop → go somewhere else); only a past day is not.
+            if (lockedDay(dateArg, today) === "past") return text("Yeh din beet gaya – add nahi ho sakta.");
             return {
                 payload: { kind: "text", body: `${shortDate(dateArg)} ko kaunsa dealer? Naam likho (aur purpose: onboarding / sale / finance file / payment / buyback / service).` },
                 note: { human: `[tapped + Add stop for ${dateArg}]`, ai: `Asked the dealer name. Next: find_dealer, then add_pjp_stop date=${dateArg}.` },

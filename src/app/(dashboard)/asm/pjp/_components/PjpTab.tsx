@@ -38,17 +38,36 @@ type SheetState =
  * grid on the desktop, day strip + bottom sheets on the phone. Everything the
  * ASM does goes through /api/pjp/*, which holds the lock and the audit trail.
  */
-export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; todayIst: string; initialWeek: string }) {
+export function PjpTab({
+    canEdit,
+    todayIst,
+    initialWeek,
+    me,
+    owner,
+    people,
+}: {
+    canEdit: boolean;
+    todayIst: string;
+    initialWeek: string;
+    /** The viewer. */
+    me: string;
+    /** Whose plan is on screen (5 Dec: a team member's, read only, or the viewer's own). */
+    owner: string;
+    /** The member picker: the viewer + the ASMs with a plan in their team scope. */
+    people: Array<{ id: string; name: string }>;
+}) {
     const router = useRouter();
     const sp = useSearchParams();
     const qc = useQueryClient();
     const [weekStart, setWeekStart] = useState(initialWeek);
     const [day, setDay] = useState<string>(() => (weekOf(todayIst).start === initialWeek ? todayIst : initialWeek));
     const [sheet, setSheet] = useState<SheetState>(null);
+    const viewingOther = owner !== me;
+    const ownerQs = viewingOther ? `&owner=${encodeURIComponent(owner)}` : "";
 
     const q = useQuery({
-        queryKey: ["pjp-week", weekStart],
-        queryFn: () => api<WeekResponse>(`/api/pjp/week?start=${weekStart}`),
+        queryKey: ["pjp-week", weekStart, owner],
+        queryFn: () => api<WeekResponse>(`/api/pjp/week?start=${weekStart}${ownerQs}`),
         retry: false,
     });
     const refresh = () => qc.invalidateQueries({ queryKey: ["pjp-week"] });
@@ -67,7 +86,12 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
     function goWeek(start: string) {
         setWeekStart(start);
         setDay(weekOf(todayIst).start === start ? todayIst : start);
-        router.replace(`/asm/pjp?week=${start}`);
+        router.replace(`/asm/pjp?week=${start}${ownerQs}`);
+    }
+
+    // 5 Dec — team PJP: the page re-renders for the picked member (edit rights come from the server).
+    function goOwner(id: string) {
+        router.push(id === me ? `/asm/pjp?week=${weekStart}` : `/asm/pjp?week=${weekStart}&owner=${encodeURIComponent(id)}`);
     }
 
     const data = q.data;
@@ -106,7 +130,8 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
 
     const summary = data?.summary;
     const lockText = (lock: WeekDay["lock"]) => (lock === "today" ? LOCK_MESSAGE : lock === "past" ? PAST_MESSAGE : null);
-    const addDisabledReason = selected ? (selected.lock !== "open" ? lockText(selected.lock) : selected.off ? "Day is Off – unmark it first." : null) : null;
+    // 5 Dec: a stop can be added to today (a closed shop → another one); only a past day refuses.
+    const addDisabledReason = selected ? (selected.lock === "past" ? lockText(selected.lock) : selected.off ? "Day is Off – unmark it first." : null) : null;
 
     return (
         <div className="space-y-4 pb-24 sm:pb-0">
@@ -139,6 +164,23 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
                     ) : null}
                 </div>
                 <div className="flex items-center gap-2">
+                    {people.length > 1 || viewingOther ? (
+                        <label className="text-xs text-gray-600">
+                            <span className="sr-only">Whose plan</span>
+                            <select
+                                value={owner}
+                                onChange={(e) => goOwner(e.target.value)}
+                                className="min-h-[36px] rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-800"
+                                aria-label="Whose plan"
+                            >
+                                {people.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.id === me ? `${p.name} (me)` : p.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    ) : null}
                     <button
                         type="button"
                         onClick={() => setSheet({ kind: "history" })}
@@ -259,7 +301,7 @@ export function PjpTab({ canEdit, todayIst, initialWeek }: { canEdit: boolean; t
                     onChanged={refresh}
                 />
             ) : null}
-            <HistoryDrawer open={sheet?.kind === "history"} onClose={() => setSheet(null)} weekStart={weekStart} />
+            <HistoryDrawer open={sheet?.kind === "history"} onClose={() => setSheet(null)} weekStart={weekStart} owner={viewingOther ? owner : null} />
             <Sheet open={sheet?.kind === "off"} onClose={() => setSheet(null)} title={sheet?.kind === "off" ? `Mark ${dayName(sheet.date)} off` : ""}>
                 <div className="space-y-2">
                     {OFF_REASONS.map((r) => (
@@ -287,7 +329,7 @@ function DayHeader({ d }: { d: WeekDay }) {
             </div>
             {d.lock === "today" ? (
                 <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title={LOCK_MESSAGE}>
-                    <Lock className="h-3 w-3" /> Locked
+                    <Lock className="h-3 w-3" /> Today
                 </span>
             ) : d.lock === "past" ? (
                 <span className="text-[10px] text-gray-400">done</span>
@@ -328,7 +370,7 @@ function DayBody({ d, canEdit, onCheckin, onMore, onOff, onWorking, onAdd }: Day
             {!d.off && d.stops.length === 0 ? (
                 <p className="py-3 text-center text-xs text-gray-400">{d.lock === "past" ? "Nothing planned" : "No stops yet"}</p>
             ) : null}
-            {canEdit && d.lock === "open" && !d.off ? (
+            {canEdit && d.lock !== "past" && !d.off ? (
                 <div className="flex items-center justify-between gap-2 pt-1">
                     {onAdd ? (
                         <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 text-xs font-medium text-brand-sky hover:underline">
@@ -337,7 +379,7 @@ function DayBody({ d, canEdit, onCheckin, onMore, onOff, onWorking, onAdd }: Day
                     ) : (
                         <span />
                     )}
-                    {planned === 0 ? (
+                    {planned === 0 && d.lock === "open" ? (
                         <button type="button" onClick={onOff} className="text-xs font-medium text-gray-500 hover:underline">
                             Mark Off
                         </button>
@@ -357,7 +399,7 @@ function DayColumn(props: DayBodyProps & { onAdd: () => void }) {
             }`}
         >
             <DayHeader d={d} />
-            {d.lock === "today" && props.canEdit ? <p className="text-[11px] text-amber-800">Locked for today — cancel only.</p> : null}
+            {d.lock === "today" && props.canEdit ? <p className="text-[11px] text-amber-800">Today: check in, cancel, or add a new stop. No moving.</p> : null}
             <DayBody {...props} />
         </section>
     );
@@ -444,7 +486,7 @@ function TransferRequestsNote({ onAdd }: { onAdd: (p: Prefill) => void }) {
                             <span className="font-medium text-gray-900">{r.dealer_name ?? "Lead"}</span>
                             <span className="text-xs text-gray-500">
                                 {r.city ? ` · ${r.city}` : ""}
-                                {r.status === "pending" ? ` · with ${r.from_owner_name ?? "the owner"} — waiting for the owner / Sales Head` : ""}
+                                {r.status === "pending" ? ` · with ${r.from_owner_name ?? "the owner"} — waiting for the owner, Sales Head, Admin or CEO` : ""}
                                 {r.status === "approved" ? ` · approved by ${r.decided_by_name ?? "management"}` : ""}
                                 {r.status === "declined" ? ` · declined by ${r.decided_by_name ?? "management"}${r.decision_note ? `: ${r.decision_note}` : ""}` : ""}
                             </span>

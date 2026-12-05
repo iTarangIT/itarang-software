@@ -93,12 +93,16 @@ describe("handlePjpTap", () => {
         expect(pp?.payload.kind === "list" && pp.payload.rows[0].id).toBe(`ast:pjp:ppv:${STOP_ID}:onboarding`);
     });
 
-    it("the lock: mv / pp on today's stop and add / off on today answer the lock line, no tool call", async () => {
+    it("the lock: mv / pp on today's stop and off on today answer the lock line, no tool call; add on today asks the dealer (5 Dec)", async () => {
         loadOwnStop.mockResolvedValue(stop());
-        for (const token of [`mv:${STOP_ID}`, `pp:${STOP_ID}`, `add:${TODAY}`, `off:${TODAY}`]) {
+        for (const token of [`mv:${STOP_ID}`, `pp:${STOP_ID}`, `off:${TODAY}`]) {
             const r = await handlePjpTap(ASM, token, "r", NOW);
             expect(r?.payload, token).toEqual({ kind: "text", body: LOCK_MESSAGE });
         }
+        const add = await handlePjpTap(ASM, `add:${TODAY}`, "r", NOW);
+        expect(add?.payload.kind === "text" && add.payload.body).toContain("kaunsa dealer");
+        const past = await handlePjpTap(ASM, "add:2026-09-23", "r", NOW);
+        expect(past?.payload).toEqual({ kind: "text", body: "Yeh din beet gaya – add nahi ho sakta." });
         expect(runToolDirect).not.toHaveBeenCalled();
     });
 

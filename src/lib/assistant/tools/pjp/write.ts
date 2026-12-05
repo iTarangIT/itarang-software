@@ -80,19 +80,19 @@ async function resolveFor(userId: string, d: DealerIn): Promise<Resolved> {
     if (!d.account_id && !d.lead_id) {
         return {
             ok: false,
-            result: { kind: "question", question: `"${d.dealer_name ?? "Dealer"}" ke liye pehle find_dealer se dealer dhundo – id ke bina stop nahi banta.` },
+            result: { kind: "question", question: `"${d.dealer_name ?? "Dealer"}" kaunsa dealer hai? Pehle dealer dhundna hoga (naam ya number bhejo).` },
         };
     }
     const rd = await resolveDealer(db, userId, { account_id: d.account_id ?? null, dealer_lead_id: d.lead_id ?? null });
     if (!rd) return { ok: false, result: NOT_FOUND };
     if (rd.kind === "unowned_lead" && !d.claim) {
-        return { ok: false, result: { kind: "question", question: `${rd.name} abhi kisi ki lead nahi hai. Claim karke plan mein add karun?` } };
+        return { ok: false, result: { kind: "question", question: `${rd.name} abhi kisi ke paas nahi hai. Aapke naam karke plan mein add karun?` } };
     }
     return { ok: true, dealer: rd, claim: rd.kind === "unowned_lead" };
 }
 
-const dealerLine = (d: ResolvedDealer) => `${d.name}${d.city ? `, ${d.city}` : ""}${d.kind === "unowned_lead" ? " (unowned lead – claim hogi)" : ""}`;
-const CLAIM_WARNING = "Yeh lead abhi kisi ki nahi hai: Confirm par pehle aapke naam claim hogi, phir plan mein aayegi.";
+const dealerLine = (d: ResolvedDealer) => `${d.name}${d.city ? `, ${d.city}` : ""}${d.kind === "unowned_lead" ? " (abhi kisi ke paas nahi – aapke naam ho jayegi)" : ""}`;
+const CLAIM_WARNING = "Yeh lead abhi kisi ke paas nahi hai: Confirm karte hi aapke naam ho jayegi aur plan mein aa jayegi.";
 
 // ── add_pjp_stop ────────────────────────────────────────────────────────────
 
@@ -138,7 +138,7 @@ export const addPjpStop: ToolFactory = () =>
 
             const plan = await getPlan(ctx.user.id, weekOf(input.date).start);
             if (plan?.days_off.some((o) => o.date === input.date)) {
-                return { kind: "declined", reason: `${shortDate(input.date)} Off marked hai – pehle set_pjp_day_off se Off hatao.`, crm_url: pjpUrl() };
+                return { kind: "declined", reason: `${shortDate(input.date)} Off hai. Pehle us din ko working day karo, phir stop add hoga.`, crm_url: pjpUrl() };
             }
             if (plan && !input.force) {
                 const dup = await duplicateOn(db, plan.id, input.date, { account_id: d.account_id, dealer_lead_id: d.dealer_lead_id });
@@ -270,7 +270,7 @@ export const savePjpWeek: ToolFactory = () =>
                 const r = await resolveFor(ctx.user.id, s);
                 if (!r.ok) {
                     questions.push(
-                        r.result.kind === "question" ? r.result.question : `${s.dealer_name ?? s.lead_id ?? s.account_id}: yeh dealer nahi mila – find_dealer se dhundo ya create_lead.`,
+                        r.result.kind === "question" ? r.result.question : `${s.dealer_name ?? s.lead_id ?? s.account_id}: yeh dealer nahi mila. Naam check karo ya naya lead banao.`,
                     );
                     continue;
                 }
@@ -312,7 +312,7 @@ export const savePjpWeek: ToolFactory = () =>
             for (const o of daysOff) lines.push({ label: shortDate(o.date), value: `Off – ${OFF_REASON_LABEL[o.reason]}` });
             const claims = stops.filter((s) => s.claim_lead_id).map((s) => s.dealer_name);
             const warnings: string[] = [];
-            if (claims.length) warnings.push(`Claim hogi: ${claims.join(", ")}.`);
+            if (claims.length) warnings.push(`Aapke naam ho jayegi: ${claims.join(", ")}.`);
             if (skipped.length) warnings.push(`Skip: ${skipped.join("; ")}`);
             const preview = pjpPreview(`PJP ${weekLabel(weekStart)} — ${stops.length} stop${stops.length === 1 ? "" : "s"}`, lines, warnings.length ? warnings.join(" ") : null);
             const { id } = await createPending({
