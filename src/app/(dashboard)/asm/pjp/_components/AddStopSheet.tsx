@@ -28,7 +28,8 @@ export function AddStopSheet({
     suggestions?: Suggestion[];
     onSaved: () => void;
 }) {
-    const openDays = useMemo(() => days.filter((d) => d.lock === "open" && !d.off), [days]);
+    // 5 Dec: today is a valid day too (a closed shop → add another one); a past day is not.
+    const openDays = useMemo(() => days.filter((d) => d.lock !== "past" && !d.off), [days]);
     const [date, setDate] = useState<string>("");
     const [q, setQ] = useState("");
     const [hits, setHits] = useState<{ accounts: DealerHit[]; leads: DealerHit[]; unowned: DealerHit[]; others?: DealerHit[] } | null>(null);
@@ -212,7 +213,7 @@ export function AddStopSheet({
                                 {ownerRole(asking.owner?.role) ? ` (${ownerRole(asking.owner?.role)})` : ""}. You cannot add it until it is transferred to you.
                                 {asking.request_id
                                     ? " You have already asked — waiting for the owner or the Sales Head."
-                                    : " Send a request: the owner and the Sales Head / Partner / CEO get it and can approve or decline. Once approved, add it here."}
+                                    : " Send a request: the owner, the Sales Head, Admin and CEO get it and can approve or decline. Once approved, add it here."}
                             </p>
                             {!asking.request_id ? (
                                 <textarea

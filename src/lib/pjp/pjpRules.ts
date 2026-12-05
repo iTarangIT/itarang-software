@@ -97,7 +97,9 @@ export const PJP_SOURCES = ["whatsapp", "crm", "auto"] as const;
 export type PjpSource = (typeof PJP_SOURCES)[number];
 
 /** The one sentence every channel uses when today's plan is touched. */
-export const LOCK_MESSAGE = "Aaj ka plan lock hai – sirf cancel kar sakte ho (reason ke saath).";
+// 5 Dec: adding on today is allowed again (a closed shop → go somewhere else).
+// Moving a stop, changing its purpose and marking the day Off still are not.
+export const LOCK_MESSAGE = "Aaj ke stops move ya change nahi honge – cancel (reason ke saath) ya naya stop add kar sakte ho.";
 export const PAST_MESSAGE = "Yeh din nikal gaya – purana plan change nahi hota.";
 
 export const isPurpose = (v: unknown): v is PjpPurpose => typeof v === "string" && (PJP_PURPOSES as readonly string[]).includes(v);
@@ -205,6 +207,8 @@ export type PjpOp = "add" | "move_from" | "move_to" | "purpose" | "drop" | "day_
 export function opAllowed(op: PjpOp, lock: DayLock): { ok: true } | { ok: false; reason: string } {
     switch (op) {
         case "drop":
+        case "add":
+            // 5 Dec (Kartik): a shop found closed → another shop may be added to today.
             if (lock === "past") return { ok: false, reason: PAST_MESSAGE };
             return { ok: true };
         case "checkin":

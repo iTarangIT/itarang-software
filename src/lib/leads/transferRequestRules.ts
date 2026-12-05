@@ -6,19 +6,22 @@
  * The situation: an ASM planning his PJP wants a dealer whose lead someone
  * else owns (another ASM, an ISR). He cannot claim it — claiming is for
  * UNOWNED leads only — so he asks. The ask goes to the current owner and to
- * the Sales Head / Partner / CEO; any of them approves (the lead is
+ * the Sales Head / Sales Admin / CEO; any of them approves (the lead is
  * reassigned to him) or declines. He then adds the dealer to his plan himself.
+ *
+ * 5 Dec (Kartik): approval is the owner, Sales Admin, Sales Head and CEO only.
+ * Partner and the owner's manager no longer decide.
  */
 
 export type TransferRequestStatus = "pending" | "approved" | "declined" | "cancelled";
 export type TransferDecision = "approve" | "decline" | "cancel";
 
-/** Roles that may decide ANY request (the owner and the owner's manager may decide their own). */
-export const TRANSFER_REQUEST_DECIDER_ROLES = ["sales_head", "partner", "ceo", "admin"] as const;
+/** Roles that may decide ANY request (the current owner may decide their own). */
+export const TRANSFER_REQUEST_DECIDER_ROLES = ["sales_head", "ceo", "admin"] as const;
 /** Roles that may ask. */
 export const TRANSFER_REQUEST_ASK_ROLES = ["asm", "inside_sales_rep"] as const;
-/** Besides the owner, who is told about a new request. */
-export const TRANSFER_REQUEST_NOTIFY_ROLES = ["sales_head", "partner", "ceo"] as const;
+/** Besides the owner, who is told about a new request — the same people who decide it. */
+export const TRANSFER_REQUEST_NOTIFY_ROLES = ["sales_head", "ceo", "admin"] as const;
 
 export const TRANSFER_NOTE_MAX = 500;
 export const DECISION_NOTE_MAX = 500;
@@ -31,20 +34,19 @@ export type RequestLike = {
 
 export type Person = { id: string; role: string | null | undefined };
 
-export type DeciderKind = "owner" | "manager" | "role";
+export type DeciderKind = "owner" | "role";
 
 const lower = (r: string | null | undefined) => (r ?? "").toLowerCase();
 
 /** Why this person may decide the request — or null when they may not. */
-export function deciderKind(user: Person, req: RequestLike, teamMemberIds: readonly string[] = []): DeciderKind | null {
+export function deciderKind(user: Person, req: RequestLike): DeciderKind | null {
     if (req.from_owner_id && req.from_owner_id === user.id) return "owner";
     if ((TRANSFER_REQUEST_DECIDER_ROLES as readonly string[]).includes(lower(user.role))) return "role";
-    if (req.from_owner_id && teamMemberIds.includes(req.from_owner_id)) return "manager";
     return null;
 }
 
-export function canDecide(user: Person, req: RequestLike, teamMemberIds: readonly string[] = []): boolean {
-    return req.status === "pending" && deciderKind(user, req, teamMemberIds) !== null;
+export function canDecide(user: Person, req: RequestLike): boolean {
+    return req.status === "pending" && deciderKind(user, req) !== null;
 }
 
 /** Only the person who asked may withdraw it, and only while it is open. */
@@ -81,7 +83,7 @@ export function requestRefusal(lead: LeadForRequest | null | undefined, userId: 
 /** The reason written on the ownership_transfer touchpoint (reassignLead needs ≥ 20 chars). */
 export function approvalReason(input: { deciderName: string | null | undefined; deciderKind: DeciderKind; requesterNote?: string | null; source?: string | null }): string {
     const who = (input.deciderName ?? "").trim() || "the approver";
-    const how = input.deciderKind === "owner" ? "the lead's owner" : input.deciderKind === "manager" ? "the owner's manager" : "management";
+    const how = input.deciderKind === "owner" ? "the lead's owner" : "management";
     const why = input.requesterNote?.trim() ? ` Requester's note: ${input.requesterNote.trim()}` : "";
     const from = input.source === "pjp" ? " (asked from the PJP plan)" : "";
     return `Transfer request approved by ${who} as ${how}${from}.${why}`;

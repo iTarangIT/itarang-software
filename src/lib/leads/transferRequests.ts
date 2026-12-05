@@ -12,7 +12,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { generateId } from "@/lib/api-utils";
-import { getTeamMemberIds } from "@/lib/users/team";
 import { ReassignError, reassignLead } from "@/lib/leads/reassign";
 import { leadHrefFor, notifyPreviousOwners } from "@/lib/leads/newOwnerNotice";
 import { emit } from "@/lib/notifications/emit";
@@ -180,7 +179,7 @@ async function notifyRequested(r: TransferRequestRow, requester: SessionUser): P
             href: decide,
             actions,
             title: `${who} is asking for your lead ${r.dealer_name ?? ""}`.trim(),
-            message: `${who} (${roleWord}) wants ${label(r)} transferred to them${when}.${why} Approve to hand it over, or decline. The Sales Head can also decide.`,
+            message: `${who} (${roleWord}) wants ${label(r)} transferred to them${when}.${why} Approve to hand it over, or decline. The Sales Head, Admin or CEO can also decide.`,
         });
     }
     to.push({
@@ -212,19 +211,18 @@ export async function listTransferRequests(user: SessionUser, scope: "mine" | "d
     if (!(await hasTransferRequests())) return [];
     const role = (user.role ?? "").toLowerCase();
     const isDeciderRole = (TRANSFER_REQUEST_DECIDER_ROLES as readonly string[]).includes(role);
-    const team = isDeciderRole ? [] : await getTeamMemberIds(user.id);
     let where;
     if (scope === "mine") {
         where = sql`r.requested_by = ${user.id}::uuid AND (r.status = 'pending' OR r.created_at > now() - interval '30 days')`;
     } else {
+        // 5 Dec (Kartik): the owner decides their own; Sales Head / Admin / CEO decide any. No manager level.
         const asOwner = sql`r.from_owner_id = ${user.id}::uuid`;
-        const asManager = team.length ? sql`r.from_owner_id::text IN (${sql.join(team.map((t) => sql`${t}`), sql`, `)})` : sql`false`;
-        const who = isDeciderRole ? sql`true` : sql`(${asOwner} OR ${asManager})`;
+        const who = isDeciderRole ? sql`true` : asOwner;
         const status = scope === "decide" ? sql`r.status = 'pending'` : sql`(r.status = 'pending' OR r.created_at > now() - interval '30 days')`;
         where = sql`${who} AND ${status}`;
     }
     const rows = rowsOf<TransferRequestRow>(await db.execute(sql`${SELECT} WHERE ${where} ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 200`));
-    return rows.map((r) => ({ ...r, can_decide: deciderKind(user, r, team) !== null && r.status === "pending", can_cancel: canCancel(user, r) }));
+    return rows.map((r) => ({ ...r, can_decide: deciderKind(user, r) !== null && r.status === "pending", can_cancel: canCancel(user, r) }));
 }
 
 /** Pending requests by this person, keyed by lead id — for the PJP search badges. */
@@ -247,7 +245,6 @@ export async function pendingByLead(userId: string, leadIds: string[]): Promise<
 export async function decideTransferRequest(input: { id: string; user: SessionUser; action: TransferDecision; note?: string | null }): Promise<TransferRequestRow> {
     if (!(await hasTransferRequests())) throw new TransferRequestError("not_configured", "Transfer requests are not set up on this server yet (E-402).", 503);
     const note = input.note?.trim() || null;
-    const team = await getTeamMemberIds(input.user.id);
 
     const out = await db.transaction(async (tx) => {
         const q = tx as unknown as Q;
@@ -259,11 +256,11 @@ export async function decideTransferRequest(input: { id: string; user: SessionUs
             if (!canCancel(input.user, r)) throw new TransferRequestError("forbidden", "Only the person who asked can withdraw the request.", 403);
             await q.execute(sql`UPDATE lead_transfer_requests SET status = 'cancelled', decided_by = ${input.user.id}::uuid, decided_at = now(), decision_note = ${note}, updated_at = now() WHERE id = ${r.id}::uuid`);
             await audit(q, { entityId: r.id, actorId: input.user.id, action: "transfer_request_cancelled", old: { status: "pending" }, new: { status: "cancelled", note } });
-            return { request: (await loadRequest(q, r.id))!, kind: null as null | "owner" | "manager" | "role", previousOwner: null as string | null, reason: null as string | null };
+            return { request: (await loadRequest(q, r.id))!, kind: null as null | "owner" | "role", previousOwner: null as string | null, reason: null as string | null };
         }
 
-        const kind = deciderKind(input.user, r, team);
-        if (!kind) throw new TransferRequestError("forbidden", "Only the lead's owner, their manager, the Sales Head, Partner, CEO or Admin can decide this.", 403);
+        const kind = deciderKind(input.user, r);
+        if (!kind) throw new TransferRequestError("forbidden", "Only the lead's owner, the Sales Head, Admin or CEO can decide this.", 403);
 
         if (input.action === "decline") {
             await q.execute(sql`UPDATE lead_transfer_requests SET status = 'declined', decided_by = ${input.user.id}::uuid, decided_at = now(), decision_note = ${note}, updated_at = now() WHERE id = ${r.id}::uuid`);
