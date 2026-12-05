@@ -67,16 +67,14 @@ export function renderPjpDay(d: PjpDaySummary, lead = ""): WaPayload {
             : { kind: "text", body: fit(body, RENDER_LIMITS.text) };
     }
     if (d.stops.length === 0) {
-        const body = `${intro}${head}\nKoi stop nahi.${d.lock === "today" ? `\n${LOCK_MESSAGE}` : d.lock === "past" ? `\n${PAST_MESSAGE}` : ""}`;
-        if (d.lock !== "open") return { kind: "text", body: fit(body, RENDER_LIMITS.text) };
-        return {
-            kind: "buttons",
-            body: fit(body, RENDER_LIMITS.previewBody),
-            buttons: [btn(id("add", d.date), "+ Add stop"), btn(id("off", d.date), "Din Off"), btn(id("week"), "Week dekho")],
-        };
+        const body = `${intro}${head}\nKoi stop nahi.${d.lock === "past" ? `\n${PAST_MESSAGE}` : ""}`;
+        if (d.lock === "past") return { kind: "text", body: fit(body, RENDER_LIMITS.text) };
+        // 5 Dec: today can still take a stop (a closed shop → another one); Off is for open days only.
+        const buttons = d.lock === "today" ? [btn(id("add", d.date), "+ Add stop"), btn(id("week"), "Week dekho")] : [btn(id("add", d.date), "+ Add stop"), btn(id("off", d.date), "Din Off"), btn(id("week"), "Week dekho")];
+        return { kind: "buttons", body: fit(body, RENDER_LIMITS.previewBody), buttons };
     }
     const lines = d.stops.map(stopText);
-    const note = d.lock === "today" ? LOCK_MESSAGE : d.lock === "past" ? PAST_MESSAGE : "Stop par tap karo: cancel / move / purpose.";
+    const note = d.lock === "today" ? "Stop par tap karo – check-in ya cancel. Koi shop band mile to naya stop add kar sakte ho." : d.lock === "past" ? PAST_MESSAGE : "Stop par tap karo – cancel, move ya purpose badalne ke liye.";
     const body = fit(`${intro}${head} · ${d.stops.length} stop${d.stops.length === 1 ? "" : "s"}\n${lines.join("\n")}\n\n${note}`, RENDER_LIMITS.listBody);
     const list: WaPayload = {
         kind: "list",
@@ -85,10 +83,10 @@ export function renderPjpDay(d: PjpDaySummary, lead = ""): WaPayload {
         button: PJP_LIST_BUTTON,
         rows: d.stops.slice(0, RENDER_LIMITS.rows).map(stopRow),
     };
-    if (d.lock === "open") {
+    if (d.lock !== "past") {
         list.followUp = {
             kind: "buttons",
-            body: `${shortDate(d.date)} mein aur kuch?`,
+            body: d.lock === "today" ? "Aaj aur kahin jaana hai?" : `${shortDate(d.date)} mein aur kuch?`,
             buttons: [btn(id("add", d.date), "+ Add stop"), btn(id("week"), "Week dekho")],
         };
     }
@@ -126,7 +124,7 @@ export function renderPjpWeek(w: PjpWeek, lead = ""): WaPayload {
 
 export function renderPjpSuggestions(r: PjpSuggestions, lead = ""): WaPayload {
     if (r.rows.length === 0) {
-        return { kind: "text", body: fit(`${lead ? `${lead}\n` : ""}${r.label} ke liye koi suggestion nahi mila – day-wise khud likho (Mon – A, B; Tue – C).`, RENDER_LIMITS.text) };
+        return { kind: "text", body: fit(`${lead ? `${lead}\n` : ""}${r.label} ke liye abhi koi suggestion nahi hai. Din ke hisaab se khud likh do (Mon – A, B; Tue – C).`, RENDER_LIMITS.text) };
     }
     const lines = r.rows.map((s, i) => `${i + 1}. ${s.dealer_name}${s.purpose_label ? ` · ${s.purpose_label}` : ""} – ${s.note}`);
     const body = `${lead ? `${lead}\n` : ""}*Suggestions · ${r.label}*\n${lines.join("\n")}\n\nJo chahiye uska number aur din likho (e.g. "1, 3 Mon; 2 Tue").`;
@@ -135,12 +133,13 @@ export function renderPjpSuggestions(r: PjpSuggestions, lead = ""): WaPayload {
 
 export function renderDealerMatches(r: DealerMatches): WaPayload {
     if (r.total === 0) {
-        return { kind: "text", body: fit(`"${r.query}" naam ka koi dealer nahi mila – aapke accounts, leads ya territory ki unowned leads mein. Naya dealer hai? Number bhejo, lead bana deta hoon.`, RENDER_LIMITS.text) };
+        // 5 Dec (Kartik): plain words, no explanation of where we looked.
+        return { kind: "text", body: fit(`Lead not found: "${r.query}".\nYou can create a new lead or share the contact number to search.`, RENDER_LIMITS.text) };
     }
     const grp = (title: string, rows: DealerMatches["accounts"]) =>
         rows.length ? `*${title}*\n${rows.map((h) => `• ${h.name}${h.city ? `, ${h.city}` : ""}${h.last_visit ? ` · last visit ${shortDate(h.last_visit)}` : ""}`).join("\n")}` : null;
-    const parts = [grp("Dealer accounts", r.accounts), grp("Meri leads", r.leads), grp("Unowned (territory) – claim hogi", r.unowned)].filter(Boolean);
-    return { kind: "text", body: fit(`"${r.query}":\n${parts.join("\n")}\n\nKaunsa? Din aur purpose bhi batao.`, RENDER_LIMITS.report) };
+    const parts = [grp("Aapke dealers", r.accounts), grp("Aapki leads", r.leads), grp("Kisi ke paas nahi (aapke area mein) – add karne par aapke naam ho jayegi", r.unowned)].filter(Boolean);
+    return { kind: "text", body: fit(`"${r.query}":\n${parts.join("\n")}\n\nKaunsa wala? Din aur purpose bhi batao.`, RENDER_LIMITS.report) };
 }
 
 export function renderLink(r: Link, lead = ""): WaPayload {
@@ -269,7 +268,7 @@ export function tomorrowCard(date: string, stops: PjpStopSummary[]): PushCard {
     const label = shortDate(date);
     const list = stops.length ? stops.map((s) => `• ${s.dealer_name} (${s.purpose_label})`).join("\n") : "• koi stop nahi";
     const body = stops.length
-        ? `Kal ${label} ka plan:\n${list}\n\nTheek hai? (Kal subah se lock ho jayega – phir sirf cancel.)`
+        ? `Kal ${label} ka plan:\n${list}\n\nTheek hai? (Kal subah ke baad yeh stops sirf cancel ho sakte hain; naya stop add kar sakte ho.)`
         : `Kal ${label} ka koi stop nahi hai. Add karna hai ya kal off?`;
     const buttons = stops.length ? [id("ok", date), id("add", date), id("dm", date)] : [id("add", date), id("off", date), id("week")];
     const titles = stops.length ? ["Theek hai 👍", "+ Add stop", "Change"] : ["+ Add stop", "Kal Off", "Week dekho"];
@@ -284,7 +283,7 @@ export function todayCard(date: string, stops: PjpStopSummary[]): PushCard {
     const label = shortDate(date);
     const planned = stops.filter((s) => s.status === "planned");
     const list = stops.map((s) => `• ${s.dealer_name} (${s.purpose_label})`).join("\n");
-    const body = `🕖 Aaj ${label} – ${stops.length} stop${stops.length === 1 ? "" : "s"}\n${list}\n\nShop par pahunch ke Check-in dabao (live location + photo). Aaj ka plan lock hai – sirf cancel (reason ke saath).`;
+    const body = `🕖 Aaj ${label} – ${stops.length} stop${stops.length === 1 ? "" : "s"}\n${list}\n\nShop par pahunch ke Check-in dabao (live location + photo). Koi shop band mile to "PJP" likh ke naya stop add kar sakte ho.`;
     const buttons = planned.slice(0, 3).map((s) => id("ci", s.stop_id));
     const payload: WaPayload =
         planned.length > 0 && planned.length <= 3

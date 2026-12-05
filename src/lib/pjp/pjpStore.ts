@@ -408,6 +408,15 @@ export async function loadOwnStop(stopId: string, ownerId: string, q: Q = db, fo
     return r[0] ?? null;
 }
 
+/** Whose plan a stop belongs to — the team view's read-only stop history (5 Dec). */
+export async function stopOwner(stopId: string): Promise<string | null> {
+    if (!UUID_RE.test(stopId)) return null;
+    const r = rowsOf<{ owner: string }>(
+        await db.execute(sql`SELECT p.owner_user_id AS owner FROM pjp_plan_stops s JOIN pjp_plans p ON p.id = s.plan_id WHERE s.id = ${stopId}::uuid`),
+    );
+    return r[0]?.owner ?? null;
+}
+
 async function loadStop(q: Q, stopId: string): Promise<StopRow | null> {
     const r = rowsOf<StopRow>(await q.execute(sql`SELECT ${STOP_COLS} FROM pjp_plan_stops s WHERE s.id = ${stopId}::uuid`));
     return r[0] ?? null;

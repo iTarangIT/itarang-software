@@ -20,7 +20,7 @@ export const getPjp: ToolFactory = () =>
         kind: "read",
         description:
             "The ASM's PJP — the weekly dealer visit plan, Monday to Saturday, with every stop's dealer, purpose, status and the day's lock " +
-            "(today is locked: cancel only). Use for 'mera plan', 'aaj ka plan', 'kal kahan jaana hai', 'is hafte'. " +
+            "(today: cancel or add only). Use for 'mera plan', 'aaj ka plan', 'kal kahan jaana hai', 'is hafte'. " +
             "Pass day to narrow to one day (today / tomorrow / YYYY-MM-DD). Stops carry stop_id for the other pjp tools.",
         schema: z.object({
             week: Week,

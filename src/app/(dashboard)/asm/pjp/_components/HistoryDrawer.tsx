@@ -30,10 +30,10 @@ export function HistoryList({ rows }: { rows: Row[] }) {
     );
 }
 
-export function HistoryDrawer({ open, onClose, weekStart }: { open: boolean; onClose: () => void; weekStart: string }) {
+export function HistoryDrawer({ open, onClose, weekStart, owner = null }: { open: boolean; onClose: () => void; weekStart: string; owner?: string | null }) {
     const q = useQuery({
-        queryKey: ["pjp-history", weekStart],
-        queryFn: () => api<{ rows: Row[] }>(`/api/pjp/history?start=${weekStart}`),
+        queryKey: ["pjp-history", weekStart, owner],
+        queryFn: () => api<{ rows: Row[] }>(`/api/pjp/history?start=${weekStart}${owner ? `&owner=${encodeURIComponent(owner)}` : ""}`),
         enabled: open,
     });
     return (

@@ -178,6 +178,12 @@ export type Preview = {
      * (or letting it expire) writes nothing.
      */
     answers?: { confirm: string; cancel: string };
+    /**
+     * 5 Dec (Kartik): a PJP card does not expire — the ASM confirms, edits or
+     * cancels it whenever; only a newer card of theirs replaces it. The card
+     * shows no expiry line either.
+     */
+    no_expiry?: boolean;
 };
 
 /** E-401 — one PJP stop as a tool hands it back. */

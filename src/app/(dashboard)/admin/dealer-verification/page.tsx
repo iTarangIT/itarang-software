@@ -26,6 +26,7 @@ import {
   normalizeDealerType,
 } from "@/lib/dealer/dealer-type";
 import { SortableTh, sortRows, useUrlTableSort, type SortSpec } from "@/components/shared/TableSort";
+import { STATUS_GROUP, STATUS_GROUP_LABEL, countCards, statusMatches } from "@/lib/dealer/validationStatus";
 
 type DuplicateFlag = "none" | "branch" | "duplicate" | "pan-mismatch";
 
@@ -67,16 +68,6 @@ function DuplicateBadge({ flag }: { flag?: DuplicateFlag | null }) {
     </span>
   );
 }
-
-type DealerVerificationCounts = {
-  submitted: number;
-  approved: number;
-  rejected: number;
-  correctionRequested: number;
-  correctionRounds: number;
-  pendingReview: number;
-  total: number;
-};
 
 type DealerVerificationItem = {
   dealerId: string;
@@ -138,18 +129,30 @@ function StatCard({
   value,
   subtitle,
   icon,
+  active = false,
+  onClick,
 }: {
   title: string;
   value: string | number;
   subtitle: string;
   icon: React.ReactNode;
+  /** 5 Dec: the card's filter is the one applied to the list below. */
+  active?: boolean;
+  /** 5 Dec: click = apply (or clear) the filter this card counts. */
+  onClick?: () => void;
 }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28 }}
-      className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm"
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}
+      aria-pressed={onClick ? active : undefined}
+      title={onClick ? (active ? "Click to show all rows again" : "Click to show only these rows") : undefined}
+      className={`rounded-[28px] border bg-white p-5 shadow-sm ${onClick ? "cursor-pointer transition hover:border-blue-300" : ""} ${active ? "border-blue-400 ring-2 ring-blue-100" : "border-slate-200"}`}
     >
       <div className="flex items-start justify-between">
         <div>
@@ -357,32 +360,6 @@ export default function DealerVerificationPage() {
     loadApplications();
   }, []);
 
-  // Server-side stat cards (/summary) — event counts in the selected submitted-
-  // date range, computed in IST days on the server. Correction Requested comes
-  // from dealer_correction_rounds, which the browser cannot see.
-  const [counts, setCounts] = useState<DealerVerificationCounts | null>(null);
-  const [countsError, setCountsError] = useState(false);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    const params = new URLSearchParams();
-    if (dateFrom) params.set("dateFrom", dateFrom);
-    if (dateTo) params.set("dateTo", dateTo);
-    const qs = params.toString();
-    setCountsError(false);
-    fetch(`/api/admin/dealer-verifications/summary${qs ? `?${qs}` : ""}`, {
-      signal: ctrl.signal,
-    })
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
-        if (ok && data?.success) setCounts(data.counts);
-        else setCountsError(true);
-      })
-      .catch((err) => {
-        if ((err as Error)?.name !== "AbortError") setCountsError(true);
-      });
-    return () => ctrl.abort();
-  }, [dateFrom, dateTo]);
-
   // Parse a "YYYY-MM-DD" input value into a local-midnight Date so day
   // boundaries align with the user's timezone (new Date("YYYY-MM-DD") parses
   // as UTC and shifts off by a day in many timezones).
@@ -392,8 +369,11 @@ export default function DealerVerificationPage() {
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   };
 
-  // Reactive filtering — no Apply button needed
-  const filtered = useMemo(() => {
+  // Reactive filtering — no Apply button needed. 5 Dec (Kartik): the status
+  // filter is applied LAST and separately, so the stat cards can be counted
+  // from `baseFiltered` (every other filter applied) and each card's number is
+  // exactly the rows the list shows when that card's filter is on.
+  const baseFiltered = useMemo(() => {
     let result = applications;
 
     if (dateFrom || dateTo) {
@@ -424,10 +404,6 @@ export default function DealerVerificationPage() {
         agreementFilter === "pending"
           ? result.filter(isAgreementPending)
           : result.filter((item) => (item.agreementStatus || "") === agreementFilter);
-    }
-
-    if (statusFilter) {
-      result = result.filter((item) => (item.status || "") === statusFilter);
     }
 
     if (companyTypeFilter) {
@@ -494,7 +470,6 @@ export default function DealerVerificationPage() {
     dateFrom,
     dateTo,
     agreementFilter,
-    statusFilter,
     companyTypeFilter,
     dealerTypeFilter,
     sourceFilter,
@@ -502,6 +477,15 @@ export default function DealerVerificationPage() {
     cityFilter,
     pincodeFilter,
   ]);
+
+  const filtered = useMemo(
+    () => (statusFilter ? baseFiltered.filter((item) => statusMatches(item.status, statusFilter)) : baseFiltered),
+    [baseFiltered, statusFilter],
+  );
+
+  // The cards: counted from the same rows, by the same status rules as the filter.
+  const counts = useMemo(() => countCards(baseFiltered), [baseFiltered]);
+  const toggleStatus = (value: string) => setStatusFilter((cur) => (cur === value ? "" : value));
 
   const { sort, toggle: toggleSort, comparator } = useUrlTableSort(QUEUE_SORT);
   const shown = useMemo(() => sortRows(filtered, comparator), [filtered, comparator]);
@@ -600,26 +584,52 @@ export default function DealerVerificationPage() {
         </div>
       </motion.div>
 
-      {/* ── Stats Row (server-side counts, honour the submitted-date range) ── */}
+      {/* ── Stats Row — 5 Dec (Kartik): counted from the rows below (every filter but status),
+             so each card equals the list you get when you click it. ── */}
       {(() => {
         const rangeNote = dateFrom || dateTo ? "in selected range" : "all time";
-        const v = (n: number | undefined) =>
-          counts ? (n ?? 0) : countsError ? "—" : "…";
+        const v = (n: number) => (loading ? "…" : n);
         return (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <StatCard title="Submitted" value={v(counts?.submitted)} subtitle={`Applications submitted, ${rangeNote}`} icon={<FileCheck2 className="h-5 w-5" />} />
-            <StatCard title="Pending Review" value={v(counts?.pendingReview)} subtitle={`Waiting for admin action (${rangeNote})`} icon={<Clock3 className="h-5 w-5" />} />
-            <StatCard title="Approved" value={v(counts?.approved)} subtitle={`Approved, ${rangeNote}`} icon={<CheckCircle2 className="h-5 w-5" />} />
-            <StatCard title="Rejected" value={v(counts?.rejected)} subtitle={`Rejected, ${rangeNote}`} icon={<XCircle className="h-5 w-5" />} />
+            <StatCard
+              title="Submitted"
+              value={v(counts.submitted)}
+              subtitle={`Applications in the queue, ${rangeNote}`}
+              icon={<FileCheck2 className="h-5 w-5" />}
+              active={statusFilter === ""}
+              onClick={() => setStatusFilter("")}
+            />
+            <StatCard
+              title="Pending Review"
+              value={v(counts.pendingReview)}
+              subtitle={`Waiting for admin action, ${rangeNote}`}
+              icon={<Clock3 className="h-5 w-5" />}
+              active={statusFilter === STATUS_GROUP.pending}
+              onClick={() => toggleStatus(STATUS_GROUP.pending)}
+            />
+            <StatCard
+              title="Approved"
+              value={v(counts.approved)}
+              subtitle={`Approved now, ${rangeNote}`}
+              icon={<CheckCircle2 className="h-5 w-5" />}
+              active={statusFilter === "approved"}
+              onClick={() => toggleStatus("approved")}
+            />
+            <StatCard
+              title="Rejected"
+              value={v(counts.rejected)}
+              subtitle={`Rejected now, ${rangeNote}`}
+              icon={<XCircle className="h-5 w-5" />}
+              active={statusFilter === "rejected"}
+              onClick={() => toggleStatus("rejected")}
+            />
             <StatCard
               title="Correction Requested"
-              value={v(counts?.correctionRequested)}
-              subtitle={
-                counts
-                  ? `${counts.correctionRounds} round${counts.correctionRounds === 1 ? "" : "s"} sent, ${rangeNote}`
-                  : `Sent back to dealer, ${rangeNote}`
-              }
+              value={v(counts.correctionRequested)}
+              subtitle={`With the dealer for correction · ${counts.correctionRounds} round${counts.correctionRounds === 1 ? "" : "s"} sent, ${rangeNote}`}
               icon={<RotateCcw className="h-5 w-5" />}
+              active={statusFilter === STATUS_GROUP.correction}
+              onClick={() => toggleStatus(STATUS_GROUP.correction)}
             />
           </div>
         );
@@ -726,6 +736,8 @@ export default function DealerVerificationPage() {
               className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
             >
               <option value="">Status: all</option>
+              <option value={STATUS_GROUP.pending}>{STATUS_GROUP_LABEL[STATUS_GROUP.pending]}</option>
+              <option value={STATUS_GROUP.correction}>{STATUS_GROUP_LABEL[STATUS_GROUP.correction]}</option>
               <option value="submitted">Submitted</option>
               <option value="pending_admin_review">Pending admin review</option>
               <option value="under_review">Under review</option>

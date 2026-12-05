@@ -273,10 +273,13 @@ describe("renderPjp — within WhatsApp's limits", () => {
         expect(p.followUp?.kind).toBe("buttons");
     });
 
-    it("today's day card carries the lock line and no add button; a past day the past line", () => {
+    it("today's day card says check-in / cancel and still offers + Add stop (5 Dec); a past day the past line", () => {
         const today = renderPjpDay(day("today", [mk(1)]));
-        expect(today.body).toContain(LOCK_MESSAGE);
-        expect(today.kind === "list" && today.followUp).toBeFalsy();
+        expect(today.body).toContain("check-in ya cancel");
+        expect(today.body).toContain("naya stop add");
+        expect(today.kind === "list" && today.followUp?.kind === "buttons" && today.followUp.buttons.map((b) => b.id)).toEqual(["ast:pjp:add:2026-12-09", "ast:pjp:week"]);
+        const todayEmpty = renderPjpDay(day("today", []));
+        expect(todayEmpty.kind === "buttons" && todayEmpty.buttons.map((b) => b.id)).toEqual(["ast:pjp:add:2026-12-09", "ast:pjp:week"]);
         const past = renderPjpDay(day("past", [mk(1, { status: "verified", status_label: "Verified" })]));
         expect(past.body).toContain(PAST_MESSAGE);
         const empty = renderPjpDay(day("open", []));

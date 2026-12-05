@@ -111,7 +111,7 @@ export function toDaySummary(d: WeekDay): PjpDaySummary {
 
 /** Every PJP card: the plan page as its link, never a lead's idle clock. */
 export function pjpPreview(title: string, lines: Preview["lines"], warning: string | null = null): Preview {
-    return { title, lines, resets_idle_clock: false, warning, needs_second_confirm: false, crm_url: pjpUrl() };
+    return { title, lines, resets_idle_clock: false, warning, needs_second_confirm: false, crm_url: pjpUrl(), no_expiry: true };
 }
 
 /** The `before` snapshot a stop card stores for the audit. */

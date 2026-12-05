@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { statusMatches } from "@/lib/dealer/validationStatus";
 import ExcelJS from "exceljs";
 import { db } from "@/lib/db/index";
 import {
@@ -168,7 +169,8 @@ export async function GET(req: NextRequest) {
           return false;
         }
       }
-      if (statusParam && status !== statusParam) return false;
+      // 5 Dec: the queue's status filter may be a bucket (pending / correction) — same rule here.
+      if (!statusMatches(status, statusParam)) return false;
       if (companyTypeParam && (a.company_type || "").toLowerCase() !== companyTypeParam)
         return false;
       if (dealerTypeParam) {
