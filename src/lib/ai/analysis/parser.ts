@@ -16,6 +16,13 @@ import {
 import { renderCalibrationExamples } from "./calibrationExamples";
 import { loadActiveCalibrationExamples } from "./calibrationStore";
 import { EXTRACTION_VERSION } from "@/lib/ai/scoring/version";
+import {
+  MAX_EXTRACTION_ATTEMPTS,
+  failureReason,
+  isRetryable,
+  retryDelayMs,
+  type AttemptFailure,
+} from "./extractRetry";
 
 export type ExtractionResult =
   | {
@@ -187,6 +194,98 @@ ${calibrationBlock}
 Return ONLY the JSON object.`;
 }
 
+/** The model the prompt was tuned on. */
+const PRIMARY_MODEL = "gpt-4o";
+const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+/** Same model by default, through a second account — covers OpenAI outages, rate limits and billing. */
+const DEFAULT_FALLBACK_MODEL = "openai/gpt-4o";
+
+const SYSTEM_PROMPT =
+  "You are a factual call-signal extraction engine. You report ONLY what the dealer explicitly said as yes/no facts. You NEVER score and NEVER band. Return ONLY valid JSON — no markdown, no explanation, no code fences.";
+
+type Endpoint = { name: "openai" | "openrouter"; url: string; apiKey: string | undefined; model: string };
+
+type AttemptResult = { ok: true; signals: QualificationSignals } | { ok: false; failure: AttemptFailure };
+
+async function attemptOnce(ep: Endpoint, prompt: string): Promise<AttemptResult> {
+  if (!ep.apiKey) return { ok: false, failure: { kind: "no_api_key" } };
+  let res: Response;
+  try {
+    res = await fetch(ep.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ep.apiKey}` },
+      body: JSON.stringify({
+        model: ep.model,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+      }),
+    });
+  } catch (err) {
+    console.error(`[EXTRACT:${ep.name}] network error:`, err);
+    return { ok: false, failure: { kind: "network_error" } };
+  }
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    // Out of credits is also a 429/402, but no wait fixes it — say so (it was
+    // hiding as "exhausted_retries" after 60s, on every call, 21–22 Oct 2026).
+    if ((res.status === 429 || res.status === 402) && /insufficient_quota|credit_balance_exhausted|no credits|insufficient credits/i.test(body)) {
+      console.error(`[EXTRACT:${ep.name}] out of credits`);
+      return { ok: false, failure: { kind: "no_credits" } };
+    }
+    console.error(`[EXTRACT:${ep.name}] HTTP ${res.status}: ${body.slice(0, 200)}`);
+    return { ok: false, failure: { kind: "http", status: res.status, retryAfter: res.headers.get("retry-after") } };
+  }
+
+  let text: string | undefined;
+  try {
+    const data = await res.json();
+    text = data?.choices?.[0]?.message?.content;
+  } catch {
+    return { ok: false, failure: { kind: "json_parse_error" } };
+  }
+  if (!text) return { ok: false, failure: { kind: "empty_response" } };
+
+  const cleaned = cleanJSON(text);
+  if (!cleaned) {
+    console.error(`[EXTRACT:${ep.name}] no JSON in response:`, text.slice(0, 300));
+    return { ok: false, failure: { kind: "no_json" } };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(cleaned);
+  } catch {
+    console.error(`[EXTRACT:${ep.name}] JSON parse failed:`, text.slice(0, 300));
+    return { ok: false, failure: { kind: "json_parse_error" } };
+  }
+  const parsed = QualificationSignalsSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error(`[EXTRACT:${ep.name}] schema validation failed:`, parsed.error.message);
+    return { ok: false, failure: { kind: "schema_validation_error" } };
+  }
+  return { ok: true, signals: parsed.data };
+}
+
+/** Up to MAX_EXTRACTION_ATTEMPTS against one endpoint; the last failure when all fail. */
+async function runEndpoint(ep: Endpoint, prompt: string): Promise<AttemptResult> {
+  let last: AttemptFailure = { kind: "network_error" };
+  for (let attempt = 1; attempt <= MAX_EXTRACTION_ATTEMPTS; attempt++) {
+    const r = await attemptOnce(ep, prompt);
+    if (r.ok) return r;
+    last = r.failure;
+    if (!isRetryable(last) || attempt === MAX_EXTRACTION_ATTEMPTS) break;
+    const wait = retryDelayMs(attempt, last, Date.now());
+    console.warn(`[EXTRACT:${ep.name}] ${failureReason(last)} (attempt ${attempt}/${MAX_EXTRACTION_ATTEMPTS}), retrying in ${wait / 1000}s`);
+    await new Promise((r2) => setTimeout(r2, wait));
+  }
+  return { ok: false, failure: last };
+}
+
 export async function extractSignals(
   transcript: string,
   // When the call happened — re-reading an old call must resolve "kal" against
@@ -205,105 +304,34 @@ export async function extractSignals(
     renderCalibrationExamples(calibration.examples),
   );
 
-  const MAX_RETRIES = 3;
-
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o",
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are a factual call-signal extraction engine. You report ONLY what the dealer explicitly said as yes/no facts. You NEVER score and NEVER band. Return ONLY valid JSON — no markdown, no explanation, no code fences.",
-            },
-            { role: "user", content: prompt },
-          ],
-          temperature: 0.1,
-          response_format: { type: "json_object" },
-        }),
-      });
-
-      // Out of credits is also a 429, but no wait fixes it — fail at once with a
-      // reason that says so (it was hiding as "exhausted_retries" after 60s, on
-      // every call, 21–22 Oct 2026).
-      if (res.status === 429) {
-        const body = await res.clone().text().catch(() => "");
-        if (/insufficient_quota|credit_balance_exhausted|no credits/i.test(body)) {
-          console.error("[OPENAI] Out of credits — add credits to the OpenAI organization");
-          return { status: "failed", reason: "openai_no_credits" };
-        }
-      }
-
-      // Rate limited — wait and retry (preserve the 10/20/30s behaviour).
-      if (res.status === 429) {
-        const waitMs = attempt * 10_000;
-        console.warn(
-          `[OPENAI] Rate limited (attempt ${attempt}/${MAX_RETRIES}), waiting ${waitMs / 1000}s...`,
-        );
-        await new Promise((r) => setTimeout(r, waitMs));
-        continue;
-      }
-
-      if (!res.ok) {
-        console.error(`[OPENAI] HTTP ${res.status} on attempt ${attempt}`);
-        if (attempt < MAX_RETRIES) {
-          await new Promise((r) => setTimeout(r, attempt * 5000));
-          continue;
-        }
-        return { status: "failed", reason: `openai_http_${res.status}` };
-      }
-
-      const data = await res.json();
-      const text = data?.choices?.[0]?.message?.content;
-
-      if (!text) {
-        console.error("[OPENAI] Empty response on attempt", attempt);
-        if (attempt < MAX_RETRIES) continue;
-        return { status: "failed", reason: "empty_response" };
-      }
-
-      const cleaned = cleanJSON(text);
-      if (!cleaned) {
-        console.error("[OPENAI] No JSON found in response:", text.slice(0, 300));
-        return { status: "failed", reason: "no_json" };
-      }
-
-      let raw: unknown;
-      try {
-        raw = JSON.parse(cleaned);
-      } catch {
-        console.error("[OPENAI] JSON parse failed:", text.slice(0, 300));
-        return { status: "failed", reason: "json_parse_error" };
-      }
-
-      const parsed = QualificationSignalsSchema.safeParse(raw);
-      if (!parsed.success) {
-        console.error("[OPENAI] Signal schema validation failed:", parsed.error.message);
-        return { status: "failed", reason: "schema_validation_error" };
-      }
-
-      return {
-        status: "ok",
-        signals: parsed.data,
-        extractionVersion: EXTRACTION_VERSION,
-        calibrationSetHash: calibration.hash,
-      };
-    } catch (err) {
-      console.error(`[OPENAI] API error (attempt ${attempt}/${MAX_RETRIES}):`, err);
-      if (attempt < MAX_RETRIES) {
-        await new Promise((r) => setTimeout(r, attempt * 5000));
-        continue;
-      }
-      return { status: "failed", reason: "network_error" };
-    }
+  const primary = await runEndpoint(
+    { name: "openai", url: OPENAI_URL, apiKey: process.env.OPENAI_API_KEY, model: PRIMARY_MODEL },
+    prompt,
+  );
+  if (primary.ok) {
+    return { status: "ok", signals: primary.signals, extractionVersion: EXTRACTION_VERSION, calibrationSetHash: calibration.hash };
   }
 
-  return { status: "failed", reason: "exhausted_retries" };
+  // The primary gave up. Every connected call that ends here lands in the
+  // campaign's "Needs review" tile, so give a second provider a turn before
+  // failing (4 Dec 2026). The version is suffixed so an audit can tell which
+  // model read the call.
+  const orKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (orKey) {
+    console.warn(`[EXTRACT] OpenAI failed (${failureReason(primary.failure)}) — falling back to OpenRouter`);
+    const fallback = await runEndpoint(
+      {
+        name: "openrouter",
+        url: OPENROUTER_URL,
+        apiKey: orKey,
+        model: process.env.ANALYSIS_FALLBACK_MODEL?.trim() || DEFAULT_FALLBACK_MODEL,
+      },
+      prompt,
+    );
+    if (fallback.ok) {
+      return { status: "ok", signals: fallback.signals, extractionVersion: `${EXTRACTION_VERSION}+or`, calibrationSetHash: calibration.hash };
+    }
+    console.error(`[EXTRACT] OpenRouter fallback failed too (${failureReason(fallback.failure)})`);
+  }
+  return { status: "failed", reason: failureReason(primary.failure) };
 }

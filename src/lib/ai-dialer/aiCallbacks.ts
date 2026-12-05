@@ -11,8 +11,10 @@
 //                            reported but nothing dials them.
 //   3. rescoreNeedsReview  — a connected call whose analysis failed (OpenAI
 //                            down, bad JSON) is analysed again, so it ends up
-//                            with a score instead of none. At most 3 tries
-//                            within 24h.
+//                            with a score instead of none. Up to
+//                            RESCORE_BACKOFF_MINUTES.length tries over ~2 days
+//                            (it was 3 tries in 30 min, which left every call
+//                            from a longer outage in "Needs review" for good).
 //
 // Every claim is one atomic UPDATE … RETURNING with SKIP LOCKED, so two
 // drivers ticking in the same second cannot dial the same dealer twice.
@@ -42,7 +44,15 @@ export function aiCallbacksEnabled(): boolean {
 
 /** Dials placed per tick — keeps a backlog from bursting the line. */
 const DIALS_PER_TICK = 2;
-const RESCORES_PER_TICK = 2;
+const RESCORES_PER_TICK = 5;
+/**
+ * Minimum minutes since the last try before re-score try n+1 (index = tries so
+ * far). The length is the attempt cap. Spread over ~2 days so an OpenAI outage
+ * of any realistic length is outlasted.
+ */
+export const RESCORE_BACKOFF_MINUTES: readonly number[] = [10, 30, 60, 120, 240, 480, 720, 1440];
+/** Only calls this recent are re-scored automatically; older ones need the script. */
+const RESCORE_LOOKBACK_DAYS = 7;
 /** A re-dial with no result after this long is treated as lost. */
 const STALE_DIALING_MINUTES = 20;
 /** A dial our side could not place is tried again this much later. */
@@ -194,9 +204,11 @@ async function rescoreNeedsReview(): Promise<number> {
         await db.execute(sql`
             WITH due AS (
                 SELECT call_id FROM ai_call_outcomes
-                 WHERE category = 'needs_review' AND rescore_attempts < 3
-                   AND created_at > now() - interval '24 hours'
-                   AND updated_at < now() - interval '10 minutes'
+                 WHERE category = 'needs_review'
+                   AND rescore_attempts < ${RESCORE_BACKOFF_MINUTES.length}
+                   AND created_at > now() - make_interval(days => ${RESCORE_LOOKBACK_DAYS})
+                   AND updated_at < now() - make_interval(mins =>
+                         (${sql.raw(`ARRAY[${RESCORE_BACKOFF_MINUTES.join(",")}]`)})[rescore_attempts + 1])
                  ORDER BY created_at ASC
                  LIMIT ${RESCORES_PER_TICK}
                  FOR UPDATE SKIP LOCKED
@@ -262,7 +274,18 @@ export async function reprocessCall(input: {
             .limit(1)
     )[0];
     if (!log?.transcript) return { status: "skipped", reason: "no transcript" };
-    if (c.onlyIfNeedsReview && log.status !== "needs_review") return { status: "skipped", reason: "already scored" };
+    if (c.onlyIfNeedsReview) {
+        // Gate on the OUTCOME row — that is what the campaign's "Needs review"
+        // tile reads. ai_call_logs.status is not reliable here: a later writer
+        // (e.g. a provider status webhook) can move it off 'needs_review', and
+        // the old check then skipped the call as "already scored" forever while
+        // the tile kept showing it.
+        const outcome = rows<{ category: string }>(
+            await db.execute(sql`SELECT category FROM ai_call_outcomes WHERE call_id = ${c.callId} LIMIT 1`),
+        )[0];
+        const stillNeedsReview = outcome ? outcome.category === "needs_review" : log.status === "needs_review";
+        if (!stillNeedsReview) return { status: "skipped", reason: "already scored" };
+    }
 
     const analysis = await analyzeTranscript(log.transcript, { now: c.now });
     if (analysis.status === "failed") return { status: "skipped", reason: `analysis failed: ${analysis.reason}` };
