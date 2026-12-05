@@ -48,7 +48,7 @@ const HINT: Partial<Record<CallCategory, string>> = {
   callback_ai: "Older calls only — a simple callback the AI was to make.",
   disconnected: "Cut off mid-conversation — redialled automatically (within the retry budget).",
   no_interest_signal: "Spoke, but shared nothing and asked for nothing.",
-  needs_review: "The transcript could not be analysed — retried in the background.",
+  needs_review: "The transcript could not be analysed yet — re-read automatically for up to 2 days.",
   wrong_number: "The number does not exist, or the person said it is the wrong number.",
   no_response: "Rang out, or picked up and never said a word.",
   out_of_service: "Switched off, not reachable or out of coverage.",

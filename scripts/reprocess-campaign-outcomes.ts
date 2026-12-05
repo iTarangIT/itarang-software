@@ -9,6 +9,9 @@
 //   … --days=3            window for "latest" campaigns
 //   … --campaign=<id>     one campaign (repeatable) instead of the window
 //   … --apply             do it (costs one OpenAI extraction per connected call)
+//   … --needs-review      only calls still in the "Needs review" outcome (analysis
+//                         failed and never recovered), any campaign; --days
+//                         defaults to 30 here and filters on the call's date
 //
 // Only each campaign row's LATEST attempt is processed. Calls where the dealer
 // never spoke are categorised without an LLM call. Needs E-356 on that DB.
@@ -24,7 +27,8 @@ import { ATTEMPTED_STATUSES, type CallEndStatus } from "@/lib/ai-dialer/campaign
 import { hasCallOutcomeTables } from "@/lib/ai/storage/callOutcomeStore";
 
 const apply = process.argv.includes("--apply");
-const days = Number(process.argv.find((a) => a.startsWith("--days="))?.split("=")[1] ?? 7);
+const needsReviewOnly = process.argv.includes("--needs-review");
+const days = Number(process.argv.find((a) => a.startsWith("--days="))?.split("=")[1] ?? (needsReviewOnly ? 30 : 7));
 const campaignIds = process.argv.filter((a) => a.startsWith("--campaign=")).map((a) => a.split("=")[1]);
 
 type Row = {
@@ -44,7 +48,7 @@ type Row = {
 };
 
 async function main() {
-    console.log(`database: ${(process.env.DATABASE_URL ?? "").match(/@([^.:/]+)/)?.[1] ?? "?"} · ${apply ? "APPLY" : "dry run"}`);
+    console.log(`database: ${(process.env.DATABASE_URL ?? "").match(/@([^.:/]+)/)?.[1] ?? "?"} · ${apply ? "APPLY" : "dry run"}${needsReviewOnly ? ` · needs-review only, last ${days} day(s)` : ""}`);
     if (!(await hasCallOutcomeTables())) {
         console.error("E-356 is not applied on this database — apply it first (scripts/_apply-e356.mjs).");
         process.exit(1);
@@ -63,7 +67,12 @@ async function main() {
           LEFT JOIN ai_call_logs acl ON acl.call_id = dcl.bolna_call_id
          WHERE dcl.bolna_call_id IS NOT NULL
            AND dcl.status IN ${[...ATTEMPTED_STATUSES]}
-           AND ${campaignIds.length > 0 ? sql`dcl.campaign_id IN ${campaignIds}` : sql`c.started_at > now() - make_interval(days => ${days})`}
+           AND ${campaignIds.length > 0 ? sql`dcl.campaign_id IN ${campaignIds}` : needsReviewOnly ? sql`TRUE` : sql`c.started_at > now() - make_interval(days => ${days})`}
+           AND ${needsReviewOnly
+               ? sql`EXISTS (SELECT 1 FROM ai_call_outcomes o
+                              WHERE o.call_id = dcl.bolna_call_id AND o.category = 'needs_review'
+                                AND o.created_at > now() - make_interval(days => ${days}))`
+               : sql`TRUE`}
          ORDER BY c.started_at DESC, dcl.queue_position
     `)) as unknown as Row[];
 
