@@ -7,13 +7,13 @@ const REASSIGN_REASON_MIN = 20;
 const req = (over: Partial<Parameters<typeof canDecide>[1]> = {}) => ({ requested_by: "asm-1", from_owner_id: "isr-1", status: "pending" as const, ...over });
 
 describe("deciderKind / canDecide", () => {
-    it("the current owner, a management role, or the owner's manager — nobody else", () => {
+    it("the current owner, Sales Head, Admin or CEO — nobody else (5 Dec: no Partner, no manager)", () => {
         expect(deciderKind({ id: "isr-1", role: "inside_sales_rep" }, req())).toBe("owner");
-        for (const role of ["sales_head", "partner", "ceo", "admin", "Sales_Head"]) expect(deciderKind({ id: "x", role }, req())).toBe("role");
-        expect(deciderKind({ id: "mgr-1", role: "sales_manager" }, req(), ["isr-1", "isr-2"])).toBe("manager");
+        for (const role of ["sales_head", "ceo", "admin", "Sales_Head"]) expect(deciderKind({ id: "x", role }, req())).toBe("role");
+        expect(deciderKind({ id: "p-1", role: "partner" }, req())).toBeNull();
+        expect(deciderKind({ id: "mgr-1", role: "sales_manager" }, req())).toBeNull();
         expect(deciderKind({ id: "asm-2", role: "asm" }, req())).toBeNull();
         expect(deciderKind({ id: "asm-1", role: "asm" }, req())).toBeNull(); // the requester cannot approve himself
-        expect(deciderKind({ id: "mgr-1", role: "sales_manager" }, req({ from_owner_id: null }), ["isr-1"])).toBeNull();
     });
 
     it("only an open request can be decided or withdrawn", () => {
