@@ -18,6 +18,8 @@
 //   ci:<id>         the Check-in link (note: [check-in stop …])
 //   out:<id>        outcome questions (note)
 //   pur:<purpose>   a planning-time purpose pick (note)
+//   vr:<id>         E-403: ask for the visit report (voice note / words) — note → record_pjp_visit_report
+//   submit:<date>   E-403: send that week to the manager for review (direct, audit + bell)
 
 import type { AssistantUser, PjpStopSummary, ToolResult, WriteToolName } from "@/lib/assistant/types";
 import { runToolDirect } from "@/lib/assistant/turn";
@@ -25,6 +27,8 @@ import { assistantConfig, writesEnabledFor } from "@/lib/assistant/config";
 import { WRITES_OFF } from "@/lib/assistant/tools/spec";
 import { pjpUrl, toDaySummary, toStopSummary, PJP_OFF } from "@/lib/assistant/tools/pjp/common";
 import { confirmTomorrow, hasPjp, lastChange, listWeek, loadOwnStop, type StopRow } from "@/lib/pjp/pjpStore";
+import { hasPjpReview, submitWeek } from "@/lib/pjp/pjpReview";
+import { notifyWeekSubmitted } from "@/lib/pjp/pjpNotify";
 import { ISO_DATE_RE, LOCK_MESSAGE, PURPOSE_LABEL, PURPOSE_QUESTIONS, isDropReason, isOffReason, isPurpose, istToday, lockedDay, shortDate, weekLabel, weekOf, type PjpPurpose } from "@/lib/pjp/pjpRules";
 import { renderTurn, type WaPayload } from "./render";
 import {
@@ -39,7 +43,7 @@ import {
 
 export type PjpTapOutcome = { payload: WaPayload; note?: { human: string; ai: string } };
 
-const VERBS = new Set(["suggest", "write", "leave", "week", "today", "ok", "add", "dm", "off", "ofr", "working", "stop", "drop", "dr", "eod", "mv", "mvd", "pp", "ppv", "ci", "out", "pur"]);
+const VERBS = new Set(["suggest", "write", "leave", "week", "today", "ok", "add", "dm", "off", "ofr", "working", "stop", "drop", "dr", "eod", "mv", "mvd", "pp", "ppv", "ci", "out", "pur", "vr", "submit"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const text = (body: string): PjpTapOutcome => ({ payload: { kind: "text", body } });
@@ -90,9 +94,14 @@ async function propose(user: AssistantUser, tool: WriteToolName, args: Record<st
 const STOP_GONE = "Yeh stop ab plan mein nahi hai (shayad cancel ya move ho gaya). 'PJP' likho aur dobara dekho.";
 
 /** The typed "PJP" / "mera plan": this week — or, with no plan yet, the three ways in. */
-export async function openPjp(user: AssistantUser, _messageRowId: string, now: Date = new Date()): Promise<PjpTapOutcome> {
+export async function openPjp(user: AssistantUser, messageRowId: string, now: Date = new Date(), typed?: string): Promise<PjpTapOutcome> {
     if (user.role !== "asm") return text("PJP sirf ASM login ke liye hai.");
     if (!(await hasPjp())) return text(PJP_OFF.kind === "unavailable" ? PJP_OFF.message : "PJP abhi on nahi hai.");
+    // E-403: "PJP submit" / "week submit" = this week to the manager for review.
+    if (typed && /submit/i.test(typed)) {
+        const r = await handlePjpTap(user, `submit:${istToday(now)}`, messageRowId, now);
+        if (r) return r;
+    }
     const { result } = await weekResult(user, weekOf(istToday(now)).start, now);
     const payload = renderPjpWeek(result);
     return { payload, note: { human: "[typed PJP — shown the week plan]", ai: oneLine(payload) } };
@@ -249,6 +258,38 @@ export async function handlePjpTap(user: AssistantUser, token: string, messageRo
         case "pur": {
             if (!t.id || !isPurpose(t.id)) return text(STOP_GONE);
             return { payload: { kind: "text", body: `Purpose: ${PURPOSE_LABEL[t.id]}. Ab din aur dealer batao.` }, note: { human: `[picked PJP purpose ${t.id}]`, ai: `Purpose ${t.id} noted for the next stop.` } };
+        }
+        case "vr": {
+            // E-403 (D): the visit report. The next voice note / message is the report; the agent stores it via the tool.
+            const st = await ownStop(user, t.id, now);
+            if (!st) return text(STOP_GONE);
+            if (!(await hasPjpReview())) return text("Visit report abhi is server par on nahi hai. Thodi der baad try karo.");
+            if (!["verified", "partial", "off_plan"].includes(st.s.status)) return text(`${st.s.dealer_name} abhi ${st.s.status_label} hai – pehle check-in, phir visit report.`);
+            return {
+                payload: {
+                    kind: "text",
+                    body: `${st.s.dealer_name} (${st.s.purpose_label}) – kya hua? Ek voice note bhejo ya likho: kya baat hui, kya ho gaya, kya pending hai, agla step. Main summary bana ke card dikhaunga.`,
+                },
+                note: {
+                    human: `[visit report awaited for PJP stop ${st.row.id} "${st.s.dealer_name}" ${st.s.date} — the next voice note / message IS the report]`,
+                    ai: `Next free-text or voice message = the visit report → record_pjp_visit_report stop_id=${st.row.id} text=<their words verbatim> source=voice|text.`,
+                },
+            };
+        }
+        case "submit": {
+            // E-403 (7): send the week to the manager. Direct (no card) — nothing in the plan changes; it is a flag + a bell.
+            if (!dateArg) return text(STOP_GONE);
+            if (!(await hasPjpReview())) return text("Week submit abhi is server par on nahi hai. Thodi der baad try karo.");
+            try {
+                const r = await submitWeek(user.id, weekOf(dateArg).start, { id: user.id, source: "whatsapp" }, now);
+                await notifyWeekSubmitted(r.plan, { stops: r.stops, days: r.days }, { id: user.id, name: user.name }).catch(() => undefined);
+                return {
+                    payload: { kind: "text", body: `✅ ${weekLabel(r.plan.period_start)} ka plan review ke liye bhej diya (${r.stops} stops, ${r.days} din). Manager approve karega ya wapas bhejega – yahin pata chalega.` },
+                    note: { human: `[submitted PJP week ${r.plan.period_start} for review — ${r.stops} stops]`, ai: "Week submitted for review." },
+                };
+            } catch (e) {
+                return text(e instanceof Error ? e.message : "Submit nahi ho paya. Thodi der baad try karo.");
+            }
         }
         default:
             return null;

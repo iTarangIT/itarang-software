@@ -77,6 +77,8 @@ export const WRITE_TOOL_NAMES = [
     "set_pjp_purpose",
     "set_pjp_day_off",
     "record_pjp_outcome",
+    // E-403 — the visit report (voice note / typed words) after a stop.
+    "record_pjp_visit_report",
 ] as const;
 export type ReadToolName = (typeof READ_TOOL_NAMES)[number];
 export type WriteToolName = (typeof WRITE_TOOL_NAMES)[number];

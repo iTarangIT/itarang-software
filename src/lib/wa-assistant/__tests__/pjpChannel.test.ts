@@ -133,7 +133,8 @@ describe("router: PJP taps and the typed entry", () => {
             expect(isPjpEntry(text), text).toBe(false);
         }
         await routeMessage(msg({ text: "PJP" }), "r5", f.deps);
-        expect(f.deps.pjpOpen).toHaveBeenCalledWith(RAHUL.kind === "ok" && RAHUL.user, "r5");
+        // E-403: the typed text rides along so "PJP submit" can be told apart from "PJP".
+        expect(f.deps.pjpOpen).toHaveBeenCalledWith(RAHUL.kind === "ok" && RAHUL.user, "r5", expect.any(String));
         expect(f.handled).toEqual([{ rowId: "r5", handling: "pjp_text" }]);
         expect(f.replies).toEqual([{ text: "week", kind: "list" }]);
         expect(f.deps.noteTap).toHaveBeenCalledWith(expect.anything(), { human: "[typed PJP]", ai: "week" });
@@ -298,7 +299,9 @@ describe("renderPjp — within WhatsApp's limits", () => {
         expect(open.kind === "buttons" && open.buttons.map((b) => b.id.split(":")[2])).toEqual(["drop", "mv", "pp"]);
         for (const b of [...today.buttons, ...(open.kind === "buttons" ? open.buttons : [])]) expect([...b.title].length).toBeLessThanOrEqual(20);
         const done = renderPjpStopCard(mk(1, { status: "verified", status_label: "Verified" }), "today", null);
-        expect(done.kind === "buttons" && done.buttons[0].id).toMatch(/^ast:pjp:out:/);
+        // E-403: a visited stop offers the visit report (voice note) first, the short outcome second.
+        expect(done.kind === "buttons" && done.buttons.map((b) => b.id.split(":")[2])).toEqual(["vr", "out", "dm"]);
+        if (done.kind === "buttons") for (const b of done.buttons) expect([...b.title].length).toBeLessThanOrEqual(20);
         expect(renderPjpStopCard(mk(1, { status: "not_visited", status_label: "Not visited" }), "past", null).kind).toBe("text");
     });
 

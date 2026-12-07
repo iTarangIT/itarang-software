@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRightLeft, ChevronLeft, ChevronRight, History, Lock, Plus, X } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, ChevronLeft, ChevronRight, Flag, History, Lock, Plus, Send, Undo2, X } from "lucide-react";
 import { STATUS_LABEL, type TransferRequestStatus } from "@/lib/leads/transferRequestRules";
 import {
     LOCK_MESSAGE,
@@ -12,14 +12,17 @@ import {
     OFF_REASON_LABEL,
     PAST_MESSAGE,
     PURPOSE_LABEL,
+    REVIEW_LABEL,
     addDays,
+    canSubmitWeek,
     dayName,
     weekLabel,
     weekOf,
+    type DayFlag,
     type OffReason,
     type PjpPurpose,
 } from "@/lib/pjp/pjpRules";
-import { ApiError, api, type StopRow, type Suggestion, type WeekDay, type WeekResponse } from "./pjpClient";
+import { ApiError, api, type EnrichedDay, type EnrichedStop, type StopRow, type Suggestion, type WeekDay, type WeekResponse } from "./pjpClient";
 import { StopCard } from "./StopCard";
 import { AddStopSheet, type Prefill } from "./AddStopSheet";
 import { StopActionsSheet } from "./StopActionsSheet";
@@ -28,7 +31,7 @@ import { Sheet } from "./Sheet";
 
 type SheetState =
     | { kind: "add"; date?: string | null; prefill?: Prefill | null }
-    | { kind: "actions"; stop: StopRow }
+    | { kind: "actions"; stop: EnrichedStop }
     | { kind: "off"; date: string }
     | { kind: "history" }
     | null;
@@ -129,6 +132,7 @@ export function PjpTab({
     }
 
     const summary = data?.summary;
+    const target = data?.targets.target_per_day ?? 0;
     const lockText = (lock: WeekDay["lock"]) => (lock === "today" ? LOCK_MESSAGE : lock === "past" ? PAST_MESSAGE : null);
     // 5 Dec: a stop can be added to today (a closed shop → another one); only a past day refuses.
     const addDisabledReason = selected ? (selected.lock === "past" ? lockText(selected.lock) : selected.off ? "Day is Off – unmark it first." : null) : null;
@@ -202,6 +206,9 @@ export function PjpTab({
 
             {q.isLoading ? <div className="h-40 animate-pulse rounded-xl bg-gray-100" /> : null}
 
+            {/* E-403 — target vs planned, new vs repeat, and the review loop */}
+            {data ? <ReviewBar data={data} weekStart={weekStart} todayIst={todayIst} canEdit={canEdit} onChanged={refresh} /> : null}
+
             {canEdit ? <TransferRequestsNote onAdd={(p) => setSheet({ kind: "add", prefill: p })} /> : null}
 
             {/* Suggestions (empty week only) */}
@@ -217,6 +224,7 @@ export function PjpTab({
                         <DayColumn
                             key={d.date}
                             d={d}
+                            target={target}
                             canEdit={canEdit}
                             onAdd={() => setSheet({ kind: "add", date: d.date })}
                             onOff={() => setSheet({ kind: "off", date: d.date })}
@@ -259,6 +267,7 @@ export function PjpTab({
                     </div>
                     <DayPanel
                         d={selected}
+                        target={target}
                         canEdit={canEdit}
                         onCheckin={checkin}
                         onMore={(s) => setSheet({ kind: "actions", stop: s })}
@@ -297,6 +306,7 @@ export function PjpTab({
                     lock={days.find((d) => d.date === sheet.stop.planned_date)?.lock ?? "open"}
                     days={days}
                     canEdit={canEdit}
+                    reportEnabled={data?.review_enabled ?? false}
                     onClose={() => setSheet(null)}
                     onChanged={refresh}
                 />
@@ -320,12 +330,24 @@ export function PjpTab({
     );
 }
 
-function DayHeader({ d }: { d: WeekDay }) {
+function DayHeader({ d, target = 0 }: { d: WeekDay & { flag?: DayFlag }; target?: number }) {
+    const live = d.stops.filter((s) => s.plan_status !== "rescheduled").length;
+    // E-403 (9): red flag when a working day carries fewer stops than the daily target.
+    const short = !d.off && target > 0 && (d.flag === "short" || d.flag === "none" || (d.flag === undefined && live < target));
     return (
         <div className="flex items-center justify-between">
-            <div>
+            <div className="flex items-center gap-1">
                 <span className={`text-sm font-semibold ${d.lock === "today" ? "text-sky-900" : "text-gray-900"}`}>{dayName(d.date)}</span>
-                <span className="ml-1 text-xs text-gray-500">{d.date.slice(8)}</span>
+                <span className="text-xs text-gray-500">{d.date.slice(8)}</span>
+                {target > 0 && !d.off ? (
+                    <span
+                        className={`ml-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium ${short ? "bg-rose-100 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}
+                        title={short ? `Below the daily target of ${target} visits` : `Meets the daily target of ${target} visits`}
+                    >
+                        {short ? <Flag className="h-3 w-3" /> : null}
+                        {live}/{target}
+                    </span>
+                ) : null}
             </div>
             {d.lock === "today" ? (
                 <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title={LOCK_MESSAGE}>
@@ -339,10 +361,12 @@ function DayHeader({ d }: { d: WeekDay }) {
 }
 
 type DayBodyProps = {
-    d: WeekDay;
+    d: EnrichedDay;
+    /** E-403: visits per day the ASM should carry (0 = unknown). */
+    target?: number;
     canEdit: boolean;
     onCheckin: (s: StopRow) => void;
-    onMore: (s: StopRow) => void;
+    onMore: (s: EnrichedStop) => void;
     onOff: () => void;
     onWorking: () => void;
     onAdd?: () => void;
@@ -398,7 +422,7 @@ function DayColumn(props: DayBodyProps & { onAdd: () => void }) {
                 d.lock === "today" ? "border-sky-300 bg-sky-50/40" : d.lock === "past" ? "border-gray-200 bg-gray-50" : "border-gray-200 bg-white"
             }`}
         >
-            <DayHeader d={d} />
+            <DayHeader d={d} target={props.target} />
             {d.lock === "today" && props.canEdit ? <p className="text-[11px] text-amber-800">Today: check in, cancel, or add a new stop. No moving.</p> : null}
             <DayBody {...props} />
         </section>
@@ -411,7 +435,7 @@ function DayPanel(props: Omit<DayBodyProps, "onAdd">) {
     const pending = d.stops.filter((s) => s.plan_status === "planned").length;
     return (
         <section className="mt-3 space-y-2 rounded-xl border border-gray-200 bg-white p-3">
-            <DayHeader d={d} />
+            <DayHeader d={d} target={props.target} />
             <p className="text-[11px] text-gray-500">
                 {d.stops.length} stops · {verified} verified · {pending} pending
             </p>
@@ -541,5 +565,122 @@ function SuggestionsCard({ rows, onAdd }: { rows: Suggestion[]; onAdd: (p: Prefi
                 })}
             </ul>
         </section>
+    );
+}
+
+const REVIEW_CLASS: Record<string, string> = {
+    not_submitted: "bg-gray-100 text-gray-700",
+    submitted: "bg-sky-100 text-sky-800",
+    approved: "bg-emerald-100 text-emerald-800",
+    changes_requested: "bg-rose-100 text-rose-700",
+};
+
+/**
+ * E-403 — one strip under the week header: planned vs target (8/9), new vs
+ * repeat (10), and the review loop (7): the ASM submits, the manager approves
+ * or sends back with a note. The plan is live regardless.
+ */
+function ReviewBar({ data, weekStart, todayIst, canEdit, onChanged }: { data: WeekResponse; weekStart: string; todayIst: string; canEdit: boolean; onChanged: () => void }) {
+    const [busy, setBusy] = useState(false);
+    const [sendBack, setSendBack] = useState(false);
+    const [note, setNote] = useState("");
+    const t = data.targets;
+    const nr = data.new_repeat;
+    const plan = data.plan;
+    const review = plan?.review_status ?? "not_submitted";
+    const stops = data.days.flatMap((d) => d.stops).filter((s) => s.plan_status !== "rescheduled").length;
+    const submit = plan ? canSubmitWeek(plan, stops, data.week_end, todayIst) : ({ ok: false, reason: "Pehle kam se kam ek stop add karo." } as const);
+    const shortDays = t.short_days.length + t.empty_days.length;
+
+    async function doSubmit() {
+        setBusy(true);
+        try {
+            await api("/api/pjp/week/submit", { method: "POST", json: { week_start: weekStart } });
+            toast.success("Week submitted for review — your manager has been told.");
+            onChanged();
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+    async function decide(action: "approved" | "changes_requested") {
+        if (!plan) return;
+        setBusy(true);
+        try {
+            await api(`/api/pjp/plans/${plan.id}/review`, { method: "POST", json: { action, note: note.trim() || null } });
+            toast.success(action === "approved" ? "Plan approved" : "Plan sent back with your note");
+            setSendBack(false);
+            setNote("");
+            onChanged();
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs shadow-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-700">
+                <span title="Visits per working day from this month's dealer-visit target (default 4 when none is set)">
+                    Target <strong>{t.target_per_day}/day</strong> · {t.working_days} working days = {t.target_week}
+                </span>
+                <span className={t.planned < t.target_week ? "font-medium text-rose-700" : "font-medium text-emerald-700"}>
+                    Planned {t.planned}/{t.target_week}
+                </span>
+                {shortDays > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 font-medium text-rose-700">
+                        <Flag className="h-3 w-3" /> {shortDays} day{shortDays === 1 ? "" : "s"} below target
+                    </span>
+                ) : null}
+                <span>
+                    New <strong>{nr.new}</strong> ({nr.new_done} done) · Repeat <strong>{nr.repeat}</strong> ({nr.repeat_done} done)
+                </span>
+            </div>
+            {data.review_enabled && plan ? (
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded px-1.5 py-0.5 font-medium ${REVIEW_CLASS[review] ?? ""}`} title={plan.review_note ? `Note: ${plan.review_note}` : undefined}>
+                        {REVIEW_LABEL[review] ?? review}
+                    </span>
+                    {plan.review_note && (review === "changes_requested" || review === "approved") ? <span className="max-w-[18rem] truncate text-gray-600" title={plan.review_note}>“{plan.review_note}”</span> : null}
+                    {canEdit && review !== "approved" && review !== "submitted" ? (
+                        <button
+                            type="button"
+                            disabled={busy || !submit.ok}
+                            title={submit.ok ? "Send this week to your manager for review" : submit.reason}
+                            onClick={doSubmit}
+                            className="inline-flex items-center gap-1 rounded-md bg-brand-sky px-2.5 py-1.5 font-semibold text-white disabled:bg-gray-300"
+                        >
+                            <Send className="h-3.5 w-3.5" /> {review === "changes_requested" ? "Submit again" : "Submit week"}
+                        </button>
+                    ) : null}
+                    {data.can_review && review === "submitted" ? (
+                        <>
+                            <button type="button" disabled={busy} onClick={() => decide("approved")} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 font-semibold text-white disabled:opacity-50">
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => setSendBack((v) => !v)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-white px-2.5 py-1.5 font-semibold text-rose-700 disabled:opacity-50">
+                                <Undo2 className="h-3.5 w-3.5" /> Send back
+                            </button>
+                        </>
+                    ) : null}
+                    {sendBack ? (
+                        <div className="flex w-full items-center gap-2">
+                            <input
+                                value={note}
+                                onChange={(e) => setNote(e.target.value)}
+                                maxLength={1000}
+                                placeholder="What should change? (required)"
+                                className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                            />
+                            <button type="button" disabled={busy || note.trim().length === 0} onClick={() => decide("changes_requested")} className="rounded-md bg-rose-600 px-2.5 py-1.5 font-semibold text-white disabled:opacity-50">
+                                Send
+                            </button>
+                        </div>
+                    ) : null}
+                </div>
+            ) : null}
+        </div>
     );
 }

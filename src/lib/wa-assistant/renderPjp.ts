@@ -105,7 +105,8 @@ export function renderPjpWeek(w: PjpWeek, lead = ""): WaPayload {
         if (d.stops.length === 0) return `${h}: —`;
         return `${h}: ${d.stops.map((x) => `${stopEmoji(x.status)} ${x.dealer_name} (${x.purpose_label})`).join(", ")}`;
     });
-    const tail = w.plan_status ? "Din par tap karke stops dekho." : "Day-wise likho (Mon – A, B; Tue – C) ya 'suggest karo'.";
+    // E-403: the week goes to the manager with the typed "PJP submit" (a list card has one button).
+    const tail = w.plan_status === "active" ? "Din par tap karke stops dekho. Review ke liye bhejna ho to 'PJP submit' likho." : w.plan_status ? "Din par tap karke stops dekho." : "Day-wise likho (Mon – A, B; Tue – C) ya 'suggest karo'.";
     const body = fit(`${lead ? `${lead}\n` : ""}${head}\n${dayLines.join("\n")}\n\n${tail}\n${w.crm_url}`, RENDER_LIMITS.listBody);
     const rows: ListRow[] = w.days.map((d) => ({
         id: id("dm", d.date),
@@ -186,8 +187,9 @@ export function renderPjpStopCard(s: PjpStopSummary, lock: "past" | "today" | "o
     const body = fit(lines.join("\n"), RENDER_LIMITS.previewBody);
     if (s.status !== "planned" || lock === "past") {
         const canOutcome = ["verified", "partial", "off_plan"].includes(s.status) && lock !== "past";
+        // E-403: "Visit report" = the ASM's voice note / words about the visit (the AI pulls out done / pending).
         return canOutcome
-            ? { kind: "buttons", body, buttons: [btn(id("out", s.stop_id), "Outcome likho"), btn(id("dm", s.date), "Din dekho")] }
+            ? { kind: "buttons", body, buttons: [btn(id("vr", s.stop_id), "🎤 Visit report"), btn(id("out", s.stop_id), "Outcome likho"), btn(id("dm", s.date), "Din dekho")] }
             : { kind: "text", body };
     }
     const buttons =

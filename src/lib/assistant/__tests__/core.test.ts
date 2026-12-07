@@ -55,9 +55,9 @@ describe("registry", () => {
         expect(toolNamesFor("inside_sales_rep", true)).toEqual([...ROLE_TOOLS.inside_sales_rep]);
     });
 
-    it("all forty tools have a Zod schema that rejects junk (unknown keys are stripped, never acted on)", () => {
+    it("all forty-one tools have a Zod schema that rejects junk (unknown keys are stripped, never acted on)", () => {
         const all = [...toolsFor("asm", true), ...toolsFor("inside_sales_rep", true)];
-        expect(new Set(all.map((t) => t.name)).size).toBe(40);
+        expect(new Set(all.map((t) => t.name)).size).toBe(41);
         // my_numbers, product_catalogue and my_dealers take no lead: checked on their own below.
         // get_pjp / get_pjp_suggestions (E-401) take only an optional week: a junk key is stripped, nothing required.
         const noLead = new Set(["my_numbers", "product_catalogue", "my_dealers", "get_pjp", "get_pjp_suggestions"]);
