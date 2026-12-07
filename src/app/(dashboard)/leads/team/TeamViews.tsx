@@ -415,7 +415,7 @@ export function TeamVisitsView({ leadBase }: { leadBase: string }) {
 }
 
 /** The tabs at the top of the Team pages (PJP tracking added 5 Dec). */
-export function TeamTabs({ active }: { active: "leads" | "visits" | "pjp" }) {
+export function TeamTabs({ active }: { active: "leads" | "visits" | "pjp" | "pjp-summary" }) {
     const tab = (href: string, label: string, on: boolean) => (
         <Link
             href={href}
@@ -430,6 +430,7 @@ export function TeamTabs({ active }: { active: "leads" | "visits" | "pjp" }) {
         <nav className="flex gap-5 border-b border-gray-200">
             {tab("/leads/team", "Team leads", active === "leads")}
             {tab("/leads/team/visits", "Team visits", active === "visits")}
+            {tab("/leads/team/pjp/summary", "Team PJP", active === "pjp-summary")}
             {tab("/leads/team/pjp", "PJP tracking", active === "pjp")}
         </nav>
     );

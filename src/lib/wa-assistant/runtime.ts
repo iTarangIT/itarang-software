@@ -202,8 +202,8 @@ export function defaultRouterDeps(env: WaAssistEnv): RouterDeps {
             const leased = await withUserLease(user.id, () => handlePjpTap(user, token, messageRowId));
             return leased.ok ? leased.value : { payload: { kind: "text", body: REPLY.busy } };
         },
-        pjpOpen: async (user, messageRowId) => {
-            const leased = await withUserLease(user.id, () => openPjp(user, messageRowId));
+        pjpOpen: async (user, messageRowId, text) => {
+            const leased = await withUserLease(user.id, () => openPjp(user, messageRowId, new Date(), text));
             return leased.ok ? leased.value : { payload: { kind: "text", body: REPLY.busy } };
         },
         isDisabled: () => assistantConfig().disabled,

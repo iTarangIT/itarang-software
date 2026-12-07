@@ -30,6 +30,10 @@ vi.mock("@/lib/pjp/pjpStore", () => ({
     recordOutcome: vi.fn(),
     saveWeekIn: vi.fn(),
 }));
+// E-403 — the visit report store (the extractor runs for real: no key → the words are kept as they came).
+const hasPjpReview = vi.fn(async () => true);
+const saveVisitReport = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({ id: "22222222-2222-4222-8222-222222222222", plan_status: "verified" }));
+vi.mock("@/lib/pjp/pjpReview", () => ({ hasPjpReview, saveVisitReport }));
 
 const { toolsFor } = await import("../registry");
 const { APPLIERS } = await import("../appliers");
@@ -67,6 +71,50 @@ beforeEach(() => {
     resolveDealer.mockResolvedValue(account);
     getPlan.mockResolvedValue(null);
     duplicateOn.mockResolvedValue(null);
+});
+
+describe("record_pjp_visit_report — E-403, the voice note / words after a stop", () => {
+    const text = "Dealer se mila, 2 battery order liya, payment Friday ko. GST copy pending hai.";
+    it("a stop still planned → declined: check in first; a cancelled one → declined", async () => {
+        loadOwnStop.mockResolvedValue(stop());
+        expect(await run("record_pjp_visit_report", { stop_id: STOP_ID, text })).toMatchObject({ kind: "declined", reason: expect.stringContaining("check-in") });
+        loadOwnStop.mockResolvedValue(stop({ plan_status: "not_visited" }));
+        expect(await run("record_pjp_visit_report", { stop_id: STOP_ID, text })).toMatchObject({ kind: "declined" });
+        expect(createPending).not.toHaveBeenCalled();
+    });
+    it("E-403 not applied → unavailable, no card", async () => {
+        hasPjpReview.mockResolvedValueOnce(false);
+        loadOwnStop.mockResolvedValue(stop({ plan_status: "verified" }));
+        expect(await run("record_pjp_visit_report", { stop_id: STOP_ID, text })).toMatchObject({ kind: "unavailable" });
+        expect(createPending).not.toHaveBeenCalled();
+    });
+    it("a verified stop → the preview card with the words kept verbatim, source voice, the purpose question answered", async () => {
+        loadOwnStop.mockResolvedValue(stop({ plan_status: "verified" }));
+        const r = await run("record_pjp_visit_report", { stop_id: STOP_ID, text, source: "voice", achieved: "partial" });
+        expect(r.kind).toBe("preview");
+        const s = stored();
+        expect(s.tool).toBe("record_pjp_visit_report");
+        expect(s.leadId).toBeNull();
+        const plan = s.plan as { stop_id: string; report: Record<string, unknown> };
+        expect(plan.stop_id).toBe(STOP_ID);
+        expect(plan.report).toMatchObject({ transcript: text, source: "voice", channel: "whatsapp", achieved: "partial" });
+        // No Gemini key in tests → the words themselves are the summary.
+        expect(plan.report.summary).toBe(text);
+        expect(plan.report.extracted_by).toBe("none");
+        expect(s.preview.title).toBe("Visit report — Rk Agency");
+        expect(s.preview.lines).toEqual(expect.arrayContaining([{ label: "Order / quotation issued", value: "Partly done" }, { label: "Summary", value: text }]));
+    });
+    it("the applier stores the finished report through saveVisitReport as the WhatsApp actor; a non-ASM is refused", async () => {
+        const raw = {
+            stop_id: STOP_ID,
+            report: { transcript: text, summary: text, discussed: [], completed: ["Order"], pending: ["GST copy"], next_step: null, achieved: null, source: "voice", channel: "whatsapp", recorded_at: "2026-09-24T12:00:00.000Z", extracted_by: "none" },
+        };
+        const plan = APPLIERS.record_pjp_visit_report.schema.parse(raw);
+        const out = await APPLIERS.record_pjp_visit_report.apply({ tx: {} as never, user: ASM, step: 1 }, plan);
+        expect(out).toMatchObject({ stop_id: STOP_ID, summary: text });
+        expect(saveVisitReport).toHaveBeenCalledWith({}, STOP_ID, "asm-1", raw.report, { id: "asm-1", source: "whatsapp" });
+        await expect(APPLIERS.record_pjp_visit_report.apply({ tx: {} as never, user: { ...ASM, role: "inside_sales_rep" }, step: 1 }, plan)).rejects.toThrow(/role/);
+    });
 });
 
 describe("gates", () => {

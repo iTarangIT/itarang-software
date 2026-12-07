@@ -4,7 +4,11 @@ import { withErrorHandler } from "@/lib/api-utils";
 import { db } from "@/lib/db";
 import { notConfigured, ok, pjpOn, requirePjpWriter } from "@/lib/pjp/pjpRoute";
 import { patchStopSchema } from "@/lib/pjp/pjpSchemas";
-import { dropStop, moveStop, recordOutcome, setPurpose, setRemark } from "@/lib/pjp/pjpStore";
+import { dropStop, loadOwnStop, moveStop, recordOutcome, setPurpose, setRemark } from "@/lib/pjp/pjpStore";
+import { hasPjpReview, saveVisitReport } from "@/lib/pjp/pjpReview";
+import { buildVisitReport, extractVisitReport } from "@/lib/pjp/visitReport";
+import { assistantConfig } from "@/lib/assistant/config";
+import { PjpConflictError } from "@/lib/pjp/pjpRules";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +18,17 @@ export const PATCH = withErrorHandler(async (req: Request, ctx: { params: { id: 
     const id = ctx.params.id;
     const body = patchStopSchema.parse(await req.json());
     const actor = { id: user.id, source: "crm" as const };
+    // E-403 — the typed visit report: extract OUTSIDE the transaction (a model call), then store.
+    if (body.op === "visit_report") {
+        if (!(await hasPjpReview())) return notConfigured();
+        const cur = await loadOwnStop(id, user.id);
+        if (!cur) throw new PjpConflictError("Stop nahi mila.");
+        const cfg = assistantConfig();
+        const extracted = await extractVisitReport({ text: body.text, purpose: cur.purpose, dealerName: cur.dealer_name, apiKey: cfg.apiKey, model: cfg.model });
+        const report = buildVisitReport(body.text, extracted, { source: "text", channel: "crm", achieved: body.achieved ?? null });
+        const stop = await db.transaction((tx) => saveVisitReport(tx, id, user.id, report, actor));
+        return ok({ stop, report });
+    }
     const result = await db.transaction(async (tx) => {
         switch (body.op) {
             case "drop":

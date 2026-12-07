@@ -362,6 +362,10 @@ export const PJP_ACTIONS = [
     "pjp_tomorrow_confirmed",
     "pjp_sweep",
     "pjp_week_close",
+    // E-403 (7 Dec) — review + visit report.
+    "pjp_plan_submit",
+    "pjp_plan_review",
+    "pjp_visit_report",
 ] as const;
 export type PjpAction = (typeof PJP_ACTIONS)[number];
 
@@ -379,6 +383,9 @@ export const ACTION_LABEL: Record<string, string> = {
     pjp_tomorrow_confirmed: "Tomorrow confirmed",
     pjp_sweep: "Not visited (auto)",
     pjp_week_close: "Week closed",
+    pjp_plan_submit: "Week submitted for review",
+    pjp_plan_review: "Week reviewed",
+    pjp_visit_report: "Visit report",
 };
 
 export const SOURCE_LABEL: Record<string, string> = { crm: "Web", whatsapp: "WhatsApp", auto: "System" };
@@ -400,5 +407,196 @@ export function changeDetail(action: string, oldData: unknown, newData: unknown)
     if (action === "pjp_day_off") bits.push(`${n.date}: ${n.reason ?? "working day"}`);
     if (action === "pjp_stop_matched") bits.push(String(n.plan_status ?? ""));
     if (action === "pjp_week_close") bits.push(`adherence ${(n as { adherence_pct?: number | null }).adherence_pct ?? "–"}%`);
+    if (action === "pjp_plan_submit") bits.push(`${n.stops ?? 0} stops · ${n.days ?? 0} days`);
+    if (action === "pjp_plan_review") bits.push(REVIEW_LABEL[String(n.review_status ?? "")] ?? String(n.review_status ?? ""), n.note ? `— ${n.note}` : "");
+    if (action === "pjp_visit_report") bits.push(n.achieved ? `${ACHIEVED_LABEL[String(n.achieved)] ?? n.achieved}` : "", n.summary ? `· ${String(n.summary).slice(0, 80)}` : "");
     return bits.filter(Boolean).join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// E-403 (7 Dec) — weekly review, visit report, planned purpose vs actual
+// outcome, new vs repeat, daily target flag. Pure.
+// ---------------------------------------------------------------------------
+
+export const REVIEW_STATUSES = ["not_submitted", "submitted", "approved", "changes_requested"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+export const REVIEW_LABEL: Record<string, string> = {
+    not_submitted: "Not submitted",
+    submitted: "Waiting for review",
+    approved: "Approved",
+    changes_requested: "Sent back",
+};
+export const isReviewStatus = (v: unknown): v is ReviewStatus => typeof v === "string" && (REVIEW_STATUSES as readonly string[]).includes(v);
+
+/** Who decides a submitted week besides the ASM's own manager (reporting line). */
+export const PJP_REVIEWER_ROLES = ["sales_head", "business_head", "ceo", "admin"] as const;
+
+/** Can this plan be submitted now? Needs at least one stop, a week that is not over, and not already approved. */
+export function canSubmitWeek(p: { review_status: string | null | undefined; status: string }, stops: number, weekEnd: string, todayIst: string): { ok: true } | { ok: false; reason: string } {
+    if (p.status === "completed" || weekEnd < todayIst) return { ok: false, reason: "Yeh hafta nikal gaya – submit nahi hota." };
+    if (stops === 0) return { ok: false, reason: "Pehle kam se kam ek stop add karo." };
+    if (p.review_status === "submitted") return { ok: false, reason: "Yeh plan already review mein hai." };
+    if (p.review_status === "approved") return { ok: false, reason: "Yeh plan approved hai." };
+    return { ok: true };
+}
+
+export const ACHIEVED = ["yes", "partial", "no"] as const;
+export type Achieved = (typeof ACHIEVED)[number];
+export const ACHIEVED_LABEL: Record<string, string> = { yes: "Done", partial: "Partly done", no: "Not done" };
+export const isAchieved = (v: unknown): v is Achieved => typeof v === "string" && (ACHIEVED as readonly string[]).includes(v);
+
+/** The ASM's visit report on a stop (voice note or typed), as stored in pjp_plan_stops.visit_report. */
+export type VisitReport = {
+    /** The words as heard / typed (capped). */
+    transcript: string;
+    summary: string;
+    discussed: string[];
+    completed: string[];
+    pending: string[];
+    next_step: string | null;
+    achieved: Achieved | null;
+    source: "voice" | "text";
+    channel: PjpSource;
+    recorded_at: string;
+    /** "gemini:<model>" or "none" when the words were stored as they came. */
+    extracted_by: string;
+};
+
+/** What the planned purpose should have produced — the manager's "Planned purpose → Actual outcome" column. */
+export const OUTCOME_QUESTION: Record<PjpPurpose, string> = {
+    onboarding: "Onboarding initiated",
+    battery_sale: "Order / quotation issued",
+    finance_file: "File submitted",
+    payment: "Payment collected",
+    finance_pitch: "Dealer interested",
+    buyback: "Pickup arranged",
+    service: "Issue resolved",
+    other: "Discussion",
+};
+
+/** One thing that happened on the lead on the visit day (C — simple date-wise mapping, Kartik 7 Dec). */
+export type ActivityKind = "visit" | "call" | "whatsapp" | "meeting" | "quotation" | "status" | "onboarding" | "kyc" | "file" | "payment" | "touchpoint";
+export type ActivityItem = { kind: ActivityKind; at: string; label: string; detail: string | null; by: string | null };
+
+export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
+    visit: "Visit logged",
+    call: "Call",
+    whatsapp: "WhatsApp",
+    meeting: "Meeting",
+    quotation: "Quotation issued",
+    status: "Status changed",
+    onboarding: "Onboarding initiated",
+    kyc: "Customer KYC received",
+    file: "File submitted",
+    payment: "Payment recorded",
+    touchpoint: "Activity",
+};
+
+/** Which activities count as the purpose being achieved when the ASM has not said so. */
+const OUTCOME_FROM_ACTIVITY: Record<PjpPurpose, ActivityKind[]> = {
+    onboarding: ["onboarding"],
+    battery_sale: ["quotation", "payment"],
+    finance_file: ["file", "kyc"],
+    payment: ["payment", "quotation"],
+    finance_pitch: [],
+    buyback: [],
+    service: [],
+    other: [],
+};
+
+export type Outcome = { question: string; done: Achieved | null; detail: string | null; from: "report" | "activity" | "answers" | "none" };
+
+/**
+ * Planned purpose → actual outcome, without opening the lead (B). Order of
+ * trust: the ASM's own report (achieved), then an activity on the lead that
+ * day that answers the purpose, then the purpose questions' answers as text.
+ * A stop not visited has no outcome.
+ */
+export function deriveOutcome(
+    stop: { purpose: string; plan_status: string; outcome_json: Record<string, unknown> | null; visit_report?: VisitReport | null },
+    activities: ReadonlyArray<ActivityItem>,
+): Outcome {
+    const purpose: PjpPurpose = isPurpose(stop.purpose) ? stop.purpose : "other";
+    const question = OUTCOME_QUESTION[purpose];
+    const visited = stop.plan_status === "verified" || stop.plan_status === "partial" || stop.plan_status === "off_plan";
+    if (!visited) return { question, done: null, detail: null, from: "none" };
+    const r = stop.visit_report ?? null;
+    if (r?.achieved) {
+        const detail = r.summary || r.completed[0] || r.pending[0] || null;
+        return { question, done: r.achieved, detail, from: "report" };
+    }
+    const hits = activities.filter((a) => OUTCOME_FROM_ACTIVITY[purpose].includes(a.kind));
+    if (hits.length > 0) return { question, done: "yes", detail: hits.map((a) => a.label).join(", "), from: "activity" };
+    if (r) {
+        const done: Achieved | null = r.completed.length > 0 && r.pending.length === 0 ? "yes" : r.completed.length > 0 ? "partial" : r.pending.length > 0 ? "no" : null;
+        return { question, done, detail: r.summary || null, from: "report" };
+    }
+    const answers = stop.outcome_json ? Object.values(stop.outcome_json).filter((v): v is string => typeof v === "string" && v.trim().length > 0) : [];
+    if (answers.length > 0) return { question, done: null, detail: answers.join(" · "), from: "answers" };
+    return { question, done: null, detail: null, from: "none" };
+}
+
+export type VisitKind = "new" | "repeat";
+export const VISIT_KIND_LABEL: Record<VisitKind, string> = { new: "New visit", repeat: "Repeat visit" };
+
+/** New = nobody from iTarang has a visited visit to this dealer before the stop's day. */
+export function visitKind(prevVisitDate: string | null | undefined): VisitKind {
+    return prevVisitDate ? "repeat" : "new";
+}
+
+/** When no target is set for the person: the default visits a field day should carry. */
+export const DEFAULT_DAILY_VISIT_TARGET = 4;
+
+/**
+ * Monthly dealer-visit target → visits per working day (rounded up). Null
+ * target → the default. Zero or missing working days → the default.
+ */
+export function dailyTargetFrom(monthlyTarget: number | null | undefined, workingDays: number | null | undefined): number {
+    if (monthlyTarget == null || !Number.isFinite(monthlyTarget) || monthlyTarget <= 0) return DEFAULT_DAILY_VISIT_TARGET;
+    if (!workingDays || workingDays <= 0) return DEFAULT_DAILY_VISIT_TARGET;
+    return Math.max(1, Math.ceil(monthlyTarget / workingDays));
+}
+
+export type DayFlag = "ok" | "short" | "off" | "none";
+
+/** Red flag (9): a working day with fewer live stops than the daily target. Past days judge what was planned, not what is left. */
+export function dayFlag(d: { off: unknown; stops: ReadonlyArray<{ plan_status: string }> }, target: number): DayFlag {
+    if (d.off) return "off";
+    const live = d.stops.filter((s) => s.plan_status !== "rescheduled").length;
+    if (live === 0) return "none";
+    return live < target ? "short" : "ok";
+}
+
+export type TargetSummary = { target_per_day: number; working_days: number; target_week: number; planned: number; short_days: string[]; empty_days: string[] };
+
+/** Target vs achievement for a week (8): planned stops against target × working (non-Off) days. */
+export function weekTargets(days: ReadonlyArray<{ date: string; off: unknown; stops: ReadonlyArray<{ plan_status: string }> }>, target: number): TargetSummary {
+    const working = days.filter((d) => !d.off);
+    const planned = working.reduce((n, d) => n + d.stops.filter((s) => s.plan_status !== "rescheduled").length, 0);
+    return {
+        target_per_day: target,
+        working_days: working.length,
+        target_week: target * working.length,
+        planned,
+        short_days: working.filter((d) => dayFlag(d, target) === "short").map((d) => d.date),
+        empty_days: working.filter((d) => dayFlag(d, target) === "none").map((d) => d.date),
+    };
+}
+
+/** Weekly new vs repeat counts (10) over the stops that were visited or are still planned. */
+export function newRepeatCounts(stops: ReadonlyArray<{ plan_status: string; visit_kind?: VisitKind | null }>): { new: number; repeat: number; new_done: number; repeat_done: number } {
+    const c = { new: 0, repeat: 0, new_done: 0, repeat_done: 0 };
+    for (const s of stops) {
+        if (s.plan_status === "rescheduled") continue;
+        const k = s.visit_kind ?? "new";
+        const done = s.plan_status === "verified" || s.plan_status === "partial" || s.plan_status === "off_plan";
+        if (k === "new") {
+            c.new++;
+            if (done) c.new_done++;
+        } else {
+            c.repeat++;
+            if (done) c.repeat_done++;
+        }
+    }
+    return c;
 }

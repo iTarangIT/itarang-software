@@ -3,7 +3,7 @@
  * Assistant tools, so both channels accept exactly the same input.
  */
 import { z } from "zod";
-import { DROP_REASONS, ISO_DATE_RE, OFF_REASONS, PJP_PURPOSES } from "./pjpRules";
+import { ACHIEVED, DROP_REASONS, ISO_DATE_RE, OFF_REASONS, PJP_PURPOSES } from "./pjpRules";
 
 export const isoDate = z.string().regex(ISO_DATE_RE, "Date must be YYYY-MM-DD");
 export const purposeSchema = z.enum(PJP_PURPOSES);
@@ -53,8 +53,18 @@ export const patchStopSchema = z.discriminatedUnion("op", [
     z.object({ op: z.literal("purpose"), purpose: purposeSchema, remark: z.string().trim().max(500).nullish() }),
     z.object({ op: z.literal("remark"), remark: z.string().trim().max(500) }),
     z.object({ op: z.literal("outcome"), answers: z.record(z.string(), z.unknown()), next_visit_date: isoDate.nullish() }),
+    // E-403 — the typed (web) visit report; the AI extraction runs on the server.
+    z.object({ op: z.literal("visit_report"), text: z.string().trim().min(3).max(2000), achieved: z.enum(ACHIEVED).nullish() }),
 ]);
 export type PatchStopBody = z.infer<typeof patchStopSchema>;
 
 export const dayOffSchema = z.object({ date: isoDate, reason: offReasonSchema.nullable() });
 export type DayOffBody = z.infer<typeof dayOffSchema>;
+
+// E-403 — review loop.
+export const submitWeekSchema = z.object({ week_start: isoDate });
+export const reviewPlanSchema = z.object({
+    action: z.enum(["approved", "changes_requested"]),
+    note: z.string().trim().max(1000).nullish(),
+});
+export type ReviewPlanBody = z.infer<typeof reviewPlanSchema>;

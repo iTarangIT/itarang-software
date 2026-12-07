@@ -27,6 +27,7 @@ import {
     dropPjpStopApplier,
     movePjpStopApplier,
     recordPjpOutcomeApplier,
+    recordPjpVisitReportApplier,
     savePjpWeekApplier,
     setPjpDayOffApplier,
     setPjpPurposeApplier,
@@ -59,4 +60,5 @@ export const APPLIERS: Readonly<Record<WriteToolName, Applier<unknown>>> = Objec
     set_pjp_purpose: setPjpPurposeApplier,
     set_pjp_day_off: setPjpDayOffApplier,
     record_pjp_outcome: recordPjpOutcomeApplier,
+    record_pjp_visit_report: recordPjpVisitReportApplier,
 });

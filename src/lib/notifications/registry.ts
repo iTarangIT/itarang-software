@@ -170,6 +170,10 @@ export const TYPE_LABELS: Record<string, string> = {
   "lead.transfer_requested": "Lead transfer requested (to the owner and Sales Head / Partner / CEO)",
   "lead.transfer_approved": "Your lead transfer request was approved",
   "lead.transfer_declined": "Your lead transfer request was declined",
+  // E-403 — PJP weekly review.
+  "pjp.week_submitted": "PJP week submitted for review (to the ASM's manager and Sales Head)",
+  "pjp.week_approved": "Your PJP week was approved",
+  "pjp.week_sent_back": "Your PJP week was sent back with a note",
   "lead.deal_card_changed": "Deal card on your lead changed by the Sales Head",
   "lead.discarded": "Lead discarded",
   "lead.closed": "Lead closed",

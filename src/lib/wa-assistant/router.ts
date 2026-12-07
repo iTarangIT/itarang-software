@@ -118,7 +118,7 @@ export type RouterDeps = {
      */
     pjpTap?: (user: AssistantUser, token: string, messageRowId: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } } | null>;
     /** E-401: the typed "PJP" / "mera plan" → this week's plan card, no model. */
-    pjpOpen?: (user: AssistantUser, messageRowId: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } }>;
+    pjpOpen?: (user: AssistantUser, messageRowId: string, text?: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } }>;
     /** Cancel tap (ast:x:<id>). */
     cancelAction: (user: AssistantUser, actionId: string) => Promise<WaPayload>;
     /** ASSISTANT_DISABLED, read per message. */
@@ -183,7 +183,8 @@ export function isTypedConfirm(text: string | null | undefined): boolean {
  * E-401: a message that is nothing but "PJP" / "mera plan" — the plan card,
  * no model. A longer message (a day-wise plan) goes to the agent as usual.
  */
-const PJP_ENTRY_RE = /^\s*(pjp|pjp plan|plan|mera plan|aaj ka plan|kal ka plan|week plan|weekly plan|is hafte ka plan)\s*[.!?]*\s*$/i;
+// E-403: "PJP submit" / "week submit" / "plan submit karo" → the week goes to the manager for review (openPjp routes it).
+const PJP_ENTRY_RE = /^\s*(pjp|pjp plan|plan|mera plan|aaj ka plan|kal ka plan|week plan|weekly plan|is hafte ka plan|(?:pjp|week|plan|hafta)\s+submit(?:\s+karo|\s+kar\s+do)?|submit\s+(?:pjp|week|plan))\s*[.!?]*\s*$/i;
 
 export function isPjpEntry(text: string | null | undefined): boolean {
     return PJP_ENTRY_RE.test(text ?? "");
@@ -481,7 +482,7 @@ export async function routeMessage(msg: InboundMessage, rowId: string, deps: Rou
 
         // E-401: "PJP" / "mera plan" on its own → the plan card, no model.
         if (!viaMedia && deps.pjpOpen && isPjpEntry(text)) {
-            const r = await deps.pjpOpen(user, rowId);
+            const r = await deps.pjpOpen(user, rowId, text ?? undefined);
             await deps.markHandled(rowId, "pjp_text", logged);
             await deps.sendPayload(msg.waPhone, r.payload, userId);
             deps.log("info", "[wa-assist] pjp entry", { ...meta, userId, reply: r.payload.kind, latencyMs: Date.now() - started });

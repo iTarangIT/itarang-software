@@ -29,11 +29,15 @@ import {
     type ResolvedDealer,
 } from "@/lib/pjp/pjpStore";
 import {
+    ACHIEVED,
+    ACHIEVED_LABEL,
     DROP_REASONS,
     DROP_REASON_LABEL,
     OFF_REASONS,
     OFF_REASON_LABEL,
+    OUTCOME_QUESTION,
     PJP_PURPOSES,
+    PJP_SOURCES,
     PURPOSE_QUESTIONS,
     PjpConflictError,
     PjpLockedError,
@@ -49,6 +53,9 @@ import {
     type OffReason,
     type PjpPurpose,
 } from "@/lib/pjp/pjpRules";
+import { hasPjpReview, saveVisitReport } from "@/lib/pjp/pjpReview";
+import { buildVisitReport, extractVisitReport } from "@/lib/pjp/visitReport";
+import { assistantConfig } from "../../config";
 import { lockOr, ownStopOr, pjpPreview, pjpUrl, pjpWriteGate, purposeLabel, statusLabel, stopBefore, waActor } from "./common";
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").describe("YYYY-MM-DD (IST)");
@@ -686,6 +693,107 @@ export const recordPjpOutcomeApplier = defineApplier<RecordPjpOutcomePlan>({
         try {
             const r = await recordOutcome(tx, p.stop_id, user.id, { answers: p.answers, next_visit_date: p.next_visit_date }, waActor({ user }));
             return { stop_id: r.stop.id, follow_up_stop_id: r.followUp?.id ?? null, follow_up_date: r.followUp?.planned_date ?? null, crm_url: pjpUrl() };
+        } catch (e) {
+            return refused(e);
+        }
+    },
+});
+
+// ── record_pjp_visit_report (E-403, D) ──────────────────────────────────────
+// The visit report after a stop: the ASM's voice note (already transcribed by
+// the channel) or typed words. The tool itself asks Gemini for the structured
+// bits (discussed / completed / pending / next step / achieved) so the preview
+// card shows what will be stored; the applier stores the finished report — no
+// model call inside the transaction. Without a key, the words are kept as they
+// came ("extracted_by: none").
+
+const Line = z.string().trim().max(300);
+export const RecordPjpVisitReportPlan = z.object({
+    stop_id: z.string().uuid(),
+    report: z.object({
+        transcript: z.string(),
+        summary: z.string(),
+        discussed: z.array(Line),
+        completed: z.array(Line),
+        pending: z.array(Line),
+        next_step: z.string().nullable(),
+        achieved: z.enum(ACHIEVED).nullable(),
+        source: z.enum(["voice", "text"]),
+        channel: z.enum(PJP_SOURCES),
+        recorded_at: z.string(),
+        extracted_by: z.string(),
+    }),
+});
+export type RecordPjpVisitReportPlan = z.infer<typeof RecordPjpVisitReportPlan>;
+
+export const recordPjpVisitReport: ToolFactory = () =>
+    defineTool({
+        name: "record_pjp_visit_report",
+        kind: "write",
+        description:
+            "Propose storing the visit report of a PJP stop AFTER its check-in (verified / partial / off-plan): the ASM's own words about the visit — " +
+            "a voice note (pass its transcript, source \"voice\") or a typed message (source \"text\"). The AI pulls out what was discussed, done and pending " +
+            "and whether the planned purpose was achieved; the words are kept too. Not for a stop still planned. Nothing is saved until Confirm.",
+        schema: z.object({
+            stop_id: StopId,
+            text: z.string().trim().min(3).max(2000).describe("The ASM's words about the visit, as said or typed (Hinglish fine)"),
+            source: z.enum(["voice", "text"]).optional().describe("voice when the words came as a voice note, else text"),
+            achieved: z.enum(ACHIEVED).optional().describe("Only when the ASM said it plainly: yes = done, partial = partly, no = not done"),
+        }),
+        run: async (ctx, input): Promise<ToolResult> => {
+            const off = await pjpWriteGate(ctx);
+            if (off) return off;
+            if (!(await hasPjpReview())) return { kind: "unavailable", message: "Visit report abhi is server par on nahi hai (E-403). Thodi der baad try karo." };
+            const own = await ownStopOr(ctx, input.stop_id);
+            if (own.result) return own.result;
+            const stop = own.stop;
+            if (!["verified", "partial", "off_plan"].includes(stop.plan_status)) {
+                return {
+                    kind: "declined",
+                    reason:
+                        stop.plan_status === "planned"
+                            ? `${stop.dealer_name ?? "Yeh stop"} abhi ${statusLabel(stop.plan_status)} hai – pehle check-in karo, phir visit report.`
+                            : `${stop.dealer_name ?? "Yeh stop"} ${statusLabel(stop.plan_status)} hai – visit report nahi banti.`,
+                    crm_url: pjpUrl(),
+                };
+            }
+            const cfg = assistantConfig();
+            const extracted = await extractVisitReport({ text: input.text, purpose: stop.purpose, dealerName: stop.dealer_name, apiKey: cfg.apiKey, model: cfg.model });
+            const report = buildVisitReport(input.text, extracted, { source: input.source ?? "text", channel: "whatsapp", now: ctx.now, achieved: input.achieved ?? null });
+            const question = OUTCOME_QUESTION[stop.purpose as PjpPurpose] ?? "Discussion";
+            const lines: Preview["lines"] = [
+                { label: "Day", value: shortDate(stop.planned_date) },
+                { label: "Purpose", value: purposeLabel(stop.purpose) },
+                { label: "Summary", value: report.summary },
+            ];
+            if (report.completed.length) lines.push({ label: "Done", value: report.completed.join("; ") });
+            if (report.pending.length) lines.push({ label: "Pending", value: report.pending.join("; ") });
+            if (report.next_step) lines.push({ label: "Next", value: report.next_step });
+            lines.push({ label: question, value: report.achieved ? ACHIEVED_LABEL[report.achieved] : "not said" });
+            const stored: RecordPjpVisitReportPlan = { stop_id: stop.id, report };
+            const preview = pjpPreview(`Visit report — ${stop.dealer_name ?? "Dealer"}`, lines);
+            const { id } = await createPending({
+                userId: ctx.user.id,
+                tool: "record_pjp_visit_report",
+                leadId: null,
+                leadVersion: null,
+                plan: stored,
+                preview,
+                before: { ...stopBefore(stop), visit_report: stop.visit_report ?? null },
+                sourceMessageId: ctx.messageId,
+            });
+            return { kind: "preview", action_id: id, preview };
+        },
+    });
+
+export const recordPjpVisitReportApplier = defineApplier<RecordPjpVisitReportPlan>({
+    schema: RecordPjpVisitReportPlan,
+    ownership: "none",
+    apply: async ({ tx, user }, p) => {
+        if (user.role !== "asm") throw new Error("PJP plan does not match the user's role");
+        try {
+            const stop = await saveVisitReport(tx, p.stop_id, user.id, p.report, waActor({ user }));
+            return { stop_id: stop.id, summary: p.report.summary, achieved: p.report.achieved, crm_url: pjpUrl() };
         } catch (e) {
             return refused(e);
         }
