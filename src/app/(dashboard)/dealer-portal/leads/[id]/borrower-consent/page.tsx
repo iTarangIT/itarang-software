@@ -1047,6 +1047,10 @@ export default function BorrowerConsentPage() {
 
     // ─── Gating & Stepper ───────────────────────────────────────────────────
     const isConsentVerified = ['verified', 'admin_verified', 'manual_verified'].includes((consentStatus || '').toLowerCase());
+    // E-404 (7 Dec 2026) — an Other Finance lead has no Step 4 / 5: once consent
+    // is in, the dealer's next stop is the Other Finance file (verification,
+    // decision, plan, EMIs). Steps 4–5 stay locked for it.
+    const isOtherFinanceLead = String(lead?.payment_method ?? '').toLowerCase() === 'other_finance';
     const allDocsUploaded = requiredDocs.filter(d => d.required).every(d => !!uploadedDocs[d.key]?.file_url);
 
     // Admin-requested documents (Other Documentation section)
@@ -1247,6 +1251,25 @@ export default function BorrowerConsentPage() {
                 )}
 
                 <main className="grid grid-cols-1 gap-4 sm:gap-6">
+                    {isOtherFinanceLead && (
+                        <div className="rounded-2xl border border-[#0047AB]/20 bg-gradient-to-r from-[#0047AB]/5 to-[#1D4ED8]/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                            <div className="flex-1">
+                                <p className="text-sm font-semibold text-[#0047AB]">Other Finance — you finance this customer, iTarang verifies</p>
+                                <p className="mt-1 text-sm text-gray-600">
+                                    {isConsentVerified
+                                        ? 'Consent is in. The file now runs its checks (documents, wallet, credit report) and iTarang decides. Follow it on the Other Finance file.'
+                                        : 'Complete the customer consent below. The file then moves to iTarang for the credit report and decision — no Step 4 or 5.'}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => router.push(`/dealer-portal/other-finance/lead/${leadId}`)}
+                                className="shrink-0 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#0047AB] text-white text-sm font-semibold hover:bg-[#003a8c] transition-colors"
+                            >
+                                Open Other Finance file <ChevronRight className="w-4 h-4" />
+                            </button>
+                        </div>
+                    )}
                     {/* ─── Section B — Co-Borrower KYC (BRD §2.9.3.5) ──────
                         Visible only when admin requested co-borrower KYC. */}
                     {step3Ctx?.requires_co_borrower && (<>
@@ -1755,7 +1778,11 @@ export default function BorrowerConsentPage() {
                     <SecondaryButton onClick={() => setShowPreview(true)}>
                         <Eye className="w-4 h-4" /> Preview Customer Profile
                     </SecondaryButton>
-                    {step3Cleared && (
+                    {isOtherFinanceLead ? (
+                        <PrimaryButton onClick={() => router.push(`/dealer-portal/other-finance/lead/${leadId}`)}>
+                            Other Finance file <ChevronRight className="w-4 h-4" />
+                        </PrimaryButton>
+                    ) : step3Cleared && (
                         <PrimaryButton onClick={() => router.push(`/dealer-portal/leads/${leadId}/product-selection`)}>
                             Next: Product Selection <ChevronRight className="w-4 h-4" />
                         </PrimaryButton>

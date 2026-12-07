@@ -1,0 +1,141 @@
+/**
+ * Other Finance — PURE price/wallet rules (no I/O) so they can be unit-tested
+ * without a database. settings.ts and wallet.ts re-export them.
+ */
+export const OTHER_FINANCE_SETTINGS_KEY = "other_finance_prices";
+
+export interface OtherFinancePrices {
+  /** ₹ debited when the credit report + document checks run (step 5). */
+  processing_charge: number;
+  /** ₹ debited when the battery is dispatched (step 11); buys the access period. */
+  disbursal_charge: number;
+  /** Months of full access per disbursed file. */
+  access_months: number;
+  /** N — overdue days before a switch-off may be requested (Phase 2). */
+  overdue_days: number;
+  /** Low-balance alert when fewer than this many files can be processed. */
+  low_balance_files: number;
+  /** Minimum credit score shown to the dealer / used by auto-approve. */
+  min_credit_score: number;
+  /** Disbursal charge refunded when a dispatched file is cancelled within this many days. */
+  refund_days_after_dispatch: number;
+  /** Smallest recharge the dealer may make. */
+  recharge_min: number;
+  /** A second report on the same file inside this window needs a reason. */
+  report_rerun_days: number;
+}
+
+export const DEFAULT_OTHER_FINANCE_PRICES: OtherFinancePrices = {
+  processing_charge: 40,
+  disbursal_charge: 60,
+  access_months: 12,
+  overdue_days: 15,
+  low_balance_files: 2,
+  min_credit_score: 650,
+  refund_days_after_dispatch: 7,
+  recharge_min: 500,
+  report_rerun_days: 30,
+};
+
+const num = (v: unknown, fallback: number, min = 0): number => {
+  const x = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(x) && x >= min ? Math.round(x * 100) / 100 : fallback;
+};
+
+export function normalizeOtherFinancePrices(
+  raw: unknown,
+  base: OtherFinancePrices = DEFAULT_OTHER_FINANCE_PRICES,
+): OtherFinancePrices {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    processing_charge: num(r.processing_charge, base.processing_charge),
+    disbursal_charge: num(r.disbursal_charge, base.disbursal_charge),
+    access_months: Math.round(num(r.access_months, base.access_months, 1)),
+    overdue_days: Math.round(num(r.overdue_days, base.overdue_days, 1)),
+    low_balance_files: Math.round(num(r.low_balance_files, base.low_balance_files, 0)),
+    min_credit_score: Math.round(num(r.min_credit_score, base.min_credit_score, 0)),
+    refund_days_after_dispatch: Math.round(num(r.refund_days_after_dispatch, base.refund_days_after_dispatch, 0)),
+    recharge_min: Math.round(num(r.recharge_min, base.recharge_min, 1)),
+    report_rerun_days: Math.round(num(r.report_rerun_days, base.report_rerun_days, 0)),
+  };
+}
+
+
+/** Shape of a dealer override row (subset of other_finance_dealer_configs). */
+export interface DealerPriceOverrides {
+  processing_charge?: string | number | null;
+  disbursal_charge?: string | number | null;
+  access_months?: number | null;
+  overdue_days?: number | null;
+  min_credit_score?: number | null;
+}
+
+/** The prices that apply to ONE dealer: global defaults with the dealer's overrides. */
+export interface EffectivePrices extends OtherFinancePrices {
+  /** processing + disbursal — what one fully disbursed file costs. */
+  per_file: number;
+  overridden: Array<keyof OtherFinancePrices>;
+}
+
+export function mergePrices(global: OtherFinancePrices, dealer: DealerPriceOverrides | null | undefined): EffectivePrices {
+  const overridden: Array<keyof OtherFinancePrices> = [];
+  const pick = (key: keyof OtherFinancePrices, v: string | number | null | undefined) => {
+    if (v === null || v === undefined || v === "") return global[key];
+    const n = Number(v);
+    if (!Number.isFinite(n)) return global[key];
+    overridden.push(key);
+    return n;
+  };
+  const out: OtherFinancePrices = {
+    ...global,
+    processing_charge: pick("processing_charge", dealer?.processing_charge),
+    disbursal_charge: pick("disbursal_charge", dealer?.disbursal_charge),
+    access_months: pick("access_months", dealer?.access_months),
+    overdue_days: pick("overdue_days", dealer?.overdue_days),
+    min_credit_score: pick("min_credit_score", dealer?.min_credit_score),
+  };
+  return { ...out, per_file: out.processing_charge + out.disbursal_charge, overridden };
+}
+
+export interface WalletSummaryCore {
+  dealer_code: string;
+  balance: number;
+  prices: EffectivePrices;
+  /** How many more files the balance covers end to end (processing + disbursal). */
+  files_left: number;
+  /** Below the low-balance threshold (Settings: low_balance_files). */
+  low: boolean;
+  /** Cannot even start a new file. */
+  blocked: boolean;
+  last_recharge: { amount: number; at: Date } | null;
+}
+
+/** Pure part of walletSummary — unit-tested. */
+export function summarize(
+  dealerCode: string,
+  balance: number,
+  prices: EffectivePrices,
+  last_recharge: WalletSummaryCore["last_recharge"],
+): WalletSummaryCore {
+  const perFile = prices.per_file;
+  const files_left = perFile > 0 ? Math.max(0, Math.floor(balance / perFile)) : Number.POSITIVE_INFINITY;
+  return {
+    dealer_code: dealerCode,
+    balance,
+    prices,
+    files_left,
+    low: perFile > 0 && files_left < prices.low_balance_files,
+    blocked: prices.processing_charge > 0 && balance < prices.processing_charge,
+    last_recharge,
+  };
+}
+
+export const rupees = (v: number): string => "₹" + Math.round(v).toLocaleString("en-IN");
+
+/** Same wording pattern as the NBFC wallet (doc §3.3). */
+export function insufficientFundsMessage(balance: number, needed: number): string {
+  return (
+    `Wallet balance ${rupees(balance)} is too low — this action needs ${rupees(needed)}. ` +
+    `Please top up the wallet and try again.`
+  );
+}

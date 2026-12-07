@@ -1,0 +1,216 @@
+/**
+ * Other Finance — the instalment plan and the dispatch (doc §2 rows 7–12, §5).
+ *   savePlan      the dealer's numbers, validated against the approval condition
+ *   sendPlanOtp / confirmPlanOtp   the customer confirms the plan
+ *   dispatchPlan  ONE transaction: wallet check → battery out (finalizeSale,
+ *                 phase "dispatched") → schedule rows → active + access_until →
+ *                 disbursal charge. Then notifications + customer message.
+ */
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { leads, otherFinanceInstallments, otherFinancePayments, otherFinancePlans } from "@/lib/db/schema";
+import { listDealerBatteries } from "@/lib/inventory/dealer-stock";
+import { finalizeSale } from "@/lib/sales/sale-finalization";
+import { OfError, conflict } from "./errors";
+import { leadSummary, requirePlan, type PlanRow } from "./files";
+import { notifyLowBalance, notifyPlanActive } from "./notify";
+import * as otp from "./otp";
+import { accessUntil, buildSchedule, defaultFirstDue } from "./schedule";
+import { previewPlan, type PlanInput, type PlanPreview } from "./plan-rules";
+
+export * from "./plan-rules";
+import { effectivePrices } from "./settings";
+import { InsufficientFundsError, assertDealerChargeable, postDealerCharge, walletSummary } from "./wallet";
+
+/** Save (or re-save, before the OTP) the dealer's plan. */
+export async function savePlan(planId: string, input: PlanInput, by: string | null): Promise<{ plan: PlanRow; preview: PlanPreview }> {
+  const plan = await requirePlan(planId);
+  if (plan.status !== "approved") throw conflict(plan.status === "active" ? "The plan is already active." : "The file is not approved yet.");
+  if (plan.otp_verified_at) throw conflict("The customer already confirmed this plan by OTP. Cancel the file to start over.");
+
+  const condition = (plan.condition as PlanCondition | null) ?? null;
+  const preview = previewPlan(input, condition);
+  if (preview.violations.length) throw new OfError(preview.violations[0], 400, "plan_invalid", { violations: preview.violations });
+
+  const serial = input.battery_serial.trim();
+  const stock = await listDealerBatteries({ dealerId: plan.dealer_code, includeSerials: [serial] });
+  const battery = stock.find((b) => b.serial_number === serial);
+  if (!battery) throw new OfError(`Battery ${serial} is not in your available stock`, 400, "battery_not_in_stock");
+  if (battery.status !== "available" && plan.battery_serial !== serial) throw new OfError(`Battery ${serial} is ${battery.status}`, 409, "battery_unavailable");
+
+  const firstDue = input.first_due_date?.trim() || defaultFirstDue();
+  const now = new Date();
+  await db
+    .update(otherFinancePlans)
+    .set({
+      battery_serial: serial,
+      battery_model: battery.model_name ?? battery.model_type ?? null,
+      inventory_item_id: battery.id,
+      battery_snapshot: { serial_number: serial, model_name: battery.model_name, model_type: battery.model_type, voltage_v: battery.voltage_v, capacity_ah: battery.capacity_ah, list_price: battery.price, net_amount: battery.net_amount },
+      selling_price: String(Math.round(input.selling_price)),
+      down_payment: String(Math.round(input.down_payment)),
+      loan_amount: String(preview.loan),
+      interest_pct: String(input.interest_pct),
+      tenure_months: Math.round(input.tenure_months),
+      emi: String(preview.schedule.emi),
+      first_due_date: firstDue,
+      plan_entered_at: now,
+      updated_at: now,
+      ...(by ? {} : {}),
+    })
+    .where(eq(otherFinancePlans.id, planId));
+  return { plan: await requirePlan(planId), preview };
+}
+
+function planComplete(plan: PlanRow): boolean {
+  return !!(plan.battery_serial && plan.selling_price && plan.tenure_months && plan.emi && plan.first_due_date && plan.interest_pct != null && plan.down_payment != null);
+}
+
+export async function sendPlanOtp(planId: string, prefer?: otp.OtpChannel) {
+  const plan = await requirePlan(planId);
+  if (plan.status !== "approved") throw conflict("The file is not approved yet.");
+  if (!planComplete(plan)) throw conflict("Save the plan first.");
+  if (plan.otp_verified_at) throw conflict("The plan is already confirmed.");
+  return otp.sendPlanOtp(plan.lead_id, { prefer });
+}
+
+export async function confirmPlanOtp(planId: string, code: string, by: string | null) {
+  const plan = await requirePlan(planId);
+  if (plan.status !== "approved") throw conflict("The file is not approved yet.");
+  if (!planComplete(plan)) throw conflict("Save the plan first.");
+  if (plan.otp_verified_at) return { ok: true as const, already: true };
+  const r = await otp.verifyPlanOtp(plan.lead_id, code, by);
+  if (!r.ok) return r;
+  await db.update(otherFinancePlans).set({ otp_verified_at: new Date(), updated_at: new Date() }).where(eq(otherFinancePlans.id, planId));
+  return { ok: true as const, already: false };
+}
+
+export interface DispatchArgs {
+  by: string;
+  byName?: string | null;
+  channel: "web" | "whatsapp";
+  /** Down payment received now (null = not yet; recorded later as a payment). */
+  downPayment?: { amount?: number | null; mode: PaymentMode; reference?: string | null } | null;
+}
+
+export interface DispatchResult {
+  plan: PlanRow;
+  installments: number;
+  charged: number;
+  access_until: Date;
+  warranty_id: string;
+}
+
+/** Step 11–12. Everything inside one transaction; the wallet is debited last. */
+export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<DispatchResult> {
+  const plan = await requirePlan(planId);
+  if (plan.status !== "approved") throw conflict(plan.status === "active" ? "Already dispatched." : "The file is not approved yet.");
+  if (!planComplete(plan)) throw conflict("Save the plan first.");
+  if (!plan.otp_verified_at) throw conflict("The customer has not confirmed the plan by OTP yet.");
+  const lead = await leadSummary(plan.lead_id);
+  if (!lead) throw new OfError("Lead not found", 404, "not_found");
+  const prices = await effectivePrices(plan.dealer_code);
+  await assertDealerChargeable(plan.dealer_code, prices.disbursal_charge);
+
+  const schedule = buildSchedule({
+    loan: Number(plan.loan_amount),
+    ratePct: Number(plan.interest_pct),
+    months: plan.tenure_months!,
+    firstDue: plan.first_due_date!,
+  });
+  const now = new Date();
+  const until = accessUntil(now, prices.access_months);
+
+  const result = await db.transaction(async (tx) => {
+    const sale = await finalizeSale({
+      tx,
+      leadId: plan.lead_id,
+      batterySerial: plan.battery_serial!,
+      chargerSerial: null,
+      dealerId: plan.dealer_code,
+      customerName: lead.customer_name,
+      customerPhone: lead.customer_phone,
+      paymentMode: "finance",
+      performedBy: args.by,
+      soldAt: now,
+      phase: "dispatched",
+    });
+    await tx.insert(otherFinanceInstallments).values(
+      schedule.rows.map((r) => ({
+        plan_id: plan.id,
+        seq: r.seq,
+        due_date: r.due_date,
+        amount: String(r.amount),
+        principal_part: String(r.principal_part),
+        interest_part: String(r.interest_part),
+      })),
+    );
+    const dp = args.downPayment;
+    const dpAmount = dp ? Math.round(Number(dp.amount ?? plan.down_payment) || 0) : 0;
+    if (dp && dpAmount > 0) {
+      await tx.insert(otherFinancePayments).values({
+        plan_id: plan.id,
+        kind: "down_payment",
+        amount: String(dpAmount),
+        mode: dp.mode,
+        reference: dp.reference?.trim() || null,
+        paid_on: now.toISOString().slice(0, 10),
+        recorded_by: args.by,
+        recorded_by_name: args.byName ?? null,
+        channel: args.channel,
+      });
+    }
+    let charged = 0;
+    let ledgerId: string | null = null;
+    if (prices.disbursal_charge > 0) {
+      const line = await postDealerCharge({
+        tx,
+        dealerCode: plan.dealer_code,
+        chargeType: "disbursal",
+        amount: prices.disbursal_charge,
+        description: `Disbursal charge · ${plan.file_no} · ${prices.access_months} months access`,
+        planId: plan.id,
+        leadId: plan.lead_id,
+        postedBy: args.by,
+      });
+      if (line) {
+        charged = prices.disbursal_charge;
+        ledgerId = line.id;
+      }
+    }
+    await tx
+      .update(otherFinancePlans)
+      .set({
+        status: "active",
+        disbursed_at: now,
+        access_until: until,
+        disbursal_charge_amount: String(charged),
+        disbursal_charge_ledger_id: ledgerId,
+        updated_at: now,
+      })
+      .where(eq(otherFinancePlans.id, plan.id));
+    await tx.update(leads).set({ kyc_status: "dispatched", updated_at: now }).where(eq(leads.id, plan.lead_id));
+    return { charged, warrantyId: sale.warrantyId };
+  }).catch((err) => {
+    if (err instanceof InsufficientFundsError) throw err;
+    throw err;
+  });
+
+  const fresh = await requirePlan(planId);
+  void notifyPlanActive(fresh, { emi: schedule.emi, months: schedule.rows.length, firstDue: plan.first_due_date!, accessUntil: until, charged: result.charged });
+  void (async () => {
+    const w = await walletSummary(plan.dealer_code);
+    if (w.low) await notifyLowBalance(fresh, w.balance, w.files_left);
+  })().catch(() => {});
+  void import("./customer-messages").then((m) => m.sendPlanSummaryToCustomer(fresh)).catch(() => {});
+  try {
+    const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
+    await recordKycEvent({
+      leadId: plan.lead_id,
+      action: `Other Finance · Plan confirmed by OTP and battery ${plan.battery_serial} dispatched — ${schedule.rows.length} EMIs of ₹${schedule.emi.toLocaleString("en-IN")}`,
+      actor: { id: args.by, name: args.byName ?? null, role: "dealer", type: "dealer", channel: args.channel },
+      detail: { plan_id: plan.id, file_no: plan.file_no },
+    });
+  } catch {}
+  return { plan: fresh, installments: schedule.rows.length, charged: result.charged, access_until: until, warranty_id: result.warrantyId };
+}

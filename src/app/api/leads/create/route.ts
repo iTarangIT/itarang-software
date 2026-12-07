@@ -963,10 +963,22 @@ export const POST = withErrorHandler(async (req: Request) => {
                 });
             }
 
+            // 7 Dec 2026 — Other Finance (E-404): the dealer finances the customer
+            // and iTarang verifies. Open the file now so the consent step can move
+            // it on; no-op for every other payment method.
+            const otherFinance = await (await import('@/lib/other-finance/hooks')).afterLeadSaved({
+                leadId: data.leadId,
+                dealerCode: pushTarget?.dealerId ?? dealer_id,
+                paymentMethod: data.payment_method,
+                userId: user.id,
+                channel: 'web',
+            });
+
             return successResponse({
                 success: true,
                 leadId: data.leadId,
                 ...(pushTarget ? { pushedTo: { dealerId: pushTarget.dealerId, name: pushTarget.name } } : {}),
+                ...(otherFinance ? { otherFinance } : {}),
             });
         } catch (err) {
             if (err instanceof Step1PushMovedError) {

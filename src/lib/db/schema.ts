@@ -14294,3 +14294,6 @@ export const leadPostSanctionDocs = pgTable(
 
 // E-393 — LinkedIn Outreach tables (own file, see schema-linkedin.ts).
 export * from "./schema-linkedin";
+
+// E-404 — Other Finance + dealer wallet tables (own file, see schema-other-finance.ts).
+export * from "./schema-other-finance";

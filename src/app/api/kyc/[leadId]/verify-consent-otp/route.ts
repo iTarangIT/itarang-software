@@ -63,6 +63,8 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     }
 
     await recordKycMilestone(gate.actor, "entered the customer's consent code (consent verified)");
+    // E-404 — an Other Finance file moves to its checks once consent is in (no-op otherwise).
+    await (await import("@/lib/other-finance/hooks")).afterConsentOrSubmit(leadId, "consent");
     return NextResponse.json({
       success: true,
       data: {

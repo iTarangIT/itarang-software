@@ -13,6 +13,8 @@ import { toast } from 'sonner';
 // what stage it is in, how long, and whose move it is. Fetched per visible
 // lead from the file-tracker API and merged client-side; no separate tab.
 import LeadNbfcUpdates, { LenderChip, type TrackerRow } from './_components/LeadNbfcUpdates';
+// E-404 — fifth tab: dealer-managed Other Finance files (iTarang verifies, dealer lends).
+import OtherFinanceTab from './_components/OtherFinanceTab';
 import DeleteApplicationButton from '@/components/shared/DeleteApplicationButton';
 import { onFreshFileClick } from '@/lib/storage/freshFileLink';
 import { SortHeaderButton, sortRows, useUrlTableSort, type SortSpec } from '@/components/shared/TableSort';
@@ -79,6 +81,14 @@ export default function AdminKYCReviewPage() {
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterStatus, setFilterStatus] = useState('pending');
+    // E-404 — open Other Finance files, for the tab badge (503 = E-404 not applied here).
+    const [ofOpenCount, setOfOpenCount] = useState<number | null>(null);
+    useEffect(() => {
+        fetch('/api/admin/other-finance/files?status=open', { cache: 'no-store' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(j => { if (j?.success) setOfOpenCount(j.data?.counts?.open ?? 0); })
+            .catch(() => {});
+    }, []);
     // B12 — lead-level filters. The list AND the export take exactly these,
     // so what downloads is what is on screen.
     const [filterDealer, setFilterDealer] = useState('');
@@ -318,9 +328,12 @@ export default function AdminKYCReviewPage() {
 
                 {/* Filters */}
                 <div className="flex items-center gap-3 mb-6">
-                    {['pending', 'all', 'verified', 'rejected'].map(s => (
-                        <button key={s} onClick={() => setFilterStatus(s)} className={`px-4 py-2 rounded-xl text-sm font-bold capitalize ${filterStatus === s ? 'bg-[#0047AB] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
-                            {s === 'pending' ? 'Needs Review' : s}
+                    {['pending', 'all', 'verified', 'rejected', 'other_finance'].map(s => (
+                        <button key={s} onClick={() => setFilterStatus(s)} className={`px-4 py-2 rounded-xl text-sm font-bold capitalize inline-flex items-center gap-2 ${filterStatus === s ? 'bg-[#0047AB] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
+                            {s === 'pending' ? 'Needs Review' : s === 'other_finance' ? 'Other Finance' : s}
+                            {s === 'other_finance' && ofOpenCount != null && ofOpenCount > 0 && (
+                                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${filterStatus === s ? 'bg-white text-[#0047AB]' : 'bg-violet-100 text-violet-700'}`}>{ofOpenCount}</span>
+                            )}
                         </button>
                     ))}
                     <div className="flex-1" />
@@ -344,6 +357,7 @@ export default function AdminKYCReviewPage() {
                     </div>
                 </div>
 
+                {filterStatus === 'other_finance' ? <OtherFinanceTab /> : (<>
                 {/* B12 — lead-level filters: dealer, city, case date range. */}
                 <div className="flex flex-wrap items-end gap-3 mb-6 -mt-3">
                     <div>
@@ -596,6 +610,7 @@ export default function AdminKYCReviewPage() {
                         ))
                     )}
                 </div>
+                </>)}
             </div>
         </div>
     );
