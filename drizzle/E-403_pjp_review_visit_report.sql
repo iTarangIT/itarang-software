@@ -1,10 +1,9 @@
--- migration-gate: held
 -- =============================================================================
 -- E-403 — PJP: weekly plan review (submit → approve / send back) + visit report
 -- =============================================================================
---   Remove the line above (and tick MIGRATION_CHECKLIST.md) once the file is
---   applied, so the release gate (scripts/check-migrations-applied.mjs --gate)
---   does not stop a deploy for columns that are not there yet.
+--   Applied to database-1 (sandbox) and database-2 (prod) on 7 Dec 2026; the
+--   release gate (scripts/check-migrations-applied.mjs --gate) now checks these
+--   columns before every production swap.
 --
 -- WHY (7 Dec 2026 PJP action points, owner Rushikesh).
 --   7  PJP approval workflow — the ASM submits the week, the manager reviews
