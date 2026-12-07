@@ -35,7 +35,9 @@ export type DigestKindId =
   | "analyst_feedback"
   | "analyst_daily"
   // 23 Nov 2026 — Battery Pool: files received / accepted / disbursed, 9 PM.
-  | "nbfc_daily";
+  | "nbfc_daily"
+  // 7 Dec 2026 — WhatsApp Assistant / Onboarding number adoption, per employee, 9 PM.
+  | "wa_adoption_daily";
 
 /** One figure about the covered day. */
 export type ActivityLine = {

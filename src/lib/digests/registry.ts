@@ -26,6 +26,7 @@ import { myDayDigest } from "./kinds/my-day";
 import { myTeamDigest } from "./kinds/my-team";
 import { salesDailyDigest } from "./kinds/sales-daily";
 import { scrapBuybackDigest } from "./kinds/scrap-buyback";
+import { waAdoptionDailyDigest } from "./kinds/wa-adoption-daily";
 import type { DigestKindDescriptor, DigestKindId } from "./types";
 
 export const DIGEST_KINDS: DigestKindDescriptor[] = [
@@ -47,6 +48,8 @@ export const DIGEST_KINDS: DigestKindDescriptor[] = [
   analystDailyDigest,
   // 23 Nov 2026 — Battery Pool: the 9 PM NBFC files report (city-wise).
   nbfcDailyDigest,
+  // 7 Dec 2026 — who used the WhatsApp numbers today, per employee (9 PM).
+  waAdoptionDailyDigest,
 ];
 
 export function digestKind(id: string): DigestKindDescriptor | null {

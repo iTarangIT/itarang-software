@@ -843,6 +843,10 @@ export async function middleware(request: NextRequest) {
     // held by the sales_head account, so sales_head gets full access (admin +
     // CEO too). This bare "/admin" prefix is LAST so the specific entries
     // above are matched first by the prefix find().
+    // 7 Dec 2026 — adoption reports (WhatsApp numbers first): management
+    // only, and the business head reads them too. Same list as the page and
+    // /api/admin/adoption/*.
+    "/admin/adoption": ["admin", "sales_head", "ceo", "business_head"],
     "/admin": ["admin", "sales_head", "ceo"],
   };
 
