@@ -512,6 +512,16 @@ function nbfcDailyDigestItem(idPrefix: string) {
   };
 }
 
+// 7 Dec 2026 — who used the WhatsApp numbers today, per employee (9 PM).
+function waAdoptionDigestItem(idPrefix: string) {
+  return {
+    id: `${idPrefix}-wa-adoption-digest`,
+    label: "WhatsApp adoption report (9 PM)",
+    icon: MailCheck,
+    href: "/admin/settings/wa-adoption",
+  };
+}
+
 // 251 item 9 — Monday's AI Analyst thumbs-down review mail.
 function analystFeedbackDigestItem(idPrefix: string) {
   return {
@@ -656,6 +666,7 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         idleWeeklyDigestItem("sh"),
         missedCallbacksDigestItem("sh"),
         nbfcDailyDigestItem("sh"),
+        waAdoptionDigestItem("sh"),
         analystFeedbackDigestItem("sh"),
         analystDailyDigestItem("sh"),
         targetsPendingDigestItem("sh"),
@@ -716,6 +727,8 @@ function reportsNav(idPrefix: "ceo" | "admin" | "sh") {
     { id: `${idPrefix}-data-downloads`, label: "Data downloads", icon: Download, href: "/reports?section=downloads" },
     { id: `${idPrefix}-scheduled-emails`, label: "Scheduled email reports", icon: Mail, href: "/reports?section=emails" },
     { id: `${idPrefix}-report-catalogue`, label: "Report catalogue", icon: FileText, href: "/admin/reports" },
+    // 7 Dec 2026 — every product gets an adoption report; the WhatsApp numbers are the first.
+    { id: `${idPrefix}-adoption-reports`, label: "Adoption reports", icon: Activity, href: "/admin/adoption" },
   ];
 }
 
@@ -1874,6 +1887,7 @@ const roleNavigation: Record<string, any[]> = {
         idleWeeklyDigestItem("admin"),
         missedCallbacksDigestItem("admin"),
         nbfcDailyDigestItem("admin"),
+        waAdoptionDigestItem("admin"),
         analystFeedbackDigestItem("admin"),
         analystDailyDigestItem("admin"),
         targetsPendingDigestItem("admin"),
@@ -2131,6 +2145,13 @@ const roleNavigation: Record<string, any[]> = {
           label: "Sales dashboard",
           icon: TrendingUp,
           href: "/admin/reports/sales-dashboard",
+        },
+        {
+          // 7 Dec 2026 — WhatsApp adoption per employee, and the other products' reports.
+          id: "bh-adoption-reports",
+          label: "Adoption reports",
+          icon: Activity,
+          href: "/admin/adoption",
         },
         {
           // ID 82 — sales-ready leads nobody owns, longest wait first.
