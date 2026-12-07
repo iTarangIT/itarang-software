@@ -42,9 +42,9 @@ import {
 } from "./pjpRules";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Q = Tx | typeof db;
-const rowsOf = <T>(r: unknown): T[] => (Array.isArray(r) ? r : ((r as { rows?: T[] })?.rows ?? [])) as T[];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type Q = Tx | typeof db;
+export const rowsOf = <T>(r: unknown): T[] => (Array.isArray(r) ? r : ((r as { rows?: T[] })?.rows ?? [])) as T[];
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ---------------------------------------------------------------------------
 // Probe
@@ -99,6 +99,12 @@ export type PlanRow = {
     summary_json: WeekSummary | null;
     created_at: string;
     updated_at: string;
+    /** E-403 — not_submitted | submitted | approved | changes_requested (not_submitted before the migration). */
+    review_status: string;
+    submitted_at: string | null;
+    reviewed_by: string | null;
+    reviewed_at: string | null;
+    review_note: string | null;
 };
 
 export type StopRow = {
@@ -124,6 +130,8 @@ export type StopRow = {
     edited_at: string | null;
     completed_at: string | null;
     created_at: string;
+    /** E-403 — the ASM's visit report (null before the migration / until one is recorded). Shape: pjpRules VisitReport. */
+    visit_report: Record<string, unknown> | null;
 };
 
 export type WeekDay = { date: string; lock: DayLock; off: DayOff | null; stops: StopRow[] };
@@ -200,30 +208,42 @@ export type PjpAction =
     | "pjp_claim_from_plan"
     | "pjp_tomorrow_confirmed"
     | "pjp_sweep"
-    | "pjp_week_close";
+    | "pjp_week_close"
+    // E-403 — review + visit report (pjpReview.ts).
+    | "pjp_plan_submit"
+    | "pjp_plan_review"
+    | "pjp_visit_report";
 
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
 
-const PLAN_COLS = sql`
+// E-403 review columns are read through to_jsonb so a database without the
+// migration still answers (not_submitted / NULL) instead of "column does not exist".
+export const PLAN_COLS = sql`
     id::text AS id, owner_user_id, created_by, period_start::text AS period_start, period_end::text AS period_end,
     status, source, COALESCE(days_off, '[]'::jsonb) AS days_off, closed_at::text AS closed_at, summary_json,
-    created_at::text AS created_at, updated_at::text AS updated_at`;
+    created_at::text AS created_at, updated_at::text AS updated_at,
+    COALESCE(to_jsonb(pjp_plans) ->> 'review_status', 'not_submitted') AS review_status,
+    to_jsonb(pjp_plans) ->> 'submitted_at' AS submitted_at,
+    to_jsonb(pjp_plans) ->> 'reviewed_by' AS reviewed_by,
+    to_jsonb(pjp_plans) ->> 'reviewed_at' AS reviewed_at,
+    to_jsonb(pjp_plans) ->> 'review_note' AS review_note`;
 
-const STOP_COLS = sql`
+export const STOP_COLS = sql`
     s.id::text AS id, s.plan_id::text AS plan_id, s.planned_date::text AS planned_date, s.account_id, s.dealer_lead_id,
     s.dealer_name, s.purpose, s.remark, s.sequence, s.plan_status, s.visit_id::text AS visit_id,
     s.visit_capture_id::text AS visit_capture_id, s.outcome_json, s.skip_reason, s.moved_to_stop_id::text AS moved_to_stop_id,
     s.from_stop_id::text AS from_stop_id, s.source, s.created_by, s.edited_by, s.edited_at::text AS edited_at,
-    s.completed_at::text AS completed_at, s.created_at::text AS created_at`;
+    s.completed_at::text AS completed_at, s.created_at::text AS created_at,
+    to_jsonb(s) -> 'visit_report' AS visit_report`;
 
 const uuidOrNull = (v: string | null | undefined) => (v && UUID_RE.test(v) ? v : null);
 
 /** The dealer key a stop is matched / de-duplicated on. */
 const dealerKey = (d: DealerRef) => (d.account_id ? `A:${d.account_id}` : `L:${d.dealer_lead_id}`);
 
-async function audit(
+export async function audit(
     q: Q,
     a: {
         entityType: "pjp_plan" | "pjp_stop";
@@ -346,7 +366,7 @@ export async function getOrCreatePlan(tx: Q, ownerId: string, weekStart: string,
     return plan;
 }
 
-async function stopsOfPlan(q: Q, planId: string): Promise<StopRow[]> {
+export async function stopsOfPlan(q: Q, planId: string): Promise<StopRow[]> {
     return rowsOf<StopRow>(
         await q.execute(sql`
             SELECT ${STOP_COLS} FROM pjp_plan_stops s
@@ -417,7 +437,7 @@ export async function stopOwner(stopId: string): Promise<string | null> {
     return r[0]?.owner ?? null;
 }
 
-async function loadStop(q: Q, stopId: string): Promise<StopRow | null> {
+export async function loadStop(q: Q, stopId: string): Promise<StopRow | null> {
     const r = rowsOf<StopRow>(await q.execute(sql`SELECT ${STOP_COLS} FROM pjp_plan_stops s WHERE s.id = ${stopId}::uuid`));
     return r[0] ?? null;
 }

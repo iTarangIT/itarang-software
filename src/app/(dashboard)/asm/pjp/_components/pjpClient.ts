@@ -1,8 +1,10 @@
 /** Client-side bits shared by the PJP components: fetch helper, labels, types. */
 import type { AuditRow, DealerHit, PjpWeek, RevisitCard, StopRow, Suggestion, WeekDay } from "@/lib/pjp/pjpStore";
+import type { EnrichedDay, EnrichedStop, EnrichedWeek, StopInsight } from "@/lib/pjp/pjpReview";
 
-export type { AuditRow, DealerHit, PjpWeek, RevisitCard, StopRow, Suggestion, WeekDay };
-export type WeekResponse = PjpWeek & { suggestions: Suggestion[]; can_edit: boolean };
+export type { AuditRow, DealerHit, PjpWeek, RevisitCard, StopRow, Suggestion, WeekDay, EnrichedDay, EnrichedStop, EnrichedWeek, StopInsight };
+/** E-403: the week comes enriched (new / repeat, previous visit, activity, outcome, targets, review state). */
+export type WeekResponse = EnrichedWeek & { suggestions: Suggestion[]; can_edit: boolean; can_review: boolean; owner_id: string };
 
 export class ApiError extends Error {
     constructor(

@@ -158,6 +158,11 @@ export const CATEGORY_BY_TYPE: Record<string, NotificationCategory> = {
   "lead.transfer_requested": "Leads",
   "lead.transfer_approved": "Leads",
   "lead.transfer_declined": "Leads",
+  // E-403 — the ASM submitted the week's dealer plan (PJP); the manager /
+  // Sales Head approve or send it back; the ASM hears the decision.
+  "pjp.week_submitted": "Leads",
+  "pjp.week_approved": "Leads",
+  "pjp.week_sent_back": "Leads",
   // E-391 — the file went to an NBFC automatically by a routing rule.
   "lead.auto_routed": "Leads",
   "lead.dealer_progress": "Leads",

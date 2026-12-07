@@ -11,6 +11,12 @@ const lastChange = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => null
 const confirmTomorrow = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
 const listWeek = vi.fn<(...a: unknown[]) => Promise<unknown>>();
 vi.mock("@/lib/pjp/pjpStore", () => ({ hasPjp, loadOwnStop, lastChange, confirmTomorrow, listWeek }));
+// E-403 — the review loop + visit report.
+const hasPjpReview = vi.fn(async () => true);
+const submitWeek = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({ plan: { id: "p-1", period_start: "2026-09-21", owner_user_id: "asm-1" }, stops: 3, days: 2 }));
+vi.mock("@/lib/pjp/pjpReview", () => ({ hasPjpReview, submitWeek }));
+const notifyWeekSubmitted = vi.fn(async () => undefined);
+vi.mock("@/lib/pjp/pjpNotify", () => ({ notifyWeekSubmitted }));
 
 const runToolDirect = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({
     kind: "preview",
@@ -54,6 +60,42 @@ beforeEach(() => {
     loadOwnStop.mockResolvedValue(null);
     lastChange.mockResolvedValue(null);
     listWeek.mockResolvedValue(week());
+});
+
+describe("E-403 taps — visit report and week submit", () => {
+    it("vr on a verified stop asks for the voice note / words and leaves the note the agent needs; a planned stop → check in first", async () => {
+        loadOwnStop.mockResolvedValue(stop({ plan_status: "verified" }));
+        const r = await handlePjpTap(ASM, `vr:${STOP_ID}`, "m1", NOW);
+        expect(r?.payload.kind).toBe("text");
+        expect(r?.payload.body).toContain("voice note");
+        expect(r?.note?.human).toContain(`visit report awaited for PJP stop ${STOP_ID}`);
+        expect(r?.note?.ai).toContain(`record_pjp_visit_report stop_id=${STOP_ID}`);
+        loadOwnStop.mockResolvedValue(stop());
+        expect((await handlePjpTap(ASM, `vr:${STOP_ID}`, "m1", NOW))?.payload.body).toContain("pehle check-in");
+        expect((await handlePjpTap(ASM, "vr:nope", "m1", NOW))?.payload.body).toContain("ab plan mein nahi");
+    });
+    it("submit:<date> sends that week for review, tells the manager, and reports the counts; E-403 missing → the off line", async () => {
+        const r = await handlePjpTap(ASM, `submit:${TODAY}`, "m1", NOW);
+        expect(submitWeek).toHaveBeenCalledWith("asm-1", "2026-09-21", { id: "asm-1", source: "whatsapp" }, NOW);
+        expect(notifyWeekSubmitted).toHaveBeenCalledWith(expect.objectContaining({ id: "p-1" }), { stops: 3, days: 2 }, { id: "asm-1", name: "Rahul" });
+        expect(r?.payload.body).toContain("review ke liye bhej diya");
+        expect(r?.payload.body).toContain("3 stops");
+        hasPjpReview.mockResolvedValueOnce(false);
+        expect((await handlePjpTap(ASM, `submit:${TODAY}`, "m1", NOW))?.payload.body).toContain("on nahi hai");
+        expect(submitWeek).toHaveBeenCalledTimes(1);
+    });
+    it("submitWeek's refusal becomes the reply, not a crash", async () => {
+        submitWeek.mockRejectedValueOnce(new Error("Pehle kam se kam ek stop add karo."));
+        expect((await handlePjpTap(ASM, `submit:${TODAY}`, "m1", NOW))?.payload.body).toBe("Pehle kam se kam ek stop add karo.");
+    });
+    it("the typed 'PJP submit' goes through openPjp to the same submit; plain 'PJP' still shows the week", async () => {
+        const r = await openPjp(ASM, "m1", NOW, "PJP submit");
+        expect(submitWeek).toHaveBeenCalledTimes(1);
+        expect(r.payload.body).toContain("review ke liye bhej diya");
+        const w = await openPjp(ASM, "m1", NOW, "PJP");
+        expect(submitWeek).toHaveBeenCalledTimes(1);
+        expect(w.payload.kind).not.toBe("text");
+    });
 });
 
 describe("handlePjpTap", () => {

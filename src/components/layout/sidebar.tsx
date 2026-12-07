@@ -887,6 +887,8 @@ const roleNavigation: Record<string, any[]> = {
         { id: "leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
         // 5 Dec — every PJP change across ASMs, by date / dealer / type, with CSV.
+        // E-403 (7 Dec) — the manager's PJP summary: review, planned vs target, new vs repeat, outcomes.
+        { id: "pjp-team", label: "Team PJP", icon: CalendarCheck, href: "/leads/team/pjp/summary" },
         { id: "pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
@@ -1038,6 +1040,7 @@ const roleNavigation: Record<string, any[]> = {
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "sh-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "sh-transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
+        { id: "sh-pjp-team", label: "Team PJP", icon: CalendarCheck, href: "/leads/team/pjp/summary" },
         { id: "sh-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "sh-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
@@ -1415,6 +1418,7 @@ const roleNavigation: Record<string, any[]> = {
         // E-358 — every dealer account, each with its account quotations.
         { id: "partner-my-dealers", label: "My dealers", icon: Store, href: "/my-dealers" },
         // 5 Dec — every ASM's PJP changes, by date / dealer / type, with CSV.
+        { id: "partner-pjp-team", label: "Team PJP", icon: CalendarCheck, href: "/leads/team/pjp/summary" },
         { id: "partner-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
       ],
     },
@@ -1715,6 +1719,7 @@ const roleNavigation: Record<string, any[]> = {
         // 24 Nov (CRM items 5 + 7) — team leads with latest action/comment; Team visits tab.
         { id: "admin-leads-team", label: "Team leads", icon: Users, href: "/leads/team" },
         { id: "admin-transfer-requests", label: "Transfer requests", icon: ArrowRightLeft, href: "/leads/transfer-requests" },
+        { id: "admin-pjp-team", label: "Team PJP", icon: CalendarCheck, href: "/leads/team/pjp/summary" },
         { id: "admin-pjp-tracking", label: "PJP tracking", icon: CalendarCheck, href: "/leads/team/pjp" },
         // E-399 — installation photos + invoice on sanctioned files.
         { id: "admin-post-sanction-docs", label: "Post-sanction docs", icon: FileCheck, href: "/leads/post-sanction-docs" },
