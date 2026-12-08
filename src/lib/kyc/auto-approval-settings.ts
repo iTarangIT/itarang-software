@@ -30,7 +30,21 @@
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appSettings } from "@/lib/db/schema";
+import { appSettings, leads } from "@/lib/db/schema";
+import {
+    DEFAULT_AUTO_APPROVAL_SCOPE,
+    normalizeAutoApprovalScope,
+    scopeCoversPaymentMethod,
+    type AutoApprovalScope,
+} from "@/lib/kyc/auto-approval-scope";
+
+export {
+    financeKindOf,
+    scopeCoversPaymentMethod,
+    scopeIsEmpty,
+    type AutoApprovalScope,
+    type FinanceKind,
+} from "@/lib/kyc/auto-approval-scope";
 
 const SETTINGS_KEY = "kyc_auto_approval";
 
@@ -69,6 +83,12 @@ export const CARD_SLA_LABELS: Record<CardSlaType, string> = {
 export type KycAutoApprovalSettings = {
     /** Master kill switch. Everything below is inert while this is false. */
     enabled: boolean;
+    /**
+     * 8 Dec 2026 â€” which finance the automation applies to. A file is only
+     * admitted (deadline stamped) when its lead's payment_method falls under a
+     * ticked kind; see `scopedToLead`. Both ticked = the pre-scope behaviour.
+     */
+    appliesTo: AutoApprovalScope;
     /** Whole minutes from dealer submission before the sweep may act. */
     slaMinutes: number;
     /**
@@ -97,6 +117,7 @@ export type KycAutoApprovalSettings = {
 
 export const DEFAULT_KYC_AUTO_APPROVAL_SETTINGS: KycAutoApprovalSettings = {
     enabled: false,
+    appliesTo: { ...DEFAULT_AUTO_APPROVAL_SCOPE },
     slaMinutes: 240, // 4 hours
     // Empty = every card inherits the global window, which is exactly how the
     // feature behaved before E-248.
@@ -197,6 +218,7 @@ export function normalizeKycAutoApprovalSettings(
 
     return {
         enabled: toBool(patch.enabled, base.enabled),
+        appliesTo: normalizeAutoApprovalScope(patch.appliesTo, base.appliesTo),
         slaMinutes,
         cardSlaMinutes: normalizeCardSlaMinutes(patch.cardSlaMinutes, base.cardSlaMinutes),
         autoVerifyConsent: toBool(patch.autoVerifyConsent, base.autoVerifyConsent),
@@ -253,6 +275,48 @@ export async function setKycAutoApprovalSettings(
         });
 
     return next;
+}
+
+/**
+ * The settings as they apply to ONE lead (8 Dec 2026). When the lead's finance
+ * kind is not ticked under "Applies to", this returns the same settings with
+ * `enabled: false`, so every admission path (`slaStampFor`, the consent clock,
+ * the dealer-check restart) stays null for it without each one re-deriving the
+ * rule. The sweep itself is untouched: it only ever sees rows that were
+ * admitted, and a case keeps the admission it was given.
+ */
+export function scopedToLead(
+    settings: KycAutoApprovalSettings,
+    paymentMethod: string | null | undefined,
+): KycAutoApprovalSettings {
+    if (!settings.enabled) return settings;
+    return scopeCoversPaymentMethod(settings.appliesTo, paymentMethod)
+        ? settings
+        : { ...settings, enabled: false };
+}
+
+/**
+ * `scopedToLead` for callers that only have the lead id. Never throws: a
+ * failed lookup is treated as "not covered" (enabled: false), the safe
+ * direction â€” the case waits for a human.
+ */
+export async function getKycAutoApprovalSettingsForLead(
+    leadId: string,
+): Promise<KycAutoApprovalSettings> {
+    const settings = await getKycAutoApprovalSettings();
+    if (!settings.enabled) return settings;
+    try {
+        const [lead] = await db
+            .select({ payment_method: leads.payment_method })
+            .from(leads)
+            .where(eq(leads.id, leadId))
+            .limit(1);
+        if (!lead) return { ...settings, enabled: false };
+        return scopedToLead(settings, lead.payment_method);
+    } catch (err) {
+        console.error(`[kyc-auto-approval] failed to read lead ${leadId} for scope:`, err);
+        return { ...settings, enabled: false };
+    }
 }
 
 /**

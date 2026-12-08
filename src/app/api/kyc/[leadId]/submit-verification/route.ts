@@ -6,7 +6,7 @@ import { validateDocument, verifyBankAccount } from '@/lib/decentro';
 import { createWorkflowId, determineCaseType, getOpenQueueEntryForLead } from '@/lib/kyc/admin-workflow';
 import { notifyKycSubmitted } from '@/lib/notifications/events';
 import { dealerDisplayName } from '@/lib/notifications/emit';
-import { getKycAutoApprovalSettings, slaStampFor } from '@/lib/kyc/auto-approval-settings';
+import { getKycAutoApprovalSettings, scopedToLead, slaStampFor } from '@/lib/kyc/auto-approval-settings';
 import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
 import { isMaskedPan } from "@/lib/kyc/panMask";
 import { requireLeadWriter } from "@/lib/leads/actForDealerGuard";
@@ -135,6 +135,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                 },
                 { status: 409 },
             );
+        }
+
+        // 8 Dec 2026 â€” Other/Self Finance: the wallet must cover the document
+        // verification (processing) charge before the coupon is spent.
+        {
+            const { kycSubmitWalletGate } = await import('@/lib/other-finance/kyc-submit-gate');
+            const walletGate = await kycSubmitWalletGate({ id: lead[0].id, dealer_id: lead[0].dealer_id, payment_method: lead[0].payment_method ?? null });
+            if (walletGate.applies && !walletGate.ok) {
+                return NextResponse.json(
+                    { success: false, error: { message: walletGate.message, code: 'wallet_short' }, walletGate },
+                    { status: 402 },
+                );
+            }
         }
 
         const now = new Date();
@@ -294,7 +307,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             // case was admitted under cannot be changed retroactively by editing
             // the setting. Null while the feature is off, and the sweep skips
             // null, so turning it on never reaches back to older cases.
-            const autoApproval = await getKycAutoApprovalSettings();
+            // 8 Dec 2026: and null when this file's finance kind (iTarang /
+            // Other-Self Finance) is not ticked under "Applies to".
+            const autoApproval = scopedToLead(await getKycAutoApprovalSettings(), lead[0].payment_method);
 
             await db.insert(adminVerificationQueue).values({
                 id: createWorkflowId('ADMQ', now),
@@ -338,7 +353,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             // push an already-running deadline out, and `slaDueAtFrom` still
             // returns null while the feature is off, which keeps "enabling it
             // never reaches back to older cases" true.
-            const autoApproval = await getKycAutoApprovalSettings();
+            const autoApproval = scopedToLead(await getKycAutoApprovalSettings(), lead[0].payment_method);
             const stamp = slaStampFor(now, autoApproval);
             if (stamp.sla_due_at) {
                 await db

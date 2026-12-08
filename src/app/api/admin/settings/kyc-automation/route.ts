@@ -16,6 +16,7 @@ import {
     setKycAutoApprovalSettings,
     MAX_SLA_MINUTES,
     MIN_SLA_MINUTES,
+    scopeIsEmpty,
 } from "@/lib/kyc/auto-approval-settings";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,13 @@ const CardMinutes = z
 
 const BodySchema = z.object({
     enabled: z.boolean().optional(),
+    // 8 Dec 2026 â€” iTarang Finance / Other-Self Finance / both.
+    appliesTo: z
+        .object({
+            itarangFinance: z.boolean().optional(),
+            otherFinance: z.boolean().optional(),
+        })
+        .optional(),
     slaMinutes: z.number().int().min(MIN_SLA_MINUTES).max(MAX_SLA_MINUTES).optional(),
     cardSlaMinutes: z
         .object({
@@ -66,5 +74,13 @@ export const PUT = withErrorHandler(async (req: Request) => {
     await requireRole(EDITOR_ROLES);
     const patch = BodySchema.parse(await req.json());
     const settings = await setKycAutoApprovalSettings(patch);
+    if (settings.enabled && scopeIsEmpty(settings.appliesTo)) {
+        // Saved as sent (the admin may be mid-edit), but say so: with nothing
+        // ticked the switch is on and no file will ever be admitted.
+        return successResponse({
+            settings,
+            warning: "Auto-approval is on but applies to neither iTarang Finance nor Other/Self Finance â€” tick at least one.",
+        });
+    }
     return successResponse({ settings });
 });
