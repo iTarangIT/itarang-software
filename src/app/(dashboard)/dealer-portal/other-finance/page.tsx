@@ -41,11 +41,11 @@ export default function OtherFinanceHome() {
                 <Card className="overflow-hidden">
                     <div className="bg-gradient-to-br from-[#0047AB] to-[#1D4ED8] px-6 py-8 text-white">
                         <Landmark className="h-8 w-8 opacity-90" />
-                        <h1 className="mt-3 text-2xl font-bold">Other Finance</h1>
+                        <h1 className="mt-3 text-2xl font-bold">Other/Self Finance</h1>
                         <p className="mt-1 text-sm text-blue-100">Finance your customers yourself — iTarang verifies them and keeps your EMI book.</p>
                     </div>
                     <div className="p-6 text-sm text-gray-600">
-                        <p>Other Finance is not switched on for your dealership yet. Ask your iTarang contact to enable it, and this page will show your wallet, files and collections.</p>
+                        <p>Other/Self Finance is not switched on for your dealership yet. Ask your iTarang contact to enable it, and this page will show your wallet, files and collections.</p>
                         <Btn href="/dealer-portal" variant="secondary" className="mt-5">Back to dashboard</Btn>
                     </div>
                 </Card>
@@ -60,7 +60,7 @@ export default function OtherFinanceHome() {
         <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Other Finance</h1>
+                    <h1 className="text-2xl font-bold text-gray-900">Other/Self Finance</h1>
                     <p className="mt-1 text-sm text-gray-500">You finance the customer · iTarang verifies · EMIs tracked here.</p>
                 </div>
                 <div className="flex gap-2">
@@ -113,7 +113,7 @@ export default function OtherFinanceHome() {
                 </div>
 
                 {files.length === 0 ? (
-                    <EmptyState title={data.files.length === 0 ? 'No Other Finance files yet' : 'Nothing here'} body={data.files.length === 0 ? 'Create a lead and pick “Other Finance” as the payment method. After the customer signs consent, the file appears here.' : 'Try another filter.'} action={data.files.length === 0 ? <Btn href="/dealer-portal/leads/new">New lead</Btn> : undefined} />
+                    <EmptyState title={data.files.length === 0 ? 'No Other/Self Finance files yet' : 'Nothing here'} body={data.files.length === 0 ? 'Create a lead and pick “Other/Self Finance” as the payment method. After the customer signs consent, the file appears here.' : 'Try another filter.'} action={data.files.length === 0 ? <Btn href="/dealer-portal/leads/new">New lead</Btn> : undefined} />
                 ) : (
                     <>
                         {/* Desktop table */}

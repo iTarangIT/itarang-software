@@ -48,7 +48,7 @@ export function ofRoute<A extends unknown[]>(handler: (...args: A) => Promise<Re
     } catch (err) {
       if (err instanceof OfError) return fail(err.message, err.status, err.code, err.extra);
       if (err instanceof InsufficientFundsError) return fail(err.message, 402, "insufficient_funds", { balance: err.balance, needed: err.needed });
-      if (isMissingTable(err)) return fail("Other Finance is not set up on this database yet (migration E-404).", 503, "not_configured");
+      if (isMissingTable(err)) return fail("Other/Self Finance is not set up on this database yet (migration E-404).", 503, "not_configured");
       const e = err as { status?: number; message?: string; digest?: string };
       if (typeof e?.digest === "string" && e.digest.startsWith("NEXT_REDIRECT")) throw err;
       if (typeof e?.status === "number" && e.status >= 400 && e.status < 600) return fail(e.message || "Request failed", e.status, "error");

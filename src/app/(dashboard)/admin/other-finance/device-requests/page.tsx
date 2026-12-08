@@ -51,7 +51,7 @@ export default function DeviceRequestsQueuePage() {
     <div className="px-6 md:px-8 py-6 space-y-6 max-w-[1300px]">
       <header className="flex flex-wrap items-start gap-3">
         <div>
-          <Link href="/admin/other-finance" className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-gray-800"><ArrowLeft className="h-3.5 w-3.5" /> Other Finance</Link>
+          <Link href="/admin/other-finance" className="inline-flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-gray-800"><ArrowLeft className="h-3.5 w-3.5" /> Other/Self Finance</Link>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2"><PowerOff className="h-6 w-6 text-[#0047AB]" /> Battery switch-off / switch-on requests</h1>
           <p className="mt-1 text-sm text-gray-500">Dealers ask; you decide. On approve the customer is told first, then the command goes to the device. Requests expire after 24 h if nobody acts.{data?.adapter === "stub" && <> <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Device link: stub — mark done by hand once the device team confirms</span></>}</p>
         </div>

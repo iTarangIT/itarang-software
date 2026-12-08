@@ -55,7 +55,7 @@ export default function BatteryMonitoringPage() {
         <div className="space-y-6">
             <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                 <div>
-                    <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other Finance</Link> / Battery Monitoring</nav>
+                    <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other/Self Finance</Link> / Battery Monitoring</nav>
                     <h1 className="mt-1 text-2xl font-bold text-gray-900">Battery Monitoring</h1>
                     <p className="mt-1 text-sm text-gray-500">Every financed battery inside its access period. Charge, health, last seen, position and EMI side by side — switch-off only by request to the Sales Head.</p>
                 </div>
@@ -76,7 +76,7 @@ export default function BatteryMonitoringPage() {
                 <label className="relative block md:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" /><input className="h-10 w-full rounded-xl border-2 border-gray-100 pl-9 pr-3 text-sm outline-none focus:border-[#0047AB]" placeholder="Customer, serial, file no…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
             </div>
 
-            {rows.length === 0 ? <EmptyState title={data.rows.length ? 'Nothing matches this filter' : 'No batteries to monitor yet'} body={data.rows.length ? undefined : 'Dispatched Other Finance files appear here for their access period.'} /> : (
+            {rows.length === 0 ? <EmptyState title={data.rows.length ? 'Nothing matches this filter' : 'No batteries to monitor yet'} body={data.rows.length ? undefined : 'Dispatched Other/Self Finance files appear here for their access period.'} /> : (
                 <>
                     {/* Desktop table */}
                     <Card className="hidden overflow-hidden md:block">

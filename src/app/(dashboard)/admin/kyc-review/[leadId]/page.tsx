@@ -41,7 +41,7 @@ export default async function CaseReviewPage({
       <PushToDealerPanel leadId={leadId} />
       {/* ID 183: Act for dealer (Admin / Sales Head) — renders nothing for others. */}
       <ActForDealerPanel leadId={leadId} />
-      {/* E-404 — Other Finance (dealer-managed instalments): verification, credit report, decision. Renders nothing otherwise. */}
+      {/* E-404 — Other/Self Finance (dealer-managed instalments): verification, credit report, decision. Renders nothing otherwise. */}
       <OtherFinancePanel leadId={leadId} className="mb-4" />
       {/* E-399 — post-sanction documents (after the NBFC sanctions). */}
       <PostSanctionDocsCard leadId={leadId} className="mb-4" />

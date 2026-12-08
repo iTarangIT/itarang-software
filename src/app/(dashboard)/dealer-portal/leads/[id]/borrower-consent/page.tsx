@@ -1254,10 +1254,10 @@ export default function BorrowerConsentPage() {
                     {isOtherFinanceLead && (
                         <div className="rounded-2xl border border-[#0047AB]/20 bg-gradient-to-r from-[#0047AB]/5 to-[#1D4ED8]/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                             <div className="flex-1">
-                                <p className="text-sm font-semibold text-[#0047AB]">Other Finance — you finance this customer, iTarang verifies</p>
+                                <p className="text-sm font-semibold text-[#0047AB]">Other/Self Finance — you finance this customer, iTarang verifies</p>
                                 <p className="mt-1 text-sm text-gray-600">
                                     {isConsentVerified
-                                        ? 'Consent is in. The file now runs its checks (documents, wallet, credit report) and iTarang decides. Follow it on the Other Finance file.'
+                                        ? 'Consent is in. The file now runs its checks (documents, wallet, credit report) and iTarang decides. Follow it on the Other/Self Finance file.'
                                         : 'Complete the customer consent below. The file then moves to iTarang for the credit report and decision — no Step 4 or 5.'}
                                 </p>
                             </div>
@@ -1266,7 +1266,7 @@ export default function BorrowerConsentPage() {
                                 onClick={() => router.push(`/dealer-portal/other-finance/lead/${leadId}`)}
                                 className="shrink-0 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#0047AB] text-white text-sm font-semibold hover:bg-[#003a8c] transition-colors"
                             >
-                                Open Other Finance file <ChevronRight className="w-4 h-4" />
+                                Open Other/Self Finance file <ChevronRight className="w-4 h-4" />
                             </button>
                         </div>
                     )}
@@ -1780,7 +1780,7 @@ export default function BorrowerConsentPage() {
                     </SecondaryButton>
                     {isOtherFinanceLead ? (
                         <PrimaryButton onClick={() => router.push(`/dealer-portal/other-finance/lead/${leadId}`)}>
-                            Other Finance file <ChevronRight className="w-4 h-4" />
+                            Other/Self Finance file <ChevronRight className="w-4 h-4" />
                         </PrimaryButton>
                     ) : step3Cleared && (
                         <PrimaryButton onClick={() => router.push(`/dealer-portal/leads/${leadId}/product-selection`)}>

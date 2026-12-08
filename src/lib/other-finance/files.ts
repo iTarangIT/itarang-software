@@ -59,7 +59,7 @@ export async function getPlanByLead(leadId: string): Promise<PlanRow | null> {
 
 export async function requirePlan(planId: string): Promise<PlanRow> {
   const p = await getPlan(planId);
-  if (!p) throw notFound("Other Finance file");
+  if (!p) throw notFound("Other/Self Finance file");
   return p;
 }
 
@@ -101,7 +101,7 @@ export async function openFile(args: OpenFileArgs): Promise<PlanRow> {
   const existing = await getPlanByLead(args.leadId);
   if (existing) return existing;
   const cfg = await getDealerConfig(args.dealerCode);
-  if (!cfg.enabled) throw new OfError("Other Finance is not enabled for this dealer. Ask iTarang to switch it on.", 403, "dealer_not_enabled");
+  if (!cfg.enabled) throw new OfError("Other/Self Finance is not enabled for this dealer. Ask iTarang to switch it on.", 403, "dealer_not_enabled");
 
   const fileNo = await nextFileNo();
   const [plan] = await db

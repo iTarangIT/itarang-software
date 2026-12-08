@@ -65,7 +65,7 @@ export default function OtherFinanceWalletsPage() {
     const r = await api(`/api/admin/other-finance/dealers/${encodeURIComponent(p.dealer_code)}`, { method: "PUT", body: JSON.stringify({ enabled: true }) });
     setBusy(null);
     if (!r.ok) return toast.error(r.message);
-    toast.success(`Other Finance switched on for ${p.company_name}`);
+    toast.success(`Other/Self Finance switched on for ${p.company_name}`);
     router.push(`/admin/other-finance/dealers/${encodeURIComponent(p.dealer_code)}`);
   };
 
@@ -76,7 +76,7 @@ export default function OtherFinanceWalletsPage() {
     <div className="px-6 md:px-8 py-6 space-y-6 max-w-[1300px]">
       <header className="flex flex-wrap items-start gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2"><Wallet className="h-6 w-6 text-[#0047AB]" /> Other Finance · dealer wallets</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2"><Wallet className="h-6 w-6 text-[#0047AB]" /> Other/Self Finance · dealer wallets</h1>
           <p className="mt-1 text-sm text-gray-500">
             Dealers who finance their own customers pay iTarang from a prepaid wallet: <strong>{inr(data?.prices.processing_charge)}</strong> when the credit report runs and <strong>{inr(data?.prices.disbursal_charge)}</strong> at dispatch ({inr(perFile)} a file).
           </p>
@@ -104,11 +104,11 @@ export default function OtherFinanceWalletsPage() {
       </div>
 
       {notSetUp ? (
-        <Empty title="Other Finance is not set up on this database" hint="Migration E-404 has not been applied here." icon={<Landmark className="h-12 w-12" />} />
+        <Empty title="Other/Self Finance is not set up on this database" hint="Migration E-404 has not been applied here." icon={<Landmark className="h-12 w-12" />} />
       ) : !data ? (
         <Skeleton rows={6} />
       ) : rows.length === 0 ? (
-        <Empty title="No dealer has Other Finance yet" hint="Use “Enable a dealer” to switch it on for one." icon={<Landmark className="h-12 w-12" />} />
+        <Empty title="No dealer has Other/Self Finance yet" hint="Use “Enable a dealer” to switch it on for one." icon={<Landmark className="h-12 w-12" />} />
       ) : (
         <div className="overflow-x-auto rounded-[20px] border border-gray-100 bg-white shadow-sm">
           <table className="min-w-full text-sm">
@@ -126,7 +126,7 @@ export default function OtherFinanceWalletsPage() {
                     <Link href={`/admin/other-finance/dealers/${encodeURIComponent(r.dealer_code)}`} className="font-bold text-gray-900 hover:text-[#0047AB]">{r.dealer_name}</Link>
                     <p className="text-[11px] text-gray-400">{r.dealer_code}{r.owner ? ` · ${r.owner}` : ""}</p>
                   </td>
-                  <td className="px-4 py-3"><Switch checked={r.enabled} disabled={busy === r.dealer_code} onChange={(v) => patch(r.dealer_code, { enabled: v })} label="Other Finance enabled" /></td>
+                  <td className="px-4 py-3"><Switch checked={r.enabled} disabled={busy === r.dealer_code} onChange={(v) => patch(r.dealer_code, { enabled: v })} label="Other/Self Finance enabled" /></td>
                   <td className="px-4 py-3"><Switch checked={r.auto_credit_report} disabled={busy === r.dealer_code} onChange={(v) => patch(r.dealer_code, { auto_credit_report: v })} label="Automatic credit report" /></td>
                   <td className={`px-4 py-3 text-right font-bold ${r.enabled && r.low ? "text-amber-600" : "text-gray-900"}`}>{inr(r.balance)}{r.enabled && r.low && <span className="ml-1 rounded-full bg-amber-50 px-1.5 text-[10px]">low</span>}</td>
                   <td className="px-4 py-3 text-right text-gray-700">{r.files_left}</td>
@@ -145,7 +145,7 @@ export default function OtherFinanceWalletsPage() {
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24" onClick={() => setPicker(false)}>
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-gray-900">Enable Other Finance for a dealer</h3>
+              <h3 className="text-base font-bold text-gray-900">Enable Other/Self Finance for a dealer</h3>
               <button onClick={() => setPicker(false)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100"><X className="h-4 w-4" /></button>
             </div>
             <div className="relative mt-3">

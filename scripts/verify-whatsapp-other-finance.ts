@@ -134,7 +134,7 @@ async function main() {
   check(/Collections|Nothing due/.test(bodies(out)), "collections answers", bodies(out).split("\n")[0]);
   await send("menu_other_finance");
   out = await send("of_files");
-  check(/Instalment files|No Other Finance files/.test(bodies(out)), "instalment files answers", bodies(out).split("\n")[0]);
+  check(/Instalment files|No Other\/Self Finance files|No Other Finance files/.test(bodies(out)), "instalment files answers", bodies(out).split("\n")[0]);
   await send("menu", "text");
 
   console.log("5b. Battery Monitoring + Device requests (Phase 2)");
@@ -177,7 +177,7 @@ async function main() {
     await send("interest_hot");
     out = await send("pay_other");
     const b = bodies(out);
-    check(/Other Finance/.test(b), "gate replied", b.split("\n")[0]);
+    check(/Other\/Self Finance|Other Finance/.test(b), "gate replied", b.split("\n")[0]);
     check(/from your wallet|isn't switched on/.test(b), "gate states the wallet cost or the refusal");
     // The console keeps the lead as a draft in the session until consent is
     // in (finalizeLead writes the leads row), so the draft is what to check.

@@ -39,7 +39,7 @@ export function AutoRechargeCard({ rechargeMin }: { rechargeMin: number }) {
             const w = window as unknown as { Razorpay: new (o: Record<string, unknown>) => { open: () => void } };
             new w.Razorpay({
                 key: r.checkout.key_id, order_id: r.checkout.order_id, customer_id: r.checkout.customer_id, recurring: '1', amount: r.checkout.amount, currency: r.checkout.currency || 'INR',
-                name: 'iTarang · Other Finance', description: `Auto-recharge mandate · ${r.name}`, theme: { color: '#0047AB' }, modal: { ondismiss: () => setBusy(null) },
+                name: 'iTarang · Other/Self Finance', description: `Auto-recharge mandate · ${r.name}`, theme: { color: '#0047AB' }, modal: { ondismiss: () => setBusy(null) },
                 handler: async (resp: { razorpay_payment_id?: string; razorpay_order_id?: string; razorpay_signature?: string }) => {
                     try { await api('/api/dealer/other-finance/wallet/auto-recharge/confirm', { method: 'POST', json: resp }); toast.success('Mandate registered — the wallet will top itself up'); reload(); }
                     catch (e) { toast.error(e instanceof OfApiError ? e.message : 'Mandate made but not yet confirmed — the bank callback will complete it.'); } finally { setBusy(null); }

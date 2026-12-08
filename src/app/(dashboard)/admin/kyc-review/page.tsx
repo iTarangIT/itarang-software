@@ -330,7 +330,7 @@ export default function AdminKYCReviewPage() {
                 <div className="flex items-center gap-3 mb-6">
                     {['pending', 'all', 'verified', 'rejected', 'other_finance'].map(s => (
                         <button key={s} onClick={() => setFilterStatus(s)} className={`px-4 py-2 rounded-xl text-sm font-bold capitalize inline-flex items-center gap-2 ${filterStatus === s ? 'bg-[#0047AB] text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>
-                            {s === 'pending' ? 'Needs Review' : s === 'other_finance' ? 'Other Finance' : s}
+                            {s === 'pending' ? 'Needs Review' : s === 'other_finance' ? 'Other/Self Finance' : s}
                             {s === 'other_finance' && ofOpenCount != null && ofOpenCount > 0 && (
                                 <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${filterStatus === s ? 'bg-white text-[#0047AB]' : 'bg-violet-100 text-violet-700'}`}>{ofOpenCount}</span>
                             )}
