@@ -10,6 +10,8 @@ const LEAD_REF = process.env.OF_LEAD_REF || "#IT-2026-0087550";
 const step = (n: string) => console.log(`\n── ${n}`);
 const j = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Date ? x.toISOString() : x), 0);
 
+export {};
+
 async function main() {
   const { db } = await import("@/lib/db");
   const { eq } = await import("drizzle-orm");
@@ -43,14 +45,14 @@ async function main() {
   console.log("file", p0.file_no, "status", p0.status);
 
   step("3. advance (consent trigger) with empty wallet → expect waiting_wallet");
-  let adv = await files.advanceFile(p0.id, { trigger: "consent" });
+  const adv = await files.advanceFile(p0.id, { trigger: "consent" });
   console.log("advance →", j(adv));
   let detail = await views.fileDetail(p0.id);
   console.log("status", detail.file.status, "blockers", j(detail.blockers), "docs", detail.doc_results.map((d) => `${d.doc_type}:${d.status}`).join(" "));
 
   step("4. manual credit ₹200 → advanceWaitingFiles → report should run (auto)");
   const credited = await wallet.postManualCredit({ dealerCode: DEALER, amount: 200, reason: "e2e test credit", description: "Manual credit (e2e)", postedBy: admin?.id ?? null });
-  console.log("credit line", j({ id: (credited as any).id ?? credited, }));
+  console.log("credit line", j({ id: (credited as { id?: string }).id ?? credited, }));
   const advs = await files.advanceWaitingFiles(DEALER);
   console.log("advanceWaitingFiles →", j(advs));
   detail = await views.fileDetail(p0.id);
@@ -68,7 +70,7 @@ async function main() {
   step("5. decide: approve with condition (min down 30%, max tenure 12)");
   if (["needs_decision", "report_pending"].includes(detail.file.status)) {
     const d = await decision.decideFile(p0.id, { decision: "approved_with_condition", condition: { text: "Min 30% down, max 12 months", min_down_pct: 30, max_tenure: 12 }, reason: "e2e", by: admin?.id ?? null, byName: admin?.name });
-    console.log("decided →", j({ status: (d as any)?.plan?.status ?? (d as any)?.status ?? d }));
+    console.log("decided →", j({ status: (d as { plan?: { status?: string }; status?: string } | null)?.plan?.status ?? (d as { status?: string } | null)?.status ?? d }));
   } else console.log("skip decide; status", detail.file.status);
   detail = await views.fileDetail(p0.id);
   console.log("status", detail.file.status, "condition", j(detail.condition));
@@ -89,10 +91,10 @@ async function main() {
     step("7. OTP (dev path)");
     const otp = await plan.sendPlanOtp(p0.id);
     console.log("otp →", j(otp));
-    if (otp.ok && (otp as any).devOtp) {
+    if (otp.ok && (otp as { devOtp?: string }).devOtp) {
       const bad = await plan.confirmPlanOtp(p0.id, "000000", dealerUser?.id ?? null);
       console.log("wrong code →", j(bad));
-      const good = await plan.confirmPlanOtp(p0.id, (otp as any).devOtp, dealerUser?.id ?? null);
+      const good = await plan.confirmPlanOtp(p0.id, (otp as { devOtp?: string }).devOtp!, dealerUser?.id ?? null);
       console.log("right code →", j(good));
     } else console.log("no dev OTP available (NODE_ENV or SMS configured) — stopping before dispatch");
 

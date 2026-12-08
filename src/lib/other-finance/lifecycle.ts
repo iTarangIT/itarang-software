@@ -29,7 +29,7 @@ export async function closeIfPaid(planId: string): Promise<boolean> {
   if (open) return false;
   const now = new Date();
   await db.update(otherFinancePlans).set({ status: "closed", closed_at: now, close_reason: "All EMIs paid", updated_at: now }).where(eq(otherFinancePlans.id, planId));
-  void notifyFileClosed({ ...plan, status: "closed" }, "paid", 0);
+  void notifyFileClosed(plan, "paid", 0);
   return true;
 }
 

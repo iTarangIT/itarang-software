@@ -280,7 +280,7 @@ export async function notifyDueDigest(
   if (digest.overdue.length) lines.push(`Overdue: ${digest.overdue.length} · ${rupees(odAmt)} (oldest ${Math.max(...digest.overdue.map((r) => r.overdue_days))} days)`);
   if (wallet.low) lines.push(`Wallet ${rupees(wallet.balance)} covers ${wallet.files_left} more file${wallet.files_left === 1 ? "" : "s"} — recharge soon.`);
   if (!lines.length) return;
-  const names = [...digest.due_today, ...digest.overdue].slice(0, 5).map((r) => `• ${r.customer} — ${rupees(r.remaining)}${"overdue_days" in r && r.overdue_days > 0 ? ` (${r.overdue_days} d late)` : ""}`);
+  const names = [...digest.due_today, ...digest.overdue].slice(0, 5).map((r) => `• ${r.customer} — ${rupees(r.remaining)}${"overdue_days" in r && Number(r.overdue_days) > 0 ? ` (${Number(r.overdue_days)} d late)` : ""}`);
   if (anchor) {
     await bell({
       type: "other_finance.digest",

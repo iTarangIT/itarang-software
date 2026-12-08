@@ -74,7 +74,9 @@ export async function dealerNames(codes: string[]): Promise<Map<string, { compan
     .select({ dealer_id: dealers.dealer_id, company_name: dealers.company_name, owner_name: dealers.owner_name, owner_phone: dealers.owner_phone })
     .from(dealers)
     .where(inArray(dealers.dealer_id, uniq));
-  return new Map(rows.map((r) => [r.dealer_id, { company: r.company_name, owner: r.owner_name, phone: r.owner_phone }]));
+  const out = new Map<string, { company: string | null; owner: string | null; phone: string | null }>();
+  for (const r of rows) if (r.dealer_id) out.set(r.dealer_id, { company: r.company_name, owner: r.owner_name, phone: r.owner_phone });
+  return out;
 }
 
 export const num = (v: unknown, fallback = NaN): number => {
