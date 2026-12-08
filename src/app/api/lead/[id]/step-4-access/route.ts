@@ -233,6 +233,25 @@ export async function GET(
       });
     }
 
+    // Other/Self Finance (9 Dec): the dealer lends, so Step 4 is the dealer's
+    // own plan (battery, price, down payment, tenure, interest → customer OTP →
+    // dispatch) on the Other/Self Finance file — never iTarang loan products,
+    // and never the NBFC auto-routing below. The page renders the file's plan
+    // steps; the file itself says whether iTarang has approved yet.
+    if (paymentMode === "other_finance") {
+      return NextResponse.json({
+        success: true,
+        data: {
+          allowed: true,
+          paymentMode: "finance",
+          otherFinance: true,
+          ...sharedFields,
+          readOnly: viewOnly,
+          kycStatus,
+        },
+      });
+    }
+
     // Finance path — requires KYC cleared, OR an admin final approval on
     // record. The Step-3 page unlocks "Next: Product Selection" when
     // final_decision === 'approved' even if leads.kyc_status hasn't propagated

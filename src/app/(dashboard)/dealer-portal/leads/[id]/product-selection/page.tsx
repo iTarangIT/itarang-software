@@ -38,6 +38,7 @@ import type {
   PriorSelection,
 } from "@/components/dealer-portal/lead-wizard/product-cart";
 import FinancingOffersSection from "./FinancingOffersSection";
+import OtherFinanceStep4 from "../../../other-finance/_components/Step4Plan";
 import NbfcDocRequestsBlock from "./NbfcDocRequestsBlock";
 import AskItarangHelp from "@/components/dealer-portal/lead-wizard/AskItarangHelp";
 import LeadWorkNote from "@/components/dealer-portal/lead-wizard/LeadWorkNote";
@@ -70,6 +71,8 @@ import DealerCheckBanner from "@/components/leads/DealerCheckBanner";
 interface AccessData {
   allowed: boolean;
   paymentMode?: "cash" | "finance";
+  /** 9 Dec — Other/Self Finance: Step 4 is the dealer's own plan, not loan products. */
+  otherFinance?: boolean;
   dealerId?: string | null;
   customerName?: string | null;
   category?: string | null;
@@ -244,7 +247,7 @@ export default function ProductSelectionPage() {
 
   // ── E-275 — load the saved loan amount (prefills the card) ───────────
   useEffect(() => {
-    if (!access?.allowed || access.paymentMode !== "finance") return;
+    if (!access?.allowed || access.paymentMode !== "finance" || access.otherFinance) return;
     let cancelled = false;
     (async () => {
       try {
@@ -337,7 +340,7 @@ export default function ProductSelectionPage() {
   //    cheap so we fetch once when finance access is confirmed.
   // E-275 — gated on the requested loan amount: no amount, no lender list.
   useEffect(() => {
-    if (!access || access.paymentMode !== "finance" || access.readOnly) return;
+    if (!access || access.paymentMode !== "finance" || access.otherFinance || access.readOnly) return;
     if (requestedLoanAmount == null) {
       setSectionGOptions([]);
       return;
@@ -581,6 +584,37 @@ export default function ProductSelectionPage() {
 
   const subtitleParts = [`Lead #${leadId}`];
   if (access.customerName) subtitleParts.push(access.customerName);
+
+  // 9 Dec — Other/Self Finance: the dealer chooses the plan here; the iTarang
+  // loan products / lender picks below never show for this lead.
+  if (access.otherFinance) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] -mx-6 sm:mx-0">
+        <div className="max-w-[1200px] mx-auto px-0 sm:px-6 py-8 pb-40">
+          <ProgressHeader
+            title="Choose the plan"
+            subtitle={subtitleParts.join(" — ")}
+            step={4}
+            totalSteps={5}
+            workflowLabel="Other/Self Finance"
+            onBack={() => router.push("/dealer-portal/leads")}
+            onPrev={() => handleStepClick(3)}
+            onNext={() => handleStepClick(5)}
+            onStepClick={handleStepClick}
+            rightAction={
+              <span className="px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest border bg-violet-50 text-violet-700 border-violet-200">
+                Other/Self Finance
+              </span>
+            }
+          />
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+          <LeadWorkNote leadId={leadId} />
+          <AskItarangHelp leadId={leadId} />
+          <OtherFinanceStep4 leadId={leadId} readOnly={!!access.readOnly} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     // -mx-6 cancels the dashboard layout's mobile p-6 so cards run edge-to-edge
