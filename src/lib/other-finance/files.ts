@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import {
   kycDocumentSkips,
   kycDocuments,
+  kycVerifications,
   leads,
   otherFinanceDealerConfigs,
   otherFinancePlans,
@@ -41,9 +42,32 @@ export const PRE_DECISION_STATUSES = ["checks_pending", "waiting_wallet", "repor
 export interface DocResult {
   doc_type: string;
   label: string;
-  status: "ok" | "missing" | "skipped" | "failed" | "pending";
+  /** verified = the matching KYC verification card passed (or the document itself was marked verified). */
+  status: "verified" | "ok" | "missing" | "skipped" | "failed" | "pending";
   reason?: string | null;
 }
+
+/** A doc counts as clean for auto-approval. */
+export function docIsClean(d: DocResult): boolean {
+  return d.status === "verified" || d.status === "ok" || d.status === "skipped";
+}
+
+/**
+ * Customer doc key → the KYC verification card that proves it. A passed card
+ * marks the document verified even when the file came in another way
+ * (e.g. Aadhaar through DigiLocker has no front/back upload).
+ */
+const CARD_FOR_DOC: Record<string, string> = {
+  aadhaar_front: "aadhaar",
+  aadhaar_back: "aadhaar",
+  pan_card: "pan",
+  passport_photo: "face_match",
+  cheque_1: "bank",
+  rc_copy: "rc",
+};
+
+const CARD_PASSED = new Set(["success", "verified", "completed", "accepted", "approved"]);
+const DOC_VERIFIED = new Set(["verified", "success", "approved", "accepted"]);
 
 // ── Lookups ──────────────────────────────────────────────────────────────────
 
@@ -133,7 +157,7 @@ export async function computeDocResults(leadId: string, cfg?: DealerConfigRow | 
     Array.isArray(cfg?.required_docs) && (cfg!.required_docs as unknown[]).length > 0
       ? (cfg!.required_docs as string[])
       : askedDocs(await getCustomerDocConfig());
-  const [docs, skips] = await Promise.all([
+  const [docs, skips, cards] = await Promise.all([
     db
       .select({
         doc_type: kycDocuments.doc_type,
@@ -151,7 +175,31 @@ export async function computeDocResults(leadId: string, cfg?: DealerConfigRow | 
       .from(kycDocumentSkips)
       .where(and(eq(kycDocumentSkips.lead_id, leadId), eq(kycDocumentSkips.doc_for, "customer"), isNull(kycDocumentSkips.cleared_at)))
       .catch(() => [] as Array<{ doc_type: string; reason: string | null }>),
+    db
+      .select({
+        type: kycVerifications.verification_type,
+        status: kycVerifications.status,
+        admin_action: kycVerifications.admin_action,
+        failed_reason: kycVerifications.failed_reason,
+      })
+      .from(kycVerifications)
+      .where(and(eq(kycVerifications.lead_id, leadId), sql`coalesce(${kycVerifications.applicant}, 'primary') = 'primary'`))
+      .orderBy(desc(kycVerifications.updated_at))
+      .catch(() => [] as Array<{ type: string; status: string | null; admin_action: string | null; failed_reason: string | null }>),
   ]);
+  // Latest row per card type. Passed = provider success or an Admin / system accept;
+  // a human reject wins over an older success because rows are newest-first.
+  const cardState = new Map<string, { passed: boolean; rejected: boolean; reason: string | null }>();
+  for (const c of cards) {
+    if (cardState.has(c.type)) continue;
+    const action = (c.admin_action ?? "").toLowerCase();
+    const st = (c.status ?? "").toLowerCase();
+    cardState.set(c.type, {
+      passed: action === "accepted" || (action !== "rejected" && CARD_PASSED.has(st)),
+      rejected: action === "rejected",
+      reason: c.failed_reason ?? null,
+    });
+  }
   const byType = new Map<string, (typeof docs)[number]>();
   for (const d of docs) {
     if ((d.doc_for ?? "customer") !== "customer" && d.doc_for !== null) continue;
@@ -161,12 +209,17 @@ export async function computeDocResults(leadId: string, cfg?: DealerConfigRow | 
   return required.map((key) => {
     const d = byType.get(key);
     const label = customerDocLabelFor(key);
+    const cardType = CARD_FOR_DOC[key];
+    const card = cardType ? cardState.get(cardType) : undefined;
+    if (card?.rejected) return { doc_type: key, label, status: "failed", reason: card.reason ?? "Verification card rejected" };
+    if (card?.passed) return { doc_type: key, label, status: "verified", reason: null };
     if (!d || !d.file_url) {
       if (skipped.has(key)) return { doc_type: key, label, status: "skipped", reason: skipped.get(key) ?? null };
       return { doc_type: key, label, status: "missing" };
     }
     const vs = (d.verification_status ?? "").toLowerCase();
     if (vs === "failed" || vs === "rejected") return { doc_type: key, label, status: "failed", reason: d.failed_reason ?? null };
+    if (DOC_VERIFIED.has(vs)) return { doc_type: key, label, status: "verified" };
     if (vs === "pending" || vs === "" || vs === "processing") return { doc_type: key, label, status: "pending" };
     return { doc_type: key, label, status: "ok" };
   });
@@ -233,6 +286,17 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
   const ctx = await loadCtx(planId);
   const { plan, cfg, prices } = ctx;
   let { verification } = ctx;
+
+  // Waiting on a decision: documents uploaded / cards passed after the report
+  // ran must still show up, and a now-clean file approves itself.
+  if (plan.status === "needs_decision") {
+    const docResults = await computeDocResults(plan.lead_id, cfg);
+    await patchVerification(plan.id, { doc_results: docResults });
+    const v = (await getVerification(plan.id))!;
+    const auto = await tryAutoApprove(plan, v, prices);
+    if (auto) return auto;
+    return { plan, verification: v, stage: "no_change" };
+  }
 
   if (!(PRE_DECISION_STATUSES as readonly string[]).includes(plan.status)) {
     return { plan, verification, stage: "no_change" };
@@ -305,29 +369,62 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
   return { plan: fresh, verification, stage: fresh.status === "needs_decision" ? "needs_decision" : "report_ran" };
 }
 
-/** Results are in → needs_decision (+ optional auto-approve). */
+/** Results are in → needs_decision (+ auto-approve when clean). */
 export async function finishToDecision(plan: PlanRow, verification: VerificationRow, cfg: DealerConfigRow, prices: EffectivePrices): Promise<AdvanceResult> {
   const now = new Date();
   const wasDeciding = plan.status === "needs_decision";
+  // Fresh document view — the report may have run long after the last check.
+  const docResults = await computeDocResults(plan.lead_id, cfg);
+  await patchVerification(plan.id, { doc_results: docResults });
   if (!wasDeciding) {
     await setPlanStatus(plan.id, "needs_decision");
     await patchVerification(plan.id, { results_ready_at: verification.results_ready_at ?? now });
   }
-  let fresh = await requirePlan(plan.id);
-  let v = (await getVerification(plan.id))!;
+  const fresh = await requirePlan(plan.id);
+  const v = (await getVerification(plan.id))!;
 
-  // Auto-approve (per-dealer switch, doc §3.4): every doc ok/skipped + score ≥ minimum.
-  const docs = (v.doc_results as DocResult[] | null) ?? [];
-  const docsFine = docs.length > 0 && docs.every((d) => d.status === "ok" || d.status === "skipped");
-  if (!wasDeciding && cfg.auto_approve && v.credit_score != null && v.credit_score >= prices.min_credit_score && docsFine) {
-    const { decideFile } = await import("./decision");
-    await decideFile(plan.id, { decision: "approved", reason: "Auto-approved: documents ok and score above the minimum", by: null, byName: "System" });
-    fresh = await requirePlan(plan.id);
-    v = (await getVerification(plan.id))!;
-    return { plan: fresh, verification: v, stage: "needs_decision", message: "Auto-approved" };
-  }
+  const auto = await tryAutoApprove(fresh, v, prices);
+  if (auto) return auto;
   if (!wasDeciding) void notifyNeedsDecision(fresh, v.credit_score ?? null);
   return { plan: fresh, verification: v, stage: "needs_decision" };
+}
+
+/**
+ * Auto-approve (8 Dec: always on — no human step for a clean file): every
+ * document verified / received / skipped with reason, and the credit score
+ * clears the minimum. A low score or a failed / missing document stays with
+ * Admin / Sales Head. Returns null when the file is not clean.
+ */
+async function tryAutoApprove(plan: PlanRow, v: VerificationRow, prices: EffectivePrices): Promise<AdvanceResult | null> {
+  if (plan.status !== "needs_decision" || v.decision) return null;
+  const docs = (v.doc_results as DocResult[] | null) ?? [];
+  const docsFine = docs.length > 0 && docs.every(docIsClean);
+  if (!docsFine || v.credit_score == null || v.credit_score < prices.min_credit_score) return null;
+  const { decideFile } = await import("./decision");
+  try {
+    await decideFile(plan.id, {
+      decision: "approved",
+      reason: `Auto-approved: all verification checks passed and score ${v.credit_score} ≥ ${prices.min_credit_score}`,
+      by: null,
+      byName: "System",
+    });
+  } catch (err) {
+    // A concurrent caller already decided it — fine, read what is there.
+    console.warn("[other-finance] auto-approve skipped:", err instanceof Error ? err.message : err);
+  }
+  const fresh = await requirePlan(plan.id);
+  return { plan: fresh, verification: await getVerification(plan.id), stage: "needs_decision", message: "Auto-approved" };
+}
+
+/** Re-check one lead's file after a document upload / card result. Never throws. */
+export async function refreshByLead(leadId: string): Promise<void> {
+  try {
+    const plan = await getPlanByLead(leadId);
+    if (!plan || plan.status !== "needs_decision") return;
+    await advanceFile(plan.id, { trigger: "document" });
+  } catch (err) {
+    console.error("[other-finance] refresh after document failed:", err);
+  }
 }
 
 /** After a recharge: every file of the dealer that was waiting on the wallet. */

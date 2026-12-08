@@ -121,7 +121,6 @@ export default function OtherFinanceDealerPage() {
               {[
                 ["enabled", "Other/Self Finance enabled", "The dealer sees “Other/Self Finance” as a payment method and can open files."],
                 ["auto_credit_report", "Automatic credit report", "Run the credit report as soon as documents + consent are in (and the wallet covers it). Off = Admin presses Run."],
-                ["auto_approve", "Auto-approve clean files", "Approve without a human when every document is in and the score clears the minimum."],
                 ["customer_reminders", "EMI reminders to the customer", "SMS reminders before each due date (needs the DLT template)."],
               ].map(([k, l, h]) => (
                 <li key={k} className="flex items-center gap-4 py-3">
