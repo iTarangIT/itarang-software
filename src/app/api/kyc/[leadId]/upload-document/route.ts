@@ -125,6 +125,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         if (docFor === 'customer') {
             const { clearSkip } = await import('@/lib/kyc/customer-doc-config');
             await clearSkip(leadId, docType);
+            // Other/Self Finance file waiting on a decision: re-check its documents now.
+            const { refreshByLead } = await import('@/lib/other-finance/files');
+            await refreshByLead(leadId);
         }
 
         // file_url on the record: the dealer opens a file iTarang uploaded for

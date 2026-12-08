@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, BatteryCharging, CheckCircle2, Clock, FileCheck2, Landmark, MessageSquare, PartyPopper, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, BatteryCharging, CheckCircle2, Clock, Download, ExternalLink, FileCheck2, FileText, Landmark, MessageSquare, PartyPopper, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { AgedChip, api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance, type FileRowView, type Prices } from '../_components/shared';
 import RecordPaymentModal from '../_components/RecordPaymentModal';
 import BatteryTab from '../_components/BatteryTab';
@@ -21,11 +21,14 @@ type Aged = { id: string; seq: number; due_date: string; amount: string; princip
 type Payment = { id: string; kind: string; amount: string; mode: string; reference: string | null; paid_on: string; note: string | null; recorded_by_name: string | null; channel: string; recorded_at: string; reversed_at: string | null; reversal_reason: string | null };
 type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; created_at: string };
 type Detail = {
-    file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
+    file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'verified' | 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
     schedule: Aged[]; payments: Payment[]; ledger: Ledger[]; prices: Prices; wallet_balance: number; blockers: Array<{ code: string; message: string }>;
     condition: PlanRow['condition']; options: { tenures: readonly number[]; modes: readonly string[]; mode_labels: Record<string, string> };
     access: { state: 'not_started' | 'active' | 'ending_soon' | 'ended'; until: string | null; days_left: number | null; read_only: boolean; renewable: boolean; label: string };
     open_device_request: { id: string; type: string; status: string; expires_at: string } | null; immobilised: boolean;
+    documents?: Array<{ id: string; label: string; group: 'customer' | 'co_borrower' | 'supporting' | 'consent'; status: 'verified' | 'pending' | 'failed' | 'uploaded'; uploaded_at: string | null; href: string | null; locked?: boolean }>;
+    cards?: Array<{ type: string; label: string; status: 'verified' | 'failed' | 'pending'; detail: string | null; at: string | null }>;
+    credit_report_download?: boolean;
 };
 type Battery = { serial: string; model: string | null; type: string | null; price: number | null; voltage_v: number | null; capacity_ah: number | null; warranty_months: number | null };
 type Preview = { loan: number; schedule: { emi: number; rows: Array<{ seq: number; due_date: string; amount: number; interest_part: number; principal_part: number; balance_after: number }>; total_payable: number; total_interest: number }; violations: string[] };
@@ -167,6 +170,62 @@ function ScoreRing({ score }: { score: number | null }) {
     );
 }
 
+const DOC_GROUP_LABEL: Record<string, string> = { customer: 'Customer KYC', co_borrower: 'Co-borrower', supporting: 'Supporting documents', consent: 'Consent' };
+
+function VerificationDetails({ d }: { d: Detail }) {
+    const cards = d.cards ?? [];
+    const docs = d.documents ?? [];
+    const groups = ['customer', 'co_borrower', 'supporting', 'consent'].map((g) => ({ g, rows: docs.filter((x) => x.group === g) })).filter((x) => x.rows.length > 0);
+    return (
+        <div className="grid gap-4 lg:grid-cols-2">
+            <Card className="p-5">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><ShieldCheck className="h-4 w-4 text-[#0047AB]" /> Verification checks</h3>
+                {cards.length === 0 ? <p className="mt-3 text-sm text-gray-500">No verification has run yet.</p> : (
+                    <ul className="mt-3 divide-y divide-gray-50">
+                        {cards.map((c) => (
+                            <li key={c.type} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                                <div className="flex items-start gap-2">
+                                    {c.status === 'verified' ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> : c.status === 'failed' ? <XCircle className="mt-0.5 h-4 w-4 text-rose-500" /> : <Clock className="mt-0.5 h-4 w-4 text-gray-400" />}
+                                    <div><p className="font-medium text-gray-800">{c.label}</p>{c.detail && <p className="text-xs text-gray-500">{c.detail}</p>}</div>
+                                </div>
+                                <div className="text-right">
+                                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${c.status === 'verified' ? 'bg-emerald-50 text-emerald-700' : c.status === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-gray-100 text-gray-600'}`}>{c.status === 'verified' ? 'Verified' : c.status === 'failed' ? 'Failed' : 'Pending'}</span>
+                                    {c.at && <p className="mt-0.5 text-[11px] text-gray-400">{fmtDateTime(c.at)}</p>}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Card>
+
+            <Card className="p-5">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><FileText className="h-4 w-4 text-[#0047AB]" /> All documents</h3>
+                {groups.length === 0 ? <p className="mt-3 text-sm text-gray-500">No documents uploaded yet.</p> : groups.map(({ g, rows }) => (
+                    <div key={g} className="mt-3">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">{DOC_GROUP_LABEL[g]}</p>
+                        <ul className="mt-1 divide-y divide-gray-50">
+                            {rows.map((x) => (
+                                <li key={x.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                                    <div className="min-w-0">
+                                        <p className="truncate font-medium text-gray-800">{x.label}</p>
+                                        <p className="text-[11px] text-gray-400">{x.status === 'verified' ? 'Verified' : x.status === 'failed' ? 'Rejected' : x.status === 'pending' ? 'Verification pending' : 'Uploaded'}{x.uploaded_at ? ` · ${fmtDateTime(x.uploaded_at)}` : ''}</p>
+                                    </div>
+                                    {x.href ? (
+                                        <div className="flex shrink-0 gap-1.5">
+                                            <a href={x.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"><ExternalLink className="h-3.5 w-3.5" /> View</a>
+                                            <a href={x.href} download className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-semibold text-[#0047AB] hover:bg-blue-50"><Download className="h-3.5 w-3.5" /> Download</a>
+                                        </div>
+                                    ) : <span className="shrink-0 text-[11px] text-gray-400">{x.locked ? 'Not uploaded by you — opens for iTarang only' : 'Not available'}</span>}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ))}
+            </Card>
+        </div>
+    );
+}
+
 function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
     const v = d.verification; const p = d.plan;
     const [busy, setBusy] = useState(false);
@@ -204,11 +263,12 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                     <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><ShieldCheck className="h-4 w-4 text-[#0047AB]" /> Credit report</h3>
                     <div className="mt-4 flex items-center gap-5"><ScoreRing score={v?.credit_score ?? null} />
                         <div className="text-sm text-gray-600">
-                            <p className="font-semibold text-gray-900">{v?.credit_report_status === 'success' ? 'Report received' : v?.credit_report_status === 'failed' ? 'Report failed' : v?.credit_report_status === 'running' ? 'Running…' : 'Not run yet'}</p>
+                            <p className="font-semibold text-gray-900">{v?.credit_report_status === 'done' || v?.credit_report_status === 'success' ? 'Report received' : v?.credit_report_status === 'failed' ? 'Report failed' : v?.credit_report_status === 'running' ? 'Running…' : 'Not run yet'}</p>
                             <p className="mt-1 text-xs">{v?.credit_report_mode === 'auto' ? 'Runs automatically once consent + wallet are in.' : 'iTarang runs it by hand for your dealership.'}</p>
                             {v?.credit_report_run_at && <p className="mt-1 text-xs text-gray-400">{fmtDateTime(v.credit_report_run_at)}{v.credit_report_runs > 1 ? ` · ${v.credit_report_runs} runs` : ''}</p>}
                             {v?.credit_report_error && <p className="mt-1 text-xs text-rose-600">{v.credit_report_error}</p>}
                             <p className="mt-2 text-xs text-gray-400">Charged {money(d.prices.processing_charge)} once, on success.</p>
+                            {d.credit_report_download && <a href={`/api/dealer/other-finance/files/${p.id}/credit-report`} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-[#0047AB] hover:bg-blue-50"><Download className="h-3.5 w-3.5" /> Download credit report</a>}
                         </div>
                     </div>
                 </Card>
@@ -219,8 +279,8 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                         <ul className="mt-3 space-y-2">
                             {d.doc_results.map((r) => (
                                 <li key={r.doc_type} className="flex items-start gap-2 text-sm">
-                                    {r.status === 'ok' ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> : r.status === 'skipped' ? <Clock className="mt-0.5 h-4 w-4 text-gray-400" /> : <XCircle className="mt-0.5 h-4 w-4 text-rose-500" />}
-                                    <div><span className="font-medium text-gray-800">{r.label}</span><span className={`ml-2 text-xs ${r.status === 'ok' ? 'text-emerald-700' : r.status === 'skipped' ? 'text-gray-500' : 'text-rose-600'}`}>{r.status === 'ok' ? 'received' : r.status}</span>{r.reason && <p className="text-xs text-gray-500">{r.reason}</p>}</div>
+                                    {r.status === 'verified' || r.status === 'ok' ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> : r.status === 'skipped' ? <Clock className="mt-0.5 h-4 w-4 text-gray-400" /> : <XCircle className="mt-0.5 h-4 w-4 text-rose-500" />}
+                                    <div><span className="font-medium text-gray-800">{r.label}</span><span className={`ml-2 text-xs ${r.status === 'verified' || r.status === 'ok' ? 'text-emerald-700' : r.status === 'skipped' || r.status === 'pending' ? 'text-gray-500' : 'text-rose-600'}`}>{r.status === 'verified' ? 'verified' : r.status === 'ok' ? 'received' : r.status === 'pending' ? 'received — verification pending' : r.status}</span>{r.reason && <p className="text-xs text-gray-500">{r.reason}</p>}</div>
                                 </li>
                             ))}
                         </ul>
@@ -241,16 +301,18 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                                 <ul className="text-xs text-gray-600">{d.condition?.min_down_pct ? <li>• Down payment at least {d.condition.min_down_pct}%</li> : null}{d.condition?.max_tenure ? <li>• Tenure up to {d.condition.max_tenure} months</li> : null}{d.condition?.max_loan ? <li>• Loan up to {money(d.condition.max_loan)}</li> : null}</ul>
                             ) : null}
                             {v.decision_reason && v.decision !== 'ask_document' && <p className="text-gray-600">{v.decision_reason}</p>}
-                            <p className="text-xs text-gray-400">{fmtDateTime(v.decided_at)}</p>
+                            <p className="text-xs text-gray-400">{fmtDateTime(v.decided_at)}{v.decided_by_name ? ` · ${v.decided_by_name === 'System' ? 'automatic' : v.decided_by_name}` : ''}</p>
                         </div>
                     )}
                 </Card>
             </div>
 
-            {d.blockers.length > 0 && (
+            <VerificationDetails d={d} />
+
+            {d.blockers.filter((b) => b.code !== 'rerun_window').length > 0 && (
                 <Card className="p-5">
                     <h3 className="text-sm font-bold text-gray-900">What is holding the file</h3>
-                    <ul className="mt-2 space-y-1.5">{d.blockers.map((b) => <li key={b.code} className="flex items-start gap-2 text-sm text-gray-700"><AlertTriangle className="mt-0.5 h-4 w-4 text-amber-500" />{b.message}</li>)}</ul>
+                    <ul className="mt-2 space-y-1.5">{d.blockers.filter((b) => b.code !== 'rerun_window').map((b) => <li key={b.code} className="flex items-start gap-2 text-sm text-gray-700"><AlertTriangle className="mt-0.5 h-4 w-4 text-amber-500" />{b.message}</li>)}</ul>
                     {p.status === 'checks_pending' && <Btn className="mt-3" variant="secondary" size="sm" onClick={recheck} loading={busy}><RefreshCw className="h-3.5 w-3.5" /> Re-check now</Btn>}
                 </Card>
             )}

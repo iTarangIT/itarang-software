@@ -6,8 +6,10 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dealerWalletLedger, leads, otherFinanceInstallments, otherFinancePayments, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { creditReportBlockers } from "./credit-report";
-import { getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
+import { PRE_DECISION_STATUSES, computeDocResults, getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
+import { fileDocuments, forViewer, type FileDocument, type VerificationCardView } from "./file-documents";
 import { hasFullAccess } from "./plan-rules";
+import type { FileUser } from "@/lib/storage/fileAuthz";
 import { ageRows, progressOf, type AgedRow, type FileProgress, type InstallmentRow, type PaymentRow } from "./payments";
 import { accessState, type AccessState } from "./access-rules";
 import { effectivePrices, getDealerConfig, type EffectivePrices } from "./settings";
@@ -183,11 +185,30 @@ export interface FileDetail {
   access: AccessState;
   open_device_request: { id: string; type: string; status: string; expires_at: Date; created_at: Date } | null;
   immobilised: boolean;
+  /** Every uploaded document (download links) + each verification card result. */
+  documents: FileDocument[];
+  cards: VerificationCardView[];
+  credit_report_download: boolean;
 }
 
-export async function fileDetail(planId: string): Promise<FileDetail> {
-  const plan = await requirePlan(planId);
-  const [verification, [file], schedule, payments, ledger, prices, wallet] = await Promise.all([
+export async function fileDetail(planId: string, viewer: FileUser | null = null): Promise<FileDetail> {
+  let plan = await requirePlan(planId);
+  // Documents are a live view, not the snapshot from when the report ran: a
+  // file waiting on a decision re-checks (and auto-approves once clean); an
+  // earlier file just re-reads the list. No wallet / report side effects here.
+  let liveDocs: DocResult[] | null = null;
+  try {
+    if (plan.status === "needs_decision") {
+      const { advanceFile } = await import("./files");
+      await advanceFile(planId, { trigger: "poll" });
+      plan = await requirePlan(planId);
+    } else if ((PRE_DECISION_STATUSES as readonly string[]).includes(plan.status)) {
+      liveDocs = await computeDocResults(plan.lead_id, await getDealerConfig(plan.dealer_code));
+    }
+  } catch (err) {
+    console.warn("[other-finance] live document check failed:", err instanceof Error ? err.message : err);
+  }
+  const [verification, [file], schedule, payments, ledger, prices, wallet, kyc] = await Promise.all([
     getVerification(planId),
     fileRows([plan]),
     db.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, planId)).orderBy(asc(otherFinanceInstallments.seq)),
@@ -195,6 +216,10 @@ export async function fileDetail(planId: string): Promise<FileDetail> {
     db.select().from(dealerWalletLedger).where(and(eq(dealerWalletLedger.plan_id, planId))).orderBy(desc(dealerWalletLedger.created_at)),
     effectivePrices(plan.dealer_code),
     getOrCreateDealerWallet(plan.dealer_code),
+    fileDocuments(plan.lead_id).catch((err) => {
+      console.warn("[other-finance] file documents failed:", err instanceof Error ? err.message : err);
+      return { documents: [] as FileDocument[], cards: [] as VerificationCardView[] };
+    }),
   ]);
   const openReq = ["active", "closed"].includes(plan.status)
     ? await import("./device-requests").then((m) => m.openRequestFor(planId)).catch(() => null)
@@ -208,7 +233,7 @@ export async function fileDetail(planId: string): Promise<FileDetail> {
     file,
     plan,
     verification,
-    doc_results: ((verification?.doc_results as DocResult[] | null) ?? []),
+    doc_results: liveDocs ?? ((verification?.doc_results as DocResult[] | null) ?? []),
     schedule: ageRows(schedule, prices.overdue_days),
     payments,
     ledger,
@@ -219,5 +244,8 @@ export async function fileDetail(planId: string): Promise<FileDetail> {
     access: accessState(plan),
     open_device_request: openReq ? { id: openReq.id, type: openReq.type, status: openReq.status, expires_at: openReq.expires_at, created_at: openReq.created_at } : null,
     immobilised: !!(plan.immobilised_at && (!plan.mobilised_at || plan.immobilised_at > plan.mobilised_at)),
+    documents: await forViewer(plan.lead_id, kyc.documents, viewer),
+    cards: kyc.cards,
+    credit_report_download: verification?.credit_report_status === "done",
   };
 }
