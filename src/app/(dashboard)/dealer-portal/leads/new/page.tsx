@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, X, AlertCircle, Scan, Info, ChevronDown, Loader2, ShieldCheck, UserPlus, ArrowRight } from 'lucide-react';
+import { X, AlertCircle, Scan, Info, ChevronDown, Loader2, ShieldCheck, UserPlus, ArrowRight } from 'lucide-react';
 import { useIndiaLocationData } from '@/lib/location/useIndiaLocationData';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -18,7 +18,6 @@ import {
     VEHICLE_CATEGORIES, isFinanceMethod, isCashMethod,
 } from '@/components/dealer-portal/lead-wizard/constants';
 import ProductSelector, {
-    EMPTY_PRODUCT_SELECTION,
     type ProductSelectorValue,
 } from '@/components/dealer-portal/lead-wizard/ProductSelector';
 import LeadWorkNote from '@/components/dealer-portal/lead-wizard/LeadWorkNote';
@@ -72,7 +71,6 @@ const FIELD_LABELS: Record<string, string> = {
     city: 'City',
     permanent_address: 'Permanent Address',
     product_category_id: 'Product Category',
-    primary_product_id: 'Product',
     vehicle_rc: 'Vehicle Reg. Number',
     vehicle_ownership: 'Vehicle Ownership',
     vehicle_owner_name: 'Vehicle Owner Name',
@@ -133,6 +131,10 @@ function NewLeadWizardContent() {
     const [isModified, setIsModified] = useState(false);
 
     const [formData, setFormData] = useState<any>(emptyFormData);
+    // Extra-product rows are no longer edited on this form (8 Dec 2026 — the
+    // product is chosen on Step 4 / 5). A lead loaded for editing still carries
+    // its old rows through every save untouched, since the API replaces the
+    // lead's rows with whatever this array holds.
     const [additionalProducts, setAdditionalProducts] = useState<ProductSelectorValue[]>([]);
 
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -408,7 +410,6 @@ function NewLeadWizardContent() {
         if (!formData.dob) e.dob = 'Required';
         else if (calculateAge(formData.dob) < 18) e.dob = 'Must be 18+';
         if (!formData.product_category_id) e.product_category_id = 'Required';
-        if (!formData.primary_product_id) e.primary_product_id = 'Required';
         if (!formData.current_address || formData.current_address.trim().length < 20) e.current_address = 'Minimum 20 characters required';
         if (formData.permanent_address && formData.permanent_address.trim().length < 20) e.permanent_address = 'Minimum 20 characters required';
 
@@ -901,9 +902,8 @@ function NewLeadWizardContent() {
                         <div className="lg:col-span-2">
                             <SectionCard title="Product Details">
                                 <div className="space-y-6">
-                                    {/* Primary product — 3-level cascade: Asset Type → Category → Product. */}
+                                    {/* Asset Type → Category. The product itself is picked on Step 4 / 5. */}
                                     <ProductSelector
-                                        showSerials
                                         value={{
                                             asset_type: formData.asset_type ?? '',
                                             category_id: formData.product_category_id ?? '',
@@ -932,37 +932,8 @@ function NewLeadWizardContent() {
                                             });
                                             setIsModified(true);
                                         }}
-                                        errors={{ category: errors.product_category_id, product: errors.primary_product_id }}
-                                        onOrderFromOem={() => router.push('/dealer-portal/oem-orders/new')}
+                                        errors={{ category: errors.product_category_id }}
                                     />
-
-                                    {/* Additional products — each row is its own independent cascade. */}
-                                    {additionalProducts.map((ap, idx) => (
-                                        <ProductSelector
-                                            key={idx}
-                                            label={`Additional Product ${idx + 1}`}
-                                            value={ap}
-                                            onChange={v => {
-                                                setAdditionalProducts(prev => prev.map((row, i) => (i === idx ? v : row)));
-                                                setIsModified(true);
-                                            }}
-                                            onRemove={() => {
-                                                setAdditionalProducts(prev => prev.filter((_, i) => i !== idx));
-                                                setIsModified(true);
-                                            }}
-                                        />
-                                    ))}
-
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setAdditionalProducts(prev => [...prev, { ...EMPTY_PRODUCT_SELECTION }]);
-                                            setIsModified(true);
-                                        }}
-                                        className="flex items-center gap-2 text-sm font-bold text-[#0047AB] hover:text-[#003580] transition-colors px-1"
-                                    >
-                                        <Plus className="w-4 h-4" /> Add Another Product
-                                    </button>
                                 </div>
                             </SectionCard>
                         </div>

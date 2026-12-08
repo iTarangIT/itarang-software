@@ -6,7 +6,18 @@
 // add up. A check is evaluated on every row and is never hidden: a failing one
 // shows as "Breaks" with the row that broke it.
 
-export const ANALYSIS_IDS = ["lead_sources", "ai_score", "meetings", "cohorts", "turnaround", "ai_outcomes"] as const;
+export const ANALYSIS_IDS = [
+    "lead_sources",
+    "ai_score",
+    "meetings",
+    "cohorts",
+    "turnaround",
+    "ai_outcomes",
+    // 8 Dec 2026 (Kartik → Rushikesh): two plain reports for the Admin and
+    // CEO review of the sales team — see analysesActivity.ts.
+    "daily_activity",
+    "target_achievement",
+] as const;
 export type AnalysisId = (typeof ANALYSIS_IDS)[number];
 
 export function isAnalysisId(v: string | null | undefined): v is AnalysisId {
@@ -137,8 +148,13 @@ export function isGridAnalysis(id: string): id is GridAnalysisId {
 export interface GridColumn {
     key: string;
     label: string;
-    /** text = the row label; count; days (one decimal); pct (0–100, one decimal). */
-    kind: "text" | "count" | "days" | "pct";
+    /**
+     * text = the row label; count; days (one decimal); pct (0–100, one
+     * decimal); money (₹, Indian grouping, no decimals); num (up to one
+     * decimal, for a pro-rata target such as 12.5); fmt (a number the server
+     * already wrote as words — ₹ or a unit per row — shown right-aligned).
+     */
+    kind: "text" | "count" | "days" | "pct" | "money" | "num" | "fmt";
     hint?: string;
 }
 
@@ -156,15 +172,70 @@ export interface GridResult {
 /** One cell as the table prints it. */
 export function gridCell(v: string | number | null | undefined, kind: GridColumn["kind"]): string {
     if (v == null || v === "") return "—";
-    if (kind === "text") return String(v);
+    if (kind === "text" || kind === "fmt") return String(v);
     const x = Number(v);
     if (!Number.isFinite(x)) return "—";
     if (kind === "count") return fmtNum(x);
     if (kind === "pct") return `${x.toFixed(1)}%`;
+    if (kind === "money") return `₹${fmtNum(Math.round(x))}`;
+    if (kind === "num") return Number.isInteger(x) ? fmtNum(x) : x.toFixed(1);
     return x.toFixed(1);
 }
 
-export type AnalysisResult = LeadSourcesResult | AiScoreResult | MeetingsResult | GridResult;
+// ── Table reports (8 Dec 2026: daily activity, target achievement) ──────────
+
+/**
+ * The analyses that are plain REPORTS: one or more tables, each with its own
+ * columns, rows and total, downloadable as one Excel file (a sheet per table)
+ * or CSV. Kartik's ask (8 Dec): "a simple report, not a dashboard".
+ */
+export const TABLE_ANALYSES = ["daily_activity", "target_achievement"] as const;
+export type TableAnalysisId = (typeof TABLE_ANALYSES)[number];
+
+export function isTableAnalysis(id: string): id is TableAnalysisId {
+    return (TABLE_ANALYSES as readonly string[]).includes(id);
+}
+
+/** How the rows of the Daily activity report are grouped. */
+export const ACTIVITY_GROUPS = ["date", "person"] as const;
+export type ActivityGroup = (typeof ACTIVITY_GROUPS)[number];
+
+export interface ReportTable {
+    key: string;
+    title: string;
+    /** One line under the title saying what the rows are. */
+    note?: string;
+    columns: GridColumn[];
+    rows: GridRow[];
+    total: GridRow | null;
+    /** Shown when there are no rows. */
+    empty?: string;
+}
+
+export interface ReportPerson {
+    id: string;
+    name: string;
+    role: string | null;
+    inactive: boolean;
+}
+
+export interface TablesResult {
+    kind: "tables";
+    /** The activity days the report covers (inclusive IST days). */
+    period: AnalysisPeriod;
+    /** YYYY-MM — the month whose targets the report reads (the period's end month). */
+    target_month: string;
+    /** The target month's working days, from the office calendar. */
+    working_days: { total: number; elapsed: number };
+    /** The filters the server applied, echoed back. */
+    filters: { team: "all" | "field" | "inside"; person: string | null; group?: ActivityGroup };
+    tables: ReportTable[];
+    checks: AnalysisCheck[];
+    /** Everyone the Person filter can pick (the sales team, plus anyone with activity or a target). */
+    people: ReportPerson[];
+}
+
+export type AnalysisResult = LeadSourcesResult | AiScoreResult | MeetingsResult | GridResult | TablesResult;
 
 // ── Catalogue (the cards) ───────────────────────────────────────────────────
 
@@ -177,8 +248,11 @@ export interface AnalysisMeta {
     cadence: string;
     who: string;
     dlLabel: string;
-    /** The Data downloads dataset the "Download these …" button opens. */
-    dataset: "leads" | "visits";
+    /**
+     * The Data downloads dataset the "Download these …" button opens — or
+     * "report" when the button downloads this analysis itself as Excel.
+     */
+    dataset: "leads" | "visits" | "report";
     periodLabel: string;
     note: string;
     links: { from: string; to: string }[];
@@ -301,6 +375,50 @@ export const ANALYSES: AnalysisMeta[] = [
         links: [
             { from: "13 Oct call (A24)", to: "How AI score accuracy is measured" },
             { from: "AI score accuracy", to: "Converted vs lost by band" },
+        ],
+    },
+    {
+        id: "daily_activity",
+        name: "Daily activity",
+        tag: "NEW",
+        decides: "Whether the sales team did the day's work: every activity by date, against the targets the CEO set.",
+        basis: "the day the activity happened",
+        cadence: "daily / weekly review",
+        who: "CEO, Admin, Sales Head",
+        dlLabel: "Download this report (Excel)",
+        dataset: "report",
+        periodLabel: "Activity days",
+        note:
+            "One row per day (or per day and person): visits, dealers visited, fresh and new-to-iTarang visits, calls, dealers called, quotes raised, Hot leads handed to the field, " +
+            "scrap deals, conversions, lost leads and dealers onboarded — counted exactly as the Sales dashboard counts them, so the total row ties to it. " +
+            "Days the office is closed are marked. The target table below reads the month's targets in force (CEO target + Sales Head stretch, posted and sent — never a CEO draft) " +
+            "and spreads each over the month's working days, so a day's target is the monthly figure ÷ working days. Revenue, batteries sold and KYC appear month to date only: they are credited by invoice date, not by a day's activity.",
+        links: [
+            { from: "8 Dec call (Kartik)", to: "Report 1 — date-wise activity against target" },
+            { from: "Old \"Daily Activity\" report", to: "Replaced by this" },
+            { from: "Sales dashboard · Team performance", to: "The same people and the same counts, by day" },
+        ],
+    },
+    {
+        id: "target_achievement",
+        name: "Target achievement",
+        tag: "NEW",
+        decides: "Who is on, ahead of or behind their target this month, metric by metric, and what they completed to get there.",
+        basis: "the target month",
+        cadence: "monthly",
+        who: "CEO, Admin, Sales Head",
+        dlLabel: "Download this report (Excel)",
+        dataset: "report",
+        periodLabel: "Target month",
+        note:
+            "Targets come from Admin › Targets: the version in force for the month (CEO target + Sales Head stretch), only once posted by the CEO and sent to the member. " +
+            "A CEO draft or a removed target is never shown. Target to date spreads the monthly figure over the office calendar's working days; a per-day metric (calls per day) compares the daily average instead. " +
+            "Actuals are the Sales dashboard's month-to-date numbers for the same person; where the CRM cannot count a metric yet, it says \"not measured\" rather than 0. " +
+            "The Activities table lists what each person completed in the month whether or not it carries a target.",
+        links: [
+            { from: "8 Dec call (Kartik)", to: "Report 2 — target vs actual per person" },
+            { from: "Admin › Targets", to: "Where the targets are set, posted and sent" },
+            { from: "Sales dashboard · Team performance", to: "Team roll-up of the same targets" },
         ],
     },
 ];

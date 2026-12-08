@@ -55,8 +55,10 @@ export function ReportsView({ viewerRole }: { viewerRole: string }) {
     const [section, setSection] = useState<Section>(
         sections.find((s) => s.id === asked)?.id ?? sections[0]?.id ?? "analyses",
     );
-    const [tab, setTab] = useState<Tab>(canCatalogue ? "daily_activity" : "funnel");
-    const type: ReportType = tab === "funnel" ? "daily_activity" : tab;
+    // 8 Dec 2026: Daily Activity moved to Reports › Analyses, so the first
+    // catalogue report still here opens by default.
+    const [tab, setTab] = useState<Tab>(canCatalogue ? "lead_funnel" : "funnel");
+    const type: ReportType = tab === "funnel" ? "lead_funnel" : tab;
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
 

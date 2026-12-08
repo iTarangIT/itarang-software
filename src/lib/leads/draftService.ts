@@ -250,7 +250,7 @@ export async function commitLeadDraft(
   const age = new Date().getFullYear() - new Date(lead.dob).getFullYear();
   if (age < 18) return { ok: false, error: "Customer must be at least 18." };
   if (!lead.product_category_id) return { ok: false, error: "Product category is required." };
-  if (!lead.primary_product_id) return { ok: false, error: "Product is required." };
+  // primary_product_id is not required here (8 Dec 2026) — chosen on Step 4 / 5.
   if (!lead.interest_level) return { ok: false, error: "Interest level is required." };
   // Email is optional — only its format is checked when one was captured.
   const email = (lead.owner_email || "").trim();
