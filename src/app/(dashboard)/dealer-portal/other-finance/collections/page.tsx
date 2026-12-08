@@ -25,7 +25,7 @@ function CollectionsInner() {
     return (
         <div className="space-y-6">
             <div>
-                <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other Finance</Link> / Collections</nav>
+                <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other/Self Finance</Link> / Collections</nav>
                 <h1 className="mt-1 text-2xl font-bold text-gray-900">Collections</h1>
                 <p className="mt-1 text-sm text-gray-500">Who owes what, and when. Tap Record when a customer pays.</p>
             </div>

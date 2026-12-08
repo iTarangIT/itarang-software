@@ -663,7 +663,7 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         {
           // E-404 — Other Finance prices and rules (processing / disbursal charge, N days…).
           id: "sh-other-finance-settings",
-          label: "Other Finance settings",
+          label: "Other/Self Finance settings",
           icon: HandCoins,
           href: "/admin/settings/other-finance",
         },
@@ -712,7 +712,7 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         {
           // E-404 — Other Finance: dealer wallets, switches, EMI book.
           id: "other-finance-admin",
-          label: "Other Finance",
+          label: "Other/Self Finance",
           icon: HandCoins,
           href: "/admin/other-finance",
         },
@@ -737,6 +737,9 @@ function reportsNav(idPrefix: "ceo" | "admin" | "sh") {
         { id: `${idPrefix}-analysis-lead-sources`, label: "Lead sources", icon: BarChart3, href: "/reports?analysis=lead_sources" },
         { id: `${idPrefix}-analysis-ai-score`, label: "AI score accuracy", icon: BarChart3, href: "/reports?analysis=ai_score" },
         { id: `${idPrefix}-analysis-meetings`, label: "Meetings", icon: BarChart3, href: "/reports?analysis=meetings" },
+        // 8 Dec 2026 (Kartik): the two plain sales-team reports.
+        { id: `${idPrefix}-analysis-daily-activity`, label: "Daily activity", icon: BarChart3, href: "/reports?analysis=daily_activity" },
+        { id: `${idPrefix}-analysis-target-achievement`, label: "Target achievement", icon: BarChart3, href: "/reports?analysis=target_achievement" },
       ],
     },
     { id: `${idPrefix}-data-downloads`, label: "Data downloads", icon: Download, href: "/reports?section=downloads" },
@@ -1898,7 +1901,7 @@ const roleNavigation: Record<string, any[]> = {
         {
           // E-404 — Other Finance prices and rules.
           id: "admin-other-finance-settings",
-          label: "Other Finance settings",
+          label: "Other/Self Finance settings",
           icon: HandCoins,
           href: "/admin/settings/other-finance",
         },
@@ -1972,7 +1975,7 @@ const roleNavigation: Record<string, any[]> = {
         {
           // E-404 — Other Finance: dealer wallets, switches, EMI book.
           id: "other-finance-admin",
-          label: "Other Finance",
+          label: "Other/Self Finance",
           icon: HandCoins,
           href: "/admin/other-finance",
         },
@@ -2639,7 +2642,7 @@ const roleNavigation: Record<string, any[]> = {
           // E-404 (7 Dec 2026) — Other Finance: the dealer finances the customer,
           // iTarang verifies and keeps the EMI book. Dealer home (wallet + files).
           id: "other-finance",
-          label: "Other Finance",
+          label: "Other/Self Finance",
           icon: HandCoins,
           href: "/dealer-portal/other-finance",
         },

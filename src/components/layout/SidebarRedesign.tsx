@@ -173,7 +173,7 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
             { id: "loan-products", label: "Loan products" },
             // E-404 (7 Dec) — Other Finance: dealer wallets, switches, EMI book.
             // Here (closed by default) so the ID 90 default line count holds.
-            { id: "other-finance-admin", label: "Other Finance", isNew: true },
+            { id: "other-finance-admin", label: "Other/Self Finance", isNew: true },
             {
                 node: "Loan calculator",
                 children: [
@@ -278,7 +278,7 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
                 ],
             },
             ...both("loan-product-defaults"),
-            ...bothAs("other-finance-settings", { label: "Other Finance", isNew: true }),
+            ...bothAs("other-finance-settings", { label: "Other/Self Finance", isNew: true }),
             ...both("nbfc-settings"),
             ...both("whatsapp-settings"),
             ...both("gdrive-mirror"),
@@ -398,7 +398,7 @@ export const NAV_LAYOUTS: Record<string, Layout> = {
                     { id: "loan-products", label: "Loan products" },
                     { id: "nbfc-ecosystem", label: "Ecosystem overview" },
                     // E-404 (7 Dec) — Other Finance wallets / EMI book (read + decide).
-                    { id: "other-finance-admin", label: "Other Finance", isNew: true },
+                    { id: "other-finance-admin", label: "Other/Self Finance", isNew: true },
                 ],
             },
             { section: "BATTERY LIFECYCLE", items: [BUYBACK, { id: "intellicar", label: "IoT dashboard" }] },

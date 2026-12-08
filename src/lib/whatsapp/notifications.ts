@@ -259,7 +259,7 @@ export async function sendFinanceActivatedWhatsApp(
       `✅ *Financing is now enabled, ${p.dealerName}!*\n\n` +
       `Your dealer agreement for *${p.companyName}* is signed, and financing is ` +
       `now active on your account (*${p.dealerCode}*).\n\n` +
-      `You can now choose *iTarang Finance* or *Other Finance* as the payment ` +
+      `You can now choose *iTarang Finance* or *Other/Self Finance* as the payment ` +
       `method when you create a new lead here on WhatsApp — just send *hi* and ` +
       `tap *🆕 New Lead*.\n\n` +
       (p.signedAgreementUrl

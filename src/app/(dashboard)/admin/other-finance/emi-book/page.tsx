@@ -76,7 +76,7 @@ export default function EmiBookPage() {
     <div className="px-6 md:px-8 py-6 space-y-6 max-w-[1300px]">
       <Link href="/admin/other-finance" className="inline-flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-[#0047AB]"><ArrowLeft className="h-3.5 w-3.5" /> Dealer wallets</Link>
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2"><BookOpen className="h-6 w-6 text-[#0047AB]" /> Other Finance · EMI book</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-900 flex items-center gap-2"><BookOpen className="h-6 w-6 text-[#0047AB]" /> Other/Self Finance · EMI book</h1>
         <p className="mt-1 text-sm text-gray-500">Every dealer-managed instalment plan and where it stands. The dealer records payments; iTarang only watches — and can reverse a wrong entry.</p>
       </header>
 
@@ -100,7 +100,7 @@ export default function EmiBookPage() {
       </div>
 
       {!data ? <Skeleton rows={6} /> : data.rows.length === 0 ? (
-        <Empty title="No plans match" hint="Plans appear here once a dealer dispatches a battery on an approved Other Finance file." icon={<BookOpen className="h-12 w-12" />} />
+        <Empty title="No plans match" hint="Plans appear here once a dealer dispatches a battery on an approved Other/Self Finance file." icon={<BookOpen className="h-12 w-12" />} />
       ) : (
         <div className="overflow-x-auto rounded-[20px] border border-gray-100 bg-white shadow-sm">
           <table className="min-w-full text-sm">

@@ -167,11 +167,11 @@ export default function OtherFinanceTab() {
       </div>
 
       {notSetUp ? (
-        <Empty title="Other Finance is not set up on this database" hint="Migration E-404 has not been applied here." icon={<FileSearch className="h-12 w-12" />} />
+        <Empty title="Other/Self Finance is not set up on this database" hint="Migration E-404 has not been applied here." icon={<FileSearch className="h-12 w-12" />} />
       ) : rows === null ? (
         <Skeleton rows={6} />
       ) : rows.length === 0 ? (
-        <Empty title={tab === "open" ? "No open Other Finance files" : "Nothing here yet"} hint="Files appear once a dealer's customer completes consent on an Other Finance lead." icon={<FileSearch className="h-12 w-12" />} />
+        <Empty title={tab === "open" ? "No open Other/Self Finance files" : "Nothing here yet"} hint="Files appear once a dealer's customer completes consent on an Other/Self Finance lead." icon={<FileSearch className="h-12 w-12" />} />
       ) : (
         <OfFilesTable rows={rows} />
       )}

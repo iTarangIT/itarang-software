@@ -54,7 +54,7 @@ async function bell(input: {
       title: input.title,
       message: input.message,
       leadId: input.leadId,
-      stage: "Other Finance",
+      stage: "Other/Self Finance",
       to,
       email: input.email,
       data: { feature: "other_finance", ...(input.data ?? {}) },
@@ -84,7 +84,7 @@ export async function notifyFileSubmitted(plan: PlanLike, opts: { mode: "auto" |
   const { customer } = await leadBits(plan.lead_id);
   await bell({
     type: "other_finance.submitted",
-    title: `Other Finance file ${plan.file_no} submitted`,
+    title: `Other/Self Finance file ${plan.file_no} submitted`,
     message:
       opts.mode === "auto"
         ? `${customer}'s file is in. Documents are being checked and the credit report runs automatically.`
@@ -284,14 +284,14 @@ export async function notifyDueDigest(
   if (anchor) {
     await bell({
       type: "other_finance.digest",
-      title: "Other Finance · today's collections",
+      title: "Other/Self Finance · today's collections",
       message: lines.join(" · "),
       leadId: anchor,
       dealerHref: "/dealer-portal/other-finance/collections",
       email: true,
       data: { dealer_code: dealerCode, due_today: digest.due_today.length, overdue: digest.overdue.length },
     });
-    await dealerWhatsApp(anchor, `📅 *Other Finance — today*\n\n${lines.join("\n")}\n\n${names.join("\n")}\n\nTap *Record EMI* when a customer pays.`, "collections due today");
+    await dealerWhatsApp(anchor, `📅 *Other/Self Finance — today*\n\n${lines.join("\n")}\n\n${names.join("\n")}\n\nTap *Record EMI* when a customer pays.`, "collections due today");
   }
 }
 
@@ -317,7 +317,7 @@ export async function notifyDeviceRequestRaised(
       title: `${what} request · ${ctx.customer} · ${req.battery_serial ?? plan.file_no}`,
       message: `${ctx.dealer} asks to switch ${req.type} battery ${req.battery_serial ?? ""} (${REASON_WORDS[req.reason] ?? req.reason}; ${ev}). Expires ${fmtD(req.expires_at)}.`,
       leadId: plan.lead_id,
-      stage: "Other Finance",
+      stage: "Other/Self Finance",
       email: true,
       to: [
         toLeadDealer(plan.lead_id, { href: "/dealer-portal/other-finance/device-requests", title: `${what} request sent to the Sales Head`, message: `We will message you the result. It expires in 24 h if not actioned.`, email: false }),
@@ -412,7 +412,7 @@ export async function notifyBatteryAlert(plan: PlanLike, p: { customer: string; 
 export async function notifyStatementReady(dealerCode: string, month: string, label: string, total: number) {
   const [p] = await db.select({ lead_id: otherFinancePlansRef.lead_id }).from(otherFinancePlansRef).where(eq(otherFinancePlansRef.dealer_code, dealerCode)).orderBy(desc(otherFinancePlansRef.created_at)).limit(1);
   if (!p) return;
-  await bell({ type: "other_finance.statement", title: `Statement ready · ${label}`, message: `Your Other Finance wallet statement for ${label} is ready (${rupees(total)} incl. GST).`, leadId: p.lead_id, dealerHref: `/dealer-portal/other-finance/wallet?month=${month}`, email: true, data: { dealer_code: dealerCode, month } });
+  await bell({ type: "other_finance.statement", title: `Statement ready · ${label}`, message: `Your Other/Self Finance wallet statement for ${label} is ready (${rupees(total)} incl. GST).`, leadId: p.lead_id, dealerHref: `/dealer-portal/other-finance/wallet?month=${month}`, email: true, data: { dealer_code: dealerCode, month } });
 }
 
 /** Auto-recharge fired (Phase 3). */
@@ -428,5 +428,5 @@ export async function notifyAutoRecharge(dealerCode: string, amount: number, ok:
     email: true,
     data: { dealer_code: dealerCode, amount },
   });
-  await dealerWhatsApp(p.lead_id, ok ? `🔁 *Auto-recharge ${rupees(amount)} started* — your wallet fell below its threshold. It is credited when the bank confirms.` : `⚠️ *Auto-recharge failed* — the mandate debit was refused. Recharge by hand from *Other Finance → Wallet*.`, "wallet");
+  await dealerWhatsApp(p.lead_id, ok ? `🔁 *Auto-recharge ${rupees(amount)} started* — your wallet fell below its threshold. It is credited when the bank confirms.` : `⚠️ *Auto-recharge failed* — the mandate debit was refused. Recharge by hand from *Other/Self Finance → Wallet*.`, "wallet");
 }

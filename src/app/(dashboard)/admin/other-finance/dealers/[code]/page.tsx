@@ -110,7 +110,7 @@ export default function OtherFinanceDealerPage() {
             {s.dealer.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" /> {s.dealer.phone}</span>}
           </p>
         </div>
-        <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${s.config.enabled ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{s.config.enabled ? "Other Finance ON" : "Other Finance OFF"}</span>
+        <span className={`ml-auto rounded-full px-3 py-1 text-xs font-bold ${s.config.enabled ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{s.config.enabled ? "Other/Self Finance ON" : "Other/Self Finance OFF"}</span>
       </header>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -119,7 +119,7 @@ export default function OtherFinanceDealerPage() {
             <h2 className="text-sm font-bold text-gray-900">Switches</h2>
             <ul className="mt-3 divide-y divide-gray-50">
               {[
-                ["enabled", "Other Finance enabled", "The dealer sees “Other Finance” as a payment method and can open files."],
+                ["enabled", "Other/Self Finance enabled", "The dealer sees “Other/Self Finance” as a payment method and can open files."],
                 ["auto_credit_report", "Automatic credit report", "Run the credit report as soon as documents + consent are in (and the wallet covers it). Off = Admin presses Run."],
                 ["auto_approve", "Auto-approve clean files", "Approve without a human when every document is in and the score clears the minimum."],
                 ["customer_reminders", "EMI reminders to the customer", "SMS reminders before each due date (needs the DLT template)."],
@@ -216,7 +216,7 @@ export default function OtherFinanceDealerPage() {
 
       <section className="space-y-3">
         <h2 className="text-sm font-bold text-gray-900">Files ({s.files.length})</h2>
-        {s.files.length === 0 ? <p className="rounded-[20px] border border-gray-100 bg-white px-5 py-8 text-center text-sm text-gray-400">No Other Finance files for this dealer yet.</p> : <OfFilesTable rows={fileRows} showDealer={false} />}
+        {s.files.length === 0 ? <p className="rounded-[20px] border border-gray-100 bg-white px-5 py-8 text-center text-sm text-gray-400">No Other/Self Finance files for this dealer yet.</p> : <OfFilesTable rows={fileRows} showDealer={false} />}
       </section>
     </div>
   );

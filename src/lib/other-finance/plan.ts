@@ -208,7 +208,7 @@ export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<
     const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
     await recordKycEvent({
       leadId: plan.lead_id,
-      action: `Other Finance · Plan confirmed by OTP and battery ${plan.battery_serial} dispatched — ${schedule.rows.length} EMIs of ₹${schedule.emi.toLocaleString("en-IN")}`,
+      action: `Other/Self Finance · Plan confirmed by OTP and battery ${plan.battery_serial} dispatched — ${schedule.rows.length} EMIs of ₹${schedule.emi.toLocaleString("en-IN")}`,
       actor: { id: args.by, name: args.byName ?? null, role: "dealer", type: "dealer", channel: args.channel },
       detail: { plan_id: plan.id, file_no: plan.file_no },
     });
