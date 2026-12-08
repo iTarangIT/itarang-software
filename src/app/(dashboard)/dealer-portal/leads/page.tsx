@@ -707,8 +707,8 @@ function DealerLeadsContent() {
                                     >
                                         <option value="">Select</option>
                                         <option value="cash">Cash</option>
-                                        <option value="dealer_finance">Dealer Finance</option>
-                                        <option value="other_finance">Other Finance</option>
+                                        {editForm.payment_method === 'dealer_finance' && <option value="dealer_finance">Other/Self Finance (old value)</option>}
+                                        <option value="other_finance">Other/Self Finance</option>
                                     </select>
                                 </div>
                             </div>

@@ -22,5 +22,5 @@ export const POST = ofRoute(async (req: Request) => {
     receipt: `ofw-${dealerCode}-${Date.now()}`.slice(0, 40),
     notes: { itarang_purpose: "dealer_wallet", itarang_dealer_code: dealerCode, itarang_user_id: user.id },
   });
-  return ok({ ...order, amount_rupees: amount, dealer_code: dealerCode, name: "iTarang — Other Finance wallet", description: `Wallet recharge ₹${amount.toLocaleString("en-IN")}` });
+  return ok({ ...order, amount_rupees: amount, dealer_code: dealerCode, name: "iTarang — Other/Self Finance wallet", description: `Wallet recharge ₹${amount.toLocaleString("en-IN")}` });
 });

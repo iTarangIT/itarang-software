@@ -84,7 +84,7 @@ export async function cancelFile(planId: string, args: CancelArgs) {
     const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
     await recordKycEvent({
       leadId: plan.lead_id,
-      action: `Other Finance · File ${as === "converted_to_cash" ? "converted to cash" : "cancelled"} — ${args.reason.trim()}${refund > 0 ? ` (₹${refund} refunded)` : ""}`,
+      action: `Other/Self Finance · File ${as === "converted_to_cash" ? "converted to cash" : "cancelled"} — ${args.reason.trim()}${refund > 0 ? ` (₹${refund} refunded)` : ""}`,
       actor: { id: args.by, name: args.byName ?? null, role: null },
       detail: { plan_id: plan.id, file_no: plan.file_no, refund },
     });

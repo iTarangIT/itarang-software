@@ -3392,7 +3392,7 @@ const DEALER_MENU_ROWS: ListRow[] = [
   { id: "menu_team_leads", title: "🗂 Team Leads", description: "Leads your salespersons are working" },
   { id: "menu_history", title: "🕘 History", description: "Who did what on a lead" },
   // E-404 — Other Finance: wallet, collections due, Record EMI, instalment files.
-  { id: "menu_other_finance", title: "💳 Other Finance", description: "Wallet, EMIs due, record a payment" },
+  { id: "menu_other_finance", title: "💳 Other/Self Finance", description: "Wallet, EMIs due, record a payment" },
   { id: "menu_help", title: "❓ Help", description: "Support & how it works" },
 ];
 
@@ -3428,7 +3428,7 @@ const INTEREST_BUTTONS: ReplyButton[] = [
 const PAYMENT_BUTTONS: ReplyButton[] = [
   { id: "pay_finance", title: "iTarang Finance" },
   { id: "pay_cash", title: "Cash" },
-  { id: "pay_other", title: "Other Finance" },
+  { id: "pay_other", title: "Other/Self Finance" },
 ];
 
 // Cash-only dealers (dealers.finance_enabled = false) must never be offered a
@@ -3454,7 +3454,7 @@ function paymentPrompt(dealer: ActiveDealer): string {
 
 function paymentRetryPrompt(dealer: ActiveDealer): string {
   return dealer.financeEnabled
-    ? "Please tap *iTarang Finance*, *Cash* or *Other Finance*."
+    ? "Please tap *iTarang Finance*, *Cash* or *Other/Self Finance*."
     : "Financing isn't enabled on your account, so this lead can only be *Cash*. " +
         "Please tap *Cash*, or contact iTarang to enable financing.";
 }
@@ -4323,7 +4323,7 @@ function humanPayment(p: PaymentMethod): string {
   return p === "finance"
     ? "iTarang Finance"
     : p === "other_finance"
-      ? "Other Finance"
+      ? "Other/Self Finance"
       : "Cash";
 }
 

@@ -179,7 +179,7 @@ async function logStep(plan: PlanRow, args: RunArgs, line: string) {
     const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
     await recordKycEvent({
       leadId: plan.lead_id,
-      action: `Other Finance · ${line}`,
+      action: `Other/Self Finance · ${line}`,
       actor: { id: args.by, name: args.byName ?? (args.by ? null : "System"), role: args.by ? null : "system", type: args.by ? "itarang" : "system" },
       detail: { plan_id: plan.id, file_no: plan.file_no, mode: args.mode },
     });

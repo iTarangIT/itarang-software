@@ -83,7 +83,7 @@ const MENU_ROWS: ListRow[] = [
   { id: "of_collect", title: "📅 Collections due", description: "Today, this week, overdue" },
   { id: "of_record", title: "✍️ Record EMI", description: "A customer paid an instalment" },
   { id: "of_wallet", title: "💰 Wallet", description: "Balance, files left, recharge" },
-  { id: "of_files", title: "📁 Instalment files", description: "Every Other Finance file" },
+  { id: "of_files", title: "📁 Instalment files", description: "Every Other/Self Finance file" },
   { id: "of_batt", title: "🔋 Battery Monitoring", description: "Charge, health, last seen, EMI" },
   { id: "of_devreq", title: "🔌 Device requests", description: "Switch-off / on by request" },
   { id: "of_back", title: "⬅️ Back", description: "Main menu" },
@@ -161,8 +161,8 @@ export async function otherFinanceGate(session: SessionRow, dealer: ActiveDealer
     if (!cfg.enabled) {
       await reply(
         session,
-        "⚠️ *Other Finance isn't switched on for your dealership yet.*\n\n" +
-          "Ask iTarang to enable it (Admin → Other Finance). Until then please pick *iTarang Finance* or *Cash*.",
+        "⚠️ *Other/Self Finance isn't switched on for your dealership yet.*\n\n" +
+          "Ask iTarang to enable it (Admin → Other/Self Finance). Until then please pick *iTarang Finance* or *Cash*.",
       );
       return { ok: false };
     }
@@ -170,10 +170,10 @@ export async function otherFinanceGate(session: SessionRow, dealer: ActiveDealer
     const [prices, wallet] = await Promise.all([effectivePrices(dealer.dealerCode, cfg), walletSummary(dealer.dealerCode)]);
     await reply(
       session,
-      `💳 *Other Finance* — you finance the customer, iTarang verifies.\n\n` +
+      `💳 *Other/Self Finance* — you finance the customer, iTarang verifies.\n\n` +
         `This file will use *${rupees(prices.processing_charge)}* from your wallet for the credit report and *${rupees(prices.disbursal_charge)}* at dispatch.\n` +
         `Wallet balance: *${rupees(wallet.balance)}* (${wallet.files_left} file${wallet.files_left === 1 ? "" : "s"} left).` +
-        (wallet.blocked ? `\n\n⚠️ Too low for the report — recharge from *menu → Other Finance → Wallet* before the customer signs.` : ""),
+        (wallet.blocked ? `\n\n⚠️ Too low for the report — recharge from *menu → Other/Self Finance → Wallet* before the customer signs.` : ""),
     );
     return { ok: true };
   } catch (err) {
@@ -194,15 +194,15 @@ export async function afterLeadSubmitted(dealer: ActiveDealer, leadId: string): 
     if (!plan) return null;
     switch (plan.status) {
       case "waiting_wallet":
-        return `💳 *Other Finance file ${plan.file_no}* — waiting for your wallet. Recharge from *menu → Other Finance → Wallet* and the credit report runs on its own.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* — waiting for your wallet. Recharge from *menu → Other/Self Finance → Wallet* and the credit report runs on its own.`;
       case "report_pending":
-        return `💳 *Other Finance file ${plan.file_no}* — with iTarang. They will run the credit report and decide; you'll get a message here.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* — with iTarang. They will run the credit report and decide; you'll get a message here.`;
       case "needs_decision":
-        return `💳 *Other Finance file ${plan.file_no}* — credit report done, with iTarang for the decision. You'll get a message here.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* — credit report done, with iTarang for the decision. You'll get a message here.`;
       case "approved":
-        return `💳 *Other Finance file ${plan.file_no}* — ✅ approved! Tap *Enter plan* in the next message, or open it from *menu → Other Finance*.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* — ✅ approved! Tap *Enter plan* in the next message, or open it from *menu → Other/Self Finance*.`;
       default:
-        return `💳 *Other Finance file ${plan.file_no}* opened — ${plan.status.replace(/_/g, " ")}.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* opened — ${plan.status.replace(/_/g, " ")}.`;
     }
   } catch (err) {
     console.error("[WhatsApp/other-finance] after submit failed:", err);
@@ -216,7 +216,7 @@ export async function showOtherFinanceMenu(session: SessionRow, dealer: ActiveDe
   const { getDealerConfig } = await import("@/lib/other-finance/settings");
   const cfg = await getDealerConfig(dealer.dealerCode);
   if (!cfg.enabled) {
-    await reply(session, "💳 *Other Finance* isn't switched on for your dealership yet. Ask iTarang to enable it.\n\nSend *menu* to go back.");
+    await reply(session, "💳 *Other/Self Finance* isn't switched on for your dealership yet. Ask iTarang to enable it.\n\nSend *menu* to go back.");
     return;
   }
   const { walletSummary } = await import("@/lib/other-finance/wallet");
@@ -228,7 +228,7 @@ export async function showOtherFinanceMenu(session: SessionRow, dealer: ActiveDe
   const odLine = digest.overdue.length ? `\n🔴 Overdue: *${digest.overdue.length}* · ${rupees(digest.overdue.reduce((s, r) => s + r.remaining, 0))}` : "";
   await replyList(
     session,
-    `💳 *Other Finance*\n\n💰 Wallet: *${rupees(wallet.balance)}* — ${wallet.files_left} file${wallet.files_left === 1 ? "" : "s"} left${wallet.low ? " ⚠️ low" : ""}${dueLine}${odLine}\n\nPlease tap an option.`,
+    `💳 *Other/Self Finance*\n\n💰 Wallet: *${rupees(wallet.balance)}* — ${wallet.files_left} file${wallet.files_left === 1 ? "" : "s"} left${wallet.low ? " ⚠️ low" : ""}${dueLine}${odLine}\n\nPlease tap an option.`,
     "Open",
     isSalesperson(dealer) ? MENU_ROWS.filter((r) => ["of_collect", "of_files", "of_batt", "of_devreq", "of_back"].includes(r.id)) : MENU_ROWS,
   );
@@ -287,7 +287,7 @@ async function showWallet(session: SessionRow, dealer: ActiveDealer): Promise<vo
     `💰 *Wallet*\n\nBalance: *${rupees(w.balance)}*\nEach file costs ${rupees(w.prices.per_file)} → *${w.files_left}* file${w.files_left === 1 ? "" : "s"} left${w.low ? " ⚠️ running low" : ""}.${recent}\n\nPlease tap *Recharge* or send *menu*.`,
     [
       { id: "of_recharge", title: "Recharge" },
-      { id: "of_menu", title: "Other Finance" },
+      { id: "of_menu", title: "Other/Self Finance" },
     ],
   );
 }
@@ -347,7 +347,7 @@ async function sendRechargeLink(session: SessionRow, dealer: ActiveDealer, amoun
   try {
     const { checkoutConfigured, getRazorpay } = await import("@/lib/razorpay");
     if (!checkoutConfigured()) {
-      await reply(session, "Online recharge isn't set up on this server yet. Ask iTarang to add the amount by hand (Admin → Other Finance → Add credit).");
+      await reply(session, "Online recharge isn't set up on this server yet. Ask iTarang to add the amount by hand (Admin → Other/Self Finance → Add credit).");
       return await showOtherFinanceMenu(session, dealer);
     }
     const rzp = getRazorpay();
@@ -356,7 +356,7 @@ async function sendRechargeLink(session: SessionRow, dealer: ActiveDealer, amoun
       currency: "INR",
       accept_partial: false,
       reference_id: `ofw-${dealer.dealerCode}-${Date.now()}`.slice(0, 40),
-      description: `iTarang Other Finance wallet recharge ${rupees(amount)}`,
+      description: `iTarang Other/Self Finance wallet recharge ${rupees(amount)}`,
       customer: { name: dealer.dealerName, contact: session.wa_phone ? `+${session.wa_phone.replace(/^\+/, "")}` : undefined },
       notify: { sms: false, email: false },
       reminder_enable: false,
@@ -371,7 +371,7 @@ async function sendRechargeLink(session: SessionRow, dealer: ActiveDealer, amoun
     );
   } catch (err) {
     console.error("[WhatsApp/other-finance] payment link failed:", err);
-    await reply(session, "Could not create the payment link just now. Please try again in a minute, or recharge from the dealer portal → Other Finance → Wallet.");
+    await reply(session, "Could not create the payment link just now. Please try again in a minute, or recharge from the dealer portal → Other/Self Finance → Wallet.");
     await showOtherFinanceMenu(session, dealer);
   }
 }
@@ -397,7 +397,7 @@ async function showFiles(session: SessionRow, dealer: ActiveDealer): Promise<voi
   const plans = await plansForDealer(dealer.dealerCode);
   const rows = await fileRows(plans.slice(0, 10));
   if (rows.length === 0) {
-    await reply(session, "📁 No Other Finance files yet. Create a lead from *New Lead* and pick *Other Finance*.");
+    await reply(session, "📁 No Other/Self Finance files yet. Create a lead from *New Lead* and pick *Other/Self Finance*.");
     return await showOtherFinanceMenu(session, dealer);
   }
   await setSession(session.id, { current_state: DC_OF_FILES });
@@ -429,7 +429,7 @@ async function showFile(session: SessionRow, dealer: ActiveDealer, planId: strin
   if (r.status === "approved" && !isSalesperson(dealer)) buttons.push({ id: `ofpl_${plan.id}`, title: r.otp_verified ? "Dispatch" : "Enter plan" });
   if (r.status === "active" && !isSalesperson(dealer)) buttons.push({ id: `ofemi_${plan.id}`, title: "Record EMI" });
   if (r.status === "waiting_wallet" && !isSalesperson(dealer)) buttons.push({ id: "of_recharge", title: "Recharge" });
-  buttons.push({ id: "of_menu", title: "Other Finance" });
+  buttons.push({ id: "of_menu", title: "Other/Self Finance" });
   await setOf(session, { planId: plan.id, fileNo: plan.file_no, customer: r.customer });
   await setSession(session.id, { current_state: DC_OF_FILES });
   await reply(session, lines.join("\n"), buttons.slice(0, 3));
@@ -857,11 +857,11 @@ async function onPlanDp(session: SessionRow, event: InboundEvent, dealer: Active
       `🎉 *Dispatched!* ${of.fileNo} — ${of.customer}\n\n` +
         `${r.installments} EMIs of ${rupees(Number(r.plan.emi ?? 0))}, first due ${r.plan.first_due_date}.\n` +
         `Wallet charged ${rupees(r.charged)} (disbursal). Access until ${fmtDate(r.access_until)}.\n\n` +
-        `Record each EMI from *menu → Other Finance → Record EMI*.`,
+        `Record each EMI from *menu → Other/Self Finance → Record EMI*.`,
     );
   } catch (err) {
     const e = err as { message?: string; code?: string };
-    await reply(session, `Could not dispatch: ${e?.message ?? "unknown error"}${e?.code === "INSUFFICIENT_FUNDS" ? "\n\nRecharge from *Other Finance → Wallet* and tap Dispatch again." : ""}`);
+    await reply(session, `Could not dispatch: ${e?.message ?? "unknown error"}${e?.code === "INSUFFICIENT_FUNDS" ? "\n\nRecharge from *Other/Self Finance → Wallet* and tap Dispatch again." : ""}`);
   }
   await showOtherFinanceMenu(session, dealer);
 }
@@ -887,7 +887,7 @@ async function showBatteries(session: SessionRow, dealer: ActiveDealer): Promise
   const { batteryMonitoring } = await import("@/lib/other-finance/battery");
   const view = await batteryMonitoring(dealer.dealerCode);
   if (view.rows.length === 0) {
-    await reply(session, "🔋 No batteries to monitor yet — dispatched Other Finance files appear here for their access period.");
+    await reply(session, "🔋 No batteries to monitor yet — dispatched Other/Self Finance files appear here for their access period.");
     return await showOtherFinanceMenu(session, dealer);
   }
   await setOf(session, null);
@@ -912,7 +912,7 @@ async function showBattery(session: SessionRow, dealer: ActiveDealer, planId: st
   const access = accessState(plan);
   const c = await deviceContext(plan.id);
   if (access.read_only) {
-    await reply(session, `🔒 *${c.customer}* — access period ended ${access.until ? fmtDate(access.until) : ""}. Battery view is off; EMI recording continues. Renew from the web file page.`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, `🔒 *${c.customer}* — access period ended ${access.until ? fmtDate(access.until) : ""}. Battery view is off; EMI recording continues. Renew from the web file page.`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" }]);
     return;
   }
   const b = await batterySnapshot(plan, { full: false, logOpen: { userId: dealer.uploaderId, role: "dealer_whatsapp" } });
@@ -963,7 +963,7 @@ async function startDeviceRequest(session: SessionRow, dealer: ActiveDealer, pla
   const c = await deviceContext(plan.id);
   const e = eligibilityOf(type, c);
   if (!e.allowed) {
-    await reply(session, `⚠️ ${e.reasons.join(" ")}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, `⚠️ ${e.reasons.join(" ")}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" }]);
     await setSession(session.id, { current_state: DC_OF_BATT });
     return;
   }
@@ -1000,7 +1000,7 @@ async function onDeviceConfirm(session: SessionRow, event: InboundEvent, dealer:
   if (id === "dev_yes" || /^(yes|y|haan|ha|ok)$/i.test(id)) return await submitDeviceRequest(session, dealer, true);
   if (id === "dev_no" || /^(no|n|nahi)$/i.test(id)) {
     await setOf(session, { devType: undefined, devReason: undefined });
-    await reply(session, "Please call the customer first — a switch-off request needs the customer told. Nothing was sent.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, "Please call the customer first — a switch-off request needs the customer told. Nothing was sent.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" }]);
     await setSession(session.id, { current_state: DC_OF_BATT });
     return;
   }
@@ -1022,10 +1022,10 @@ async function submitDeviceRequest(session: SessionRow, dealer: ActiveDealer, to
       via: "whatsapp",
     });
     await setOf(session, { devType: undefined, devReason: undefined });
-    await reply(session, `✅ *Switch-${request.type} request sent* to the Sales Head for ${of.customer}. We'll message you the result. ${expiryLabel(request.expires_at)}.`, [{ id: "of_devreq", title: "Device requests" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, `✅ *Switch-${request.type} request sent* to the Sales Head for ${of.customer}. We'll message you the result. ${expiryLabel(request.expires_at)}.`, [{ id: "of_devreq", title: "Device requests" }, { id: "of_menu", title: "Other/Self Finance" }]);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Could not send the request.";
-    await reply(session, `⚠️ ${msg}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, `⚠️ ${msg}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" }]);
   }
   await setSession(session.id, { current_state: DC_OF_DEV_LIST });
 }
@@ -1036,14 +1036,14 @@ async function showDeviceRequests(session: SessionRow, dealer: ActiveDealer): Pr
   const rows = await listForDealer(dealer.dealerCode, { limit: 8 });
   await setSession(session.id, { current_state: DC_OF_DEV_LIST });
   if (rows.length === 0) {
-    await reply(session, "🔌 No device requests yet. Open *Battery Monitoring*, pick a battery and tap *Request switch-off* when an EMI is overdue.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await reply(session, "🔌 No device requests yet. Open *Battery Monitoring*, pick a battery and tap *Request switch-off* when an EMI is overdue.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" }]);
     return;
   }
   const lines = rows.map((r) => `• ${r.type === "off" ? "🔌" : "🔋"} *${r.customer}* — switch-${r.type} · ${STATUS_LABEL[r.status as keyof typeof STATUS_LABEL] ?? r.status}${r.status === "raised" ? ` (${fmtDate(r.expires_at)})` : ""}`);
   const open = rows.find((r) => r.status === "raised");
   const buttons: ReplyButton[] = [];
   if (open && !isSalesperson(dealer)) buttons.push({ id: `ofdc_${open.id}`, title: "Cancel latest" });
-  buttons.push({ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" });
+  buttons.push({ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other/Self Finance" });
   await reply(session, `🔌 *Device requests*\n\n${lines.join("\n")}`, buttons.slice(0, 3));
 }
 
@@ -1104,7 +1104,7 @@ registerLeadAction("ofp_plan", async (session, _event, dealer, leadId) => {
   await startPlanEntry(session, dealer, plan.id);
 });
 registerLeadAction("ofp_later", async (session, _event, dealer) => {
-  await reply(session, "Okay — open it any time from *menu → Other Finance → Instalment files*.");
+  await reply(session, "Okay — open it any time from *menu → Other/Self Finance → Instalment files*.");
   const { showDealerMenu } = await import("./orchestrator");
   await showDealerMenu(session, dealer);
 });

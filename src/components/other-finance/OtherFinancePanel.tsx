@@ -130,7 +130,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
       {/* Banner */}
       <div className="flex flex-wrap items-center gap-3 rounded-t-[20px] bg-gradient-to-r from-[#0047AB] to-[#1D4ED8] px-5 py-3 text-white">
         <Landmark className="h-5 w-5" />
-        <p className="text-sm font-bold">Other Finance · dealer-managed instalments</p>
+        <p className="text-sm font-bold">Other/Self Finance · dealer-managed instalments</p>
         <span className="text-sm text-blue-100">· {d.dealer.name}</span>
         <Link href={`/admin/other-finance/dealers/${encodeURIComponent(d.dealer.code)}`} className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold hover:bg-white/25">
           <Wallet className="h-3.5 w-3.5" /> wallet {inr(d.wallet_balance)}

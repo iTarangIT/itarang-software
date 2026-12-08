@@ -66,12 +66,12 @@ export async function decideFile(planId: string, args: DecideArgs) {
     const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
     const line =
       args.decision === "approved"
-        ? "Other Finance · Approved"
+        ? "Other/Self Finance · Approved"
         : args.decision === "approved_with_condition"
-          ? `Other Finance · Approved with a condition — ${condition?.text}`
+          ? `Other/Self Finance · Approved with a condition — ${condition?.text}`
           : args.decision === "ask_document"
-            ? `Other Finance · Document requested — ${args.requestedDoc}`
-            : `Other Finance · Rejected — ${args.reason}`;
+            ? `Other/Self Finance · Document requested — ${args.requestedDoc}`
+            : `Other/Self Finance · Rejected — ${args.reason}`;
     await recordKycEvent({
       leadId: plan.lead_id,
       action: line,

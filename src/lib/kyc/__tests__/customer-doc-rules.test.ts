@@ -18,7 +18,7 @@ describe("E-392 customer KYC documents — what is asked", () => {
     expect(askedDocs({ enabled: [] })).toEqual(["aadhaar_front", "aadhaar_back", "pan_card"]);
   });
   it("defaults to today's required set (photo + RC)", () => {
-    expect(askedDocs(DEFAULT_CUSTOMER_DOC_CONFIG)).toEqual(["aadhaar_front", "aadhaar_back", "pan_card", "passport_photo", "rc_copy"]);
+    expect(askedDocs(DEFAULT_CUSTOMER_DOC_CONFIG)).toEqual(["aadhaar_front", "aadhaar_back", "pan_card", "passport_photo"]);
   });
   it("keeps only known configurable keys, in catalogue order", () => {
     expect(normalizeCustomerDocConfig({ enabled: ["rc_copy", "pan_card", "nope", "cheque_1"] })).toEqual({ enabled: ["rc_copy", "cheque_1"] });

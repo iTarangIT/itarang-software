@@ -6,7 +6,9 @@
  *
  *  - Aadhaar front, Aadhaar back and PAN are ALWAYS asked and can never be
  *    skipped (the mobile number is the lead's own phone, captured at Step 1).
- *  - The iTarang sales head turns the rest on or off. An asked document is
+ *  - The iTarang sales head turns the rest on or off (8 Dec 2026: only the
+ *    passport photo is asked by default; RC copy, cancelled cheque, address
+ *    proof and bank statement are optional unless ticked). An asked document is
  *    satisfied by an upload OR a skip with a reason.
  *  - Address proof and bank statement are web-only (the WhatsApp reader does
  *    not recognise them): on WhatsApp they are listed as "add on the portal, or
@@ -30,7 +32,7 @@ export const CUSTOMER_DOC_CATALOGUE: readonly CustomerDocDef[] = [
   { key: "aadhaar_back", label: "Aadhaar (back)", wa: "aadhaar_back", mandatory: true, defaultOn: true },
   { key: "pan_card", label: "PAN card", wa: "pan_card", mandatory: true, defaultOn: true },
   { key: "passport_photo", label: "Passport-size photo", wa: "customer_photo", mandatory: false, defaultOn: true },
-  { key: "rc_copy", label: "RC copy", wa: "rc_copy", mandatory: false, defaultOn: true },
+  { key: "rc_copy", label: "RC copy", wa: "rc_copy", mandatory: false, defaultOn: false },
   { key: "cheque_1", label: "Cancelled cheque / passbook", wa: "cancelled_cheque", mandatory: false, defaultOn: false },
   { key: "address_proof", label: "Address proof", wa: null, mandatory: false, defaultOn: false },
   { key: "bank_statement", label: "Bank statement", wa: null, mandatory: false, defaultOn: false },

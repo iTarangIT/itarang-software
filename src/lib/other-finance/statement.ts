@@ -102,7 +102,7 @@ export function statementHtml(s: Statement): string {
   const byType = Object.entries(s.totals.by_type)
     .map(([t, v]) => `<tr><td>${esc(TYPE_LABEL[t] ?? t)}</td><td class="r">${v.count}</td><td class="r">${inr(v.amount)}</td></tr>`)
     .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Other Finance statement ${esc(s.month)}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Other/Self Finance statement ${esc(s.month)}</title>
 <style>
   @page { size: A4; margin: 12mm; }
   body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 11px; margin: 0; }
@@ -119,7 +119,7 @@ export function statementHtml(s: Statement): string {
   .foot { margin-top: 18px; font-size: 9.5px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 8px; }
 </style></head><body>
 <div class="head">
-  <div><h1>iTarang · Other Finance</h1><div class="muted">Wallet usage statement · ${esc(s.label)}</div></div>
+  <div><h1>iTarang · Other/Self Finance</h1><div class="muted">Wallet usage statement · ${esc(s.label)}</div></div>
   <div style="text-align:right"><div><b>${esc(s.dealer.name)}</b></div><div class="muted">${esc(s.dealer_code)}${s.dealer.gstin ? ` · GSTIN ${esc(s.dealer.gstin)}` : ""}</div><div class="muted">Generated ${esc(s.generated_at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }))}</div></div>
 </div>
 <div class="tiles">
@@ -139,7 +139,7 @@ export function statementHtml(s: Statement): string {
 </div>
 <h2>Ledger · ${s.lines.length} line${s.lines.length === 1 ? "" : "s"}</h2>
 <table><tr><th>Date</th><th>Kind</th><th>Description</th><th class="r">Amount</th></tr>${rows || `<tr><td colspan="4" class="muted">No wallet activity this month.</td></tr>`}</table>
-<div class="foot">The wallet is prepaid: recharges are not taxed here; GST is shown on the month's charges. Prices per Settings › Other Finance at the time of each charge. Questions: it@itarang.com.</div>
+<div class="foot">The wallet is prepaid: recharges are not taxed here; GST is shown on the month's charges. Prices per Settings › Other/Self Finance at the time of each charge. Questions: it@itarang.com.</div>
 </body></html>`;
 }
 

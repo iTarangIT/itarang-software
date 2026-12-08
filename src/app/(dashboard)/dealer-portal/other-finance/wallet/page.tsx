@@ -78,7 +78,7 @@ export default function WalletPage() {
     return (
         <div className="space-y-6">
             <div>
-                <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other Finance</Link> / Wallet</nav>
+                <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other/Self Finance</Link> / Wallet</nav>
                 <h1 className="mt-1 text-2xl font-bold text-gray-900">Wallet & statement</h1>
                 <p className="mt-1 text-sm text-gray-500">iTarang charges {money(data.prices.processing_charge)} when a customer’s credit report runs and {money(data.prices.disbursal_charge)} when you dispatch. Nothing else.</p>
             </div>

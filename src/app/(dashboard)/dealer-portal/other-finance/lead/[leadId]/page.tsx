@@ -19,9 +19,9 @@ export default function OtherFinanceByLeadPage() {
     return (
         <div className="mx-auto max-w-md pt-10">
             <Card className="p-6 text-center">
-                <p className="text-base font-semibold text-gray-900">{state === 'none' ? 'No Other Finance file for this lead' : 'Could not open the file'}</p>
-                <p className="mt-1 text-sm text-gray-500">{state === 'none' ? 'A file is opened when a lead is saved with “Other Finance” as the payment method and your dealership has it switched on.' : 'Please try again in a moment.'}</p>
-                <div className="mt-5 flex justify-center gap-2"><Btn href="/dealer-portal/other-finance" variant="secondary">Other Finance home</Btn><Btn href={`/dealer-portal/leads/${leadId}/kyc`}>Open the lead</Btn></div>
+                <p className="text-base font-semibold text-gray-900">{state === 'none' ? 'No Other/Self Finance file for this lead' : 'Could not open the file'}</p>
+                <p className="mt-1 text-sm text-gray-500">{state === 'none' ? 'A file is opened when a lead is saved with “Other/Self Finance” as the payment method and your dealership has it switched on.' : 'Please try again in a moment.'}</p>
+                <div className="mt-5 flex justify-center gap-2"><Btn href="/dealer-portal/other-finance" variant="secondary">Other/Self Finance home</Btn><Btn href={`/dealer-portal/leads/${leadId}/kyc`}>Open the lead</Btn></div>
             </Card>
         </div>
     );

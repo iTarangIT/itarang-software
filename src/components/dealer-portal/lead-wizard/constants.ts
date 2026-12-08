@@ -58,12 +58,13 @@ export const INTEREST_LEVELS = [
 export const PAYMENT_METHODS = [
     { value: 'finance', label: 'iTarang Finance' },
     { value: 'cash', label: 'Cash' },
-    { value: 'dealer_finance', label: 'Self Finance' },
+    // 8 Dec 2026 — 'dealer_finance' ("Self Finance") merged into other_finance: one
+    // feature, shown as "Other/Self Finance". Legacy rows keep the old value.
 ] as const;
 
 export const OTHER_FINANCE_PAYMENT_METHOD = {
     value: 'other_finance',
-    label: 'Other Finance (you finance, iTarang verifies)',
+    label: 'Other/Self Finance (you finance, iTarang verifies)',
 } as const;
 
 export const VEHICLE_OWNERSHIP_OPTIONS = [
