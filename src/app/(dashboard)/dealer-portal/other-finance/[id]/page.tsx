@@ -3,42 +3,18 @@
 /** Other Finance — one file: verification, plan entry → OTP → dispatch, schedule, payments, history. */
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, BatteryCharging, CheckCircle2, Clock, Download, ExternalLink, FileCheck2, FileText, Landmark, MessageSquare, PartyPopper, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
-import { AgedChip, api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance, type FileRowView, type Prices } from '../_components/shared';
+import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileCheck2, FileText, Landmark, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance } from '../_components/shared';
 import RecordPaymentModal from '../_components/RecordPaymentModal';
 import BatteryTab from '../_components/BatteryTab';
-
-type PlanRow = {
-    id: string; file_no: string; lead_id: string; dealer_code: string; status: string; channel: string;
-    battery_serial: string | null; battery_model: string | null; selling_price: string | null; down_payment: string | null; loan_amount: string | null; interest_pct: string | null; tenure_months: number | null; emi: string | null; first_due_date: string | null;
-    plan_entered_at: string | null; otp_verified_at: string | null; disbursed_at: string | null; access_until: string | null; processing_charge_amount: string | null; disbursal_charge_amount: string | null; refund_ledger_id: string | null;
-    condition: { text?: string; min_down_pct?: number | null; max_tenure?: number | null; max_loan?: number | null } | null; created_at: string; closed_at: string | null; close_reason: string | null;
-};
-type Verification = { credit_report_mode: string; credit_report_status: string | null; credit_score: number | null; credit_report_run_at: string | null; credit_report_runs: number; credit_report_error: string | null; results_ready_at: string | null; decision: string | null; decision_reason: string | null; requested_doc: string | null; decided_by_name: string | null; decided_at: string | null } | null;
-type Aged = { id: string; seq: number; due_date: string; amount: string; principal_part: string | null; interest_part: string | null; amount_paid: string; status: string; paid_at: string | null; aged: { status: string; overdue_days: number; remaining: number; label: string }; amount_num: number; paid_num: number };
-type Payment = { id: string; kind: string; amount: string; mode: string; reference: string | null; paid_on: string; note: string | null; recorded_by_name: string | null; channel: string; recorded_at: string; reversed_at: string | null; reversal_reason: string | null };
-type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; created_at: string };
-type Detail = {
-    file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'verified' | 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
-    schedule: Aged[]; payments: Payment[]; ledger: Ledger[]; prices: Prices; wallet_balance: number; blockers: Array<{ code: string; message: string }>;
-    condition: PlanRow['condition']; options: { tenures: readonly number[]; modes: readonly string[]; mode_labels: Record<string, string> };
-    access: { state: 'not_started' | 'active' | 'ending_soon' | 'ended'; until: string | null; days_left: number | null; read_only: boolean; renewable: boolean; label: string };
-    open_device_request: { id: string; type: string; status: string; expires_at: string } | null; immobilised: boolean;
-    documents?: Array<{ id: string; label: string; group: 'customer' | 'co_borrower' | 'supporting' | 'consent'; status: 'verified' | 'pending' | 'failed' | 'uploaded'; uploaded_at: string | null; href: string | null; locked?: boolean }>;
-    cards?: Array<{ type: string; label: string; status: 'verified' | 'failed' | 'pending'; detail: string | null; at: string | null }>;
-    credit_report_download?: boolean;
-};
-type Battery = { serial: string; model: string | null; type: string | null; price: number | null; voltage_v: number | null; capacity_ah: number | null; warranty_months: number | null };
-type Preview = { loan: number; schedule: { emi: number; rows: Array<{ seq: number; due_date: string; amount: number; interest_part: number; principal_part: number; balance_after: number }>; total_payable: number; total_interest: number }; violations: string[] };
+import { PlanTab, planTermsLabel, PRE_DECISION, type Detail, type Payment } from '../_components/PlanSteps';
 
 const TABS = ['plan', 'verification', 'payments', 'history', 'battery'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABEL: Record<Tab, string> = { plan: 'Plan & schedule', verification: 'Verification', payments: 'Payments', history: 'History', battery: 'Battery' };
-const PRE_DECISION = ['checks_pending', 'waiting_wallet', 'report_pending', 'needs_decision', 'document_requested'];
 
-const nextMonth5th = () => { const d = new Date(); d.setUTCMonth(d.getUTCMonth() + 1, 5); return d.toISOString().slice(0, 10); };
 const EDIT_WINDOW_MS = 48 * 3600 * 1000;
 
 export default function OtherFinanceFilePage() {
@@ -113,7 +89,7 @@ export default function OtherFinanceFilePage() {
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     <Stat label="Battery" value={plan.battery_model ?? '—'} sub={plan.battery_serial ?? undefined} />
                     <Stat label="Loan" value={money(plan.loan_amount)} sub={`${money(plan.selling_price)} − ${money(plan.down_payment)} down`} />
-                    <Stat label="EMI" value={money(plan.emi)} sub={`× ${plan.tenure_months} months @ ${Number(plan.interest_pct)}%`} />
+                    <Stat label="Instalment" value={money(plan.emi)} sub={planTermsLabel(plan)} />
                     <Stat label={progress ? 'Collected' : 'First EMI'} value={progress ? money(progress.paid) : fmtDate(plan.first_due_date)} sub={progress ? `${progress.paid_count}/${progress.total_count} EMIs · ${money(progress.outstanding)} left` : undefined} bar={progress ? { v: progress.paid, m: progress.total, overdue: progress.overdue_count > 0 } : undefined} />
                 </div>
             )}
@@ -321,257 +297,6 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
 }
 
 // ── Plan ─────────────────────────────────────────────────────────────────────
-function PlanTab({ d, reload, onRecord }: { d: Detail; reload: () => void; onRecord: () => void }) {
-    const p = d.plan;
-    const planSaved = !!(p.selling_price && p.tenure_months && p.emi);
-    if (PRE_DECISION.includes(p.status)) {
-        return <Card><EmptyState title="The plan is entered after iTarang approves" body="Once the customer is verified you will enter the battery, price, down payment and tenure here, and the customer confirms by OTP." /></Card>;
-    }
-    if (p.status === 'rejected' || p.status === 'cancelled') return <Card><EmptyState title={p.status === 'rejected' ? 'This file was not approved' : 'This file was stopped'} body={p.close_reason ?? undefined} /></Card>;
-    if (p.status === 'approved' && !planSaved) return <PlanForm d={d} reload={reload} />;
-    if (p.status === 'approved' && !p.otp_verified_at) return <><PlanSummary d={d} /><OtpCard d={d} reload={reload} /></>;
-    if (p.status === 'approved') return <><PlanSummary d={d} /><DispatchCard d={d} reload={reload} /></>;
-    return <ScheduleTable d={d} onRecord={onRecord} />;
-}
-
-function PlanSummary({ d }: { d: Detail }) {
-    const p = d.plan;
-    return (
-        <Card className="p-5">
-            <div className="flex items-start justify-between gap-3">
-                <div><h3 className="text-sm font-bold text-gray-900">Plan saved</h3><p className="text-xs text-gray-500">{p.battery_model} · {p.battery_serial}</p></div>
-                {!p.otp_verified_at && <Btn size="sm" variant="secondary" onClick={() => toast.message('To change the plan, stop this file and start again — the customer confirms the final numbers by OTP.')}><Pencil className="h-3.5 w-3.5" /> Change</Btn>}
-            </div>
-            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><dt className="text-xs text-gray-500">Selling price</dt><dd className="font-semibold">{money(p.selling_price)}</dd></div>
-                <div><dt className="text-xs text-gray-500">Down payment</dt><dd className="font-semibold">{money(p.down_payment)}</dd></div>
-                <div><dt className="text-xs text-gray-500">Loan</dt><dd className="font-semibold">{money(p.loan_amount)}</dd></div>
-                <div><dt className="text-xs text-gray-500">EMI</dt><dd className="font-semibold">{money(p.emi)} × {p.tenure_months} @ {Number(p.interest_pct)}%</dd></div>
-                <div><dt className="text-xs text-gray-500">First EMI</dt><dd className="font-semibold">{fmtDate(p.first_due_date)}</dd></div>
-                <div><dt className="text-xs text-gray-500">Total payable</dt><dd className="font-semibold">{money(Number(p.emi) * Number(p.tenure_months) + Number(p.down_payment))}</dd></div>
-            </dl>
-        </Card>
-    );
-}
-
-function PlanForm({ d, reload }: { d: Detail; reload: () => void }) {
-    const p = d.plan;
-    const [stock, setStock] = useState<Battery[] | null>(null);
-    const [serial, setSerial] = useState('');
-    const [price, setPrice] = useState('');
-    const [down, setDown] = useState('');
-    const [tenure, setTenure] = useState<number>(12);
-    const [rate, setRate] = useState('18');
-    const [firstDue, setFirstDue] = useState(nextMonth5th());
-    const [preview, setPreview] = useState<Preview | null>(null);
-    const [previewing, setPreviewing] = useState(false);
-    const [saving, setSaving] = useState(false);
-    const [showAll, setShowAll] = useState(false);
-
-    useEffect(() => { api<{ batteries: Battery[] }>('/api/dealer/other-finance/stock').then((r) => setStock(r.batteries)).catch(() => setStock([])); }, []);
-
-    const body = useMemo(() => ({ battery_serial: serial, selling_price: Number(price), down_payment: Number(down || 0), tenure_months: tenure, interest_pct: Number(rate), first_due_date: firstDue || null }), [serial, price, down, tenure, rate, firstDue]);
-
-    useEffect(() => {
-        if (!(Number(price) > 0)) { setPreview(null); return; }
-        setPreviewing(true);
-        const t = setTimeout(() => {
-            api<Preview>(`/api/dealer/other-finance/files/${p.id}/plan`, { method: 'POST', json: { ...body, preview: true } })
-                .then(setPreview).catch(() => setPreview(null)).finally(() => setPreviewing(false));
-        }, 350);
-        return () => clearTimeout(t);
-    }, [body, p.id, price]);
-
-    const pickBattery = (s: string) => { setSerial(s); const b = stock?.find((x) => x.serial === s); if (b?.price && !price) setPrice(String(Math.round(b.price))); };
-    const setDownPct = (pct: number) => { const pr = Number(price); if (pr > 0) setDown(String(Math.round((pr * pct) / 100))); };
-
-    const save = async () => {
-        if (!serial) { toast.error('Pick the battery from your stock'); return; }
-        setSaving(true);
-        try { await api(`/api/dealer/other-finance/files/${p.id}/plan`, { method: 'POST', json: body }); toast.success('Plan saved — now send the code to the customer'); reload(); }
-        catch (e) { toast.error(e instanceof OfApiError ? e.message : 'Could not save the plan'); } finally { setSaving(false); }
-    };
-
-    const rows = preview?.schedule.rows ?? [];
-    const good = !!preview && preview.violations.length === 0;
-    return (
-        <div className="grid gap-4 lg:grid-cols-5">
-            <Card className="p-5 lg:col-span-3">
-                <h3 className="text-sm font-bold text-gray-900">Enter the plan</h3>
-                <p className="mt-0.5 text-xs text-gray-500">You lend and collect; iTarang records it. The customer confirms these numbers by OTP.</p>
-                {d.condition?.text && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>iTarang’s condition:</b> {d.condition.text}</p>}
-                <div className="mt-4 space-y-4">
-                    <Field label="Battery (from your stock)">
-                        {stock === null ? <div className="h-11 animate-pulse rounded-xl bg-gray-100" /> : stock.length === 0 ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">No available batteries in stock. Add stock first.</p> : (
-                            <select className={inputCls} value={serial} onChange={(e) => pickBattery(e.target.value)}>
-                                <option value="">Pick a battery…</option>
-                                {stock.map((b) => <option key={b.serial} value={b.serial}>{b.model ?? b.type ?? 'Battery'} · {b.serial}{b.price ? ` · ${money(b.price)}` : ''}</option>)}
-                            </select>
-                        )}
-                    </Field>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Selling price (₹)"><input className={inputCls} type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 120000" /></Field>
-                        <Field label="Down payment (₹)">
-                            <input className={inputCls} type="number" inputMode="numeric" min={0} value={down} onChange={(e) => setDown(e.target.value)} placeholder="e.g. 30000" />
-                            <div className="mt-2 flex gap-1.5">{[10, 20, 30].map((pc) => <button key={pc} type="button" onClick={() => setDownPct(pc)} className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-blue-50 hover:text-[#0047AB]">{pc}%</button>)}</div>
-                        </Field>
-                    </div>
-                    <Field label="Tenure (months)"><Pills options={d.options.tenures} value={tenure} onChange={setTenure} render={(m) => `${m} mo`} /></Field>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Interest (% per year)" hint="Reducing balance"><input className={inputCls} type="number" step="0.5" min={0} max={60} value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
-                        <Field label="First EMI date"><input className={inputCls} type="date" min={todayIso()} value={firstDue} onChange={(e) => setFirstDue(e.target.value)} /></Field>
-                    </div>
-                </div>
-                {preview?.violations.length ? <ul className="mt-4 space-y-1 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{preview.violations.map((v) => <li key={v}>• {v}</li>)}</ul> : null}
-                <div className="mt-5 flex items-center gap-3">
-                    <Btn onClick={save} loading={saving} disabled={!serial || !good || previewing}>Save plan</Btn>
-                    <span className="text-xs text-gray-400">Next: the customer confirms by OTP.</span>
-                </div>
-            </Card>
-
-            <div className="space-y-4 lg:col-span-2">
-                <div className="rounded-2xl bg-gradient-to-br from-[#0047AB] to-[#1D4ED8] p-5 text-white shadow-lg">
-                    <p className="text-xs font-medium uppercase tracking-wide text-white/70">Monthly EMI</p>
-                    <p className="mt-1 text-4xl font-extrabold">{good ? money(preview.schedule.emi) : '—'}</p>
-                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                        <div><p className="text-white/70">Loan</p><p className="font-semibold">{preview ? money(preview.loan) : '—'}</p></div>
-                        <div><p className="text-white/70">Tenure</p><p className="font-semibold">{tenure} months</p></div>
-                        <div><p className="text-white/70">Total payable</p><p className="font-semibold">{good ? money(preview.schedule.total_payable) : '—'}</p></div>
-                        <div><p className="text-white/70">Interest</p><p className="font-semibold">{good ? money(preview.schedule.total_interest) : '—'}</p></div>
-                    </div>
-                </div>
-                {rows.length > 0 && (
-                    <Card className="overflow-hidden">
-                        <div className="flex items-center justify-between px-4 py-3"><h4 className="text-sm font-bold text-gray-900">Schedule preview</h4><button onClick={() => setShowAll((s) => !s)} className="text-xs font-semibold text-[#0047AB]">{showAll ? 'Show less' : `Show all ${rows.length}`}</button></div>
-                        <table className="w-full text-xs">
-                            <thead className="bg-gray-50 text-left text-gray-500"><tr><th className="px-4 py-2">#</th><th className="px-2 py-2">Due</th><th className="px-2 py-2 text-right">EMI</th><th className="px-2 py-2 text-right">Interest</th><th className="px-4 py-2 text-right">Balance</th></tr></thead>
-                            <tbody className="divide-y divide-gray-50">{(showAll ? rows : rows.slice(0, 4)).map((r) => <tr key={r.seq}><td className="px-4 py-1.5 text-gray-500">{r.seq}</td><td className="px-2 py-1.5">{fmtDate(r.due_date, { day: 'numeric', month: 'short', year: '2-digit' })}</td><td className="px-2 py-1.5 text-right font-medium">{money(r.amount)}</td><td className="px-2 py-1.5 text-right text-gray-500">{money(r.interest_part)}</td><td className="px-4 py-1.5 text-right text-gray-500">{money(r.balance_after)}</td></tr>)}</tbody>
-                        </table>
-                    </Card>
-                )}
-            </div>
-        </div>
-    );
-}
-
-function OtpCard({ d, reload }: { d: Detail; reload: () => void }) {
-    const p = d.plan;
-    const [channel, setChannel] = useState<'whatsapp' | 'sms' | 'call'>('whatsapp');
-    const [sent, setSent] = useState<{ channel?: string; devOtp?: string; maskedPhone?: string } | null>(null);
-    const [code, setCode] = useState('');
-    const [busy, setBusy] = useState<'send' | 'verify' | null>(null);
-    const [err, setErr] = useState<string | null>(null);
-    const send = async () => {
-        setBusy('send'); setErr(null);
-        try { const r = await api<{ channel?: string; devOtp?: string; maskedPhone?: string }>(`/api/dealer/other-finance/files/${p.id}/otp`, { method: 'POST', json: { prefer: channel } }); setSent(r); toast.success('Code sent to the customer'); }
-        catch (e) { setErr(e instanceof OfApiError ? e.message : 'Could not send the code'); } finally { setBusy(null); }
-    };
-    const verify = async () => {
-        setBusy('verify'); setErr(null);
-        try { await api(`/api/dealer/other-finance/files/${p.id}/otp`, { method: 'PUT', json: { code } }); toast.success('Customer confirmed the plan'); reload(); }
-        catch (e) { setErr(e instanceof OfApiError ? `${e.message}${e.extra.attemptsLeft != null ? ` (${e.extra.attemptsLeft} tries left)` : ''}` : 'Wrong code'); } finally { setBusy(null); }
-    };
-    return (
-        <Card className="p-5">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><MessageSquare className="h-4 w-4 text-[#0047AB]" /> Customer confirms the plan</h3>
-            <p className="mt-1 text-sm text-gray-500">A one-time code goes to {d.file.phone ?? 'the customer’s phone'}. Enter it below once the customer reads it out.</p>
-            {!sent ? (
-                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <Field label="Send by"><Pills options={['whatsapp', 'sms', 'call'] as const} value={channel} onChange={setChannel} render={(c) => (c === 'whatsapp' ? 'WhatsApp' : c === 'sms' ? 'SMS' : 'Voice call')} /></Field>
-                    <Btn onClick={send} loading={busy === 'send'}>Send code</Btn>
-                </div>
-            ) : (
-                <div className="mt-4 space-y-3">
-                    <p className="text-xs text-emerald-700">Sent by {sent.channel ?? channel}{sent.maskedPhone ? ` to ${sent.maskedPhone}` : ''}. {sent.devOtp && <span className="ml-1 rounded bg-gray-900 px-1.5 py-0.5 font-mono text-white">dev code {sent.devOtp}</span>}</p>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                        <Field label="Code"><input className={`${inputCls} w-48 text-center text-lg tracking-[0.4em]`} inputMode="numeric" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="••••••" /></Field>
-                        <Btn onClick={verify} loading={busy === 'verify'} disabled={code.length < 4}>Confirm</Btn>
-                        <button onClick={send} disabled={busy !== null} className="text-sm font-semibold text-[#0047AB] disabled:opacity-50">Resend</button>
-                    </div>
-                </div>
-            )}
-            {err && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
-        </Card>
-    );
-}
-
-function DispatchCard({ d, reload }: { d: Detail; reload: () => void }) {
-    const p = d.plan;
-    const [received, setReceived] = useState(true);
-    const [amount, setAmount] = useState(String(Math.round(Number(p.down_payment ?? 0))));
-    const [mode, setMode] = useState<string>('upi');
-    const [reference, setReference] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [done, setDone] = useState<{ access_until: string; warranty_id: string; charged: number } | null>(null);
-    const needed = d.prices.disbursal_charge;
-    const short = d.wallet_balance < needed;
-    const go = async () => {
-        setBusy(true);
-        try {
-            const r = await api<{ access_until: string; warranty_id: string; charged: number }>(`/api/dealer/other-finance/files/${p.id}/dispatch`, { method: 'POST', json: { down_payment: received && Number(amount) > 0 ? { amount: Number(amount), mode, reference: reference || null } : null } });
-            setDone(r); toast.success('Battery dispatched — the plan is active');
-            setTimeout(reload, 1800);
-        } catch (e) { toast.error(e instanceof OfApiError ? e.message : 'Could not dispatch'); } finally { setBusy(false); }
-    };
-    if (done) {
-        return (
-            <Card className="overflow-hidden">
-                <div className="bg-gradient-to-br from-emerald-500 to-teal-600 p-6 text-white"><PartyPopper className="h-8 w-8" /><h3 className="mt-2 text-xl font-bold">Plan is active</h3><p className="text-sm text-emerald-50">The battery is dispatched and the EMI schedule is live.</p></div>
-                <dl className="grid grid-cols-1 gap-3 p-5 text-sm sm:grid-cols-3"><div><dt className="text-xs text-gray-500">Access until</dt><dd className="font-semibold">{fmtDate(done.access_until)}</dd></div><div><dt className="text-xs text-gray-500">Warranty</dt><dd className="font-mono text-xs font-semibold">{done.warranty_id}</dd></div><div><dt className="text-xs text-gray-500">Wallet charged</dt><dd className="font-semibold">{money(done.charged)}</dd></div></dl>
-            </Card>
-        );
-    }
-    return (
-        <Card className="p-5">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><BatteryCharging className="h-4 w-4 text-[#0047AB]" /> Down payment & dispatch</h3>
-            <p className="mt-1 text-sm text-gray-500">Customer confirmed by OTP. Record the down payment, then dispatch {p.battery_model} ({p.battery_serial}). iTarang charges {money(needed)} from your wallet now.</p>
-            {short && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Wallet balance {money(d.wallet_balance)} is too low — this needs {money(needed)}. <Link href="/dealer-portal/other-finance/wallet" className="font-semibold underline">Recharge</Link></p>}
-            <div className="mt-4 space-y-4">
-                <div className="flex gap-2">{[true, false].map((v) => <button key={String(v)} onClick={() => setReceived(v)} className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold ${received === v ? 'border-[#0047AB] bg-[#0047AB] text-white' : 'border-gray-200 text-gray-700'}`}>{v ? 'Down payment received' : 'Collect later'}</button>)}</div>
-                {received && (
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        <Field label="Amount (₹)"><input className={inputCls} type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-                        <Field label="Paid by"><select className={inputCls} value={mode} onChange={(e) => setMode(e.target.value)}>{d.options.modes.map((m) => <option key={m} value={m}>{d.options.mode_labels[m] ?? MODE_LABELS[m] ?? m}</option>)}</select></Field>
-                        <Field label="Reference" hint="Optional"><input className={inputCls} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
-                    </div>
-                )}
-                <Btn onClick={go} loading={busy} disabled={short}><CheckCircle2 className="h-4 w-4" /> Confirm & dispatch</Btn>
-            </div>
-        </Card>
-    );
-}
-
-function ScheduleTable({ d, onRecord }: { d: Detail; onRecord: () => void }) {
-    const rows = d.schedule; const pr = d.file.progress;
-    return (
-        <Card>
-            <div className="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div><h3 className="text-sm font-bold text-gray-900">EMI schedule</h3>{pr && <p className="text-xs text-gray-500">{pr.paid_count}/{pr.total_count} paid · {money(pr.outstanding)} outstanding{pr.overdue_count ? <span className="text-rose-600"> · {pr.overdue_count} overdue ({money(pr.overdue_amount)})</span> : ''}</p>}</div>
-                {d.plan.status === 'active' && d.file.full_access && <Btn size="sm" onClick={onRecord}><Receipt className="h-3.5 w-3.5" /> Record payment</Btn>}
-            </div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                    <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500"><tr><th className="px-5 py-3">#</th><th className="px-3 py-3">Due</th><th className="px-3 py-3 text-right">EMI</th><th className="hidden px-3 py-3 text-right sm:table-cell">Paid</th><th className="px-3 py-3 text-right">Remaining</th><th className="px-3 py-3">Status</th></tr></thead>
-                    <tbody className="divide-y divide-gray-50">
-                        {rows.map((r) => (
-                            <tr key={r.id} className={r.aged.overdue_days > 0 && r.aged.remaining > 0 ? 'bg-rose-50/40' : ''}>
-                                <td className="px-5 py-2.5 text-gray-500">{r.seq}</td>
-                                <td className="whitespace-nowrap px-3 py-2.5">{fmtDate(r.due_date)}{r.aged.overdue_days > 0 && r.aged.remaining > 0 && <div className="text-[11px] font-semibold text-rose-600">{r.aged.overdue_days} d late</div>}</td>
-                                <td className="px-3 py-2.5 text-right font-medium">{money(r.amount_num)}</td>
-                                <td className="hidden px-3 py-2.5 text-right text-gray-600 sm:table-cell">{r.paid_num ? money(r.paid_num) : '—'}</td>
-                                <td className="px-3 py-2.5 text-right font-semibold text-gray-900">{r.aged.remaining ? money(r.aged.remaining) : <span className="text-emerald-600">✓</span>}</td>
-                                <td className="px-3 py-2.5"><AgedChip status={r.aged.status} label={r.aged.label} /></td>
-                            </tr>
-                        ))}
-                    </tbody>
-                    {pr && <tfoot className="bg-gray-50 text-sm font-semibold"><tr><td className="px-5 py-3" colSpan={2}>Total</td><td className="px-3 py-3 text-right">{money(pr.total)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{money(pr.paid)}</td><td className="px-3 py-3 text-right">{money(pr.outstanding)}</td><td /></tr></tfoot>}
-                </table>
-            </div>
-        </Card>
-    );
-}
-
-// ── Payments ─────────────────────────────────────────────────────────────────
 function PaymentsTab({ d, reload, onRecord }: { d: Detail; reload: () => void; onRecord: () => void }) {
     const [edit, setEdit] = useState<Payment | null>(null);
     const [now] = useState(() => Date.now());

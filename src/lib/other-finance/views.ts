@@ -198,6 +198,12 @@ export async function fileDetail(planId: string, viewer: FileUser | null = null)
   // earlier file just re-reads the list. No wallet / report side effects here.
   let liveDocs: DocResult[] | null = null;
   try {
+    // Battery already went out through the lead's Step 5 → make the file active first.
+    if (!["active", "closed", "cancelled", "rejected"].includes(plan.status)) {
+      const { adoptDispatchedSale } = await import("./adopt-dispatch");
+      const r = await adoptDispatchedSale(plan.lead_id);
+      if (r.plan) plan = r.plan;
+    }
     if (plan.status === "needs_decision") {
       const { advanceFile } = await import("./files");
       await advanceFile(planId, { trigger: "poll" });

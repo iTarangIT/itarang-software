@@ -7,6 +7,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { InfoTip } from '@/components/ui/info-tip';
 import { isCashMethod, isFinanceMethod } from '@/components/dealer-portal/lead-wizard/constants';
+import { isOtherFinance } from '@/lib/leads/payment-method';
+
+/** Other/Self Finance lead whose battery has gone out — EMIs and battery health live on its finance file. */
+const OF_AFTER_DISPATCH = new Set(['dispatched', 'sold', 'disbursed', 'delivered']);
+const ofFileReady = (lead: { payment_method?: string | null; kyc_status?: string | null }): boolean => isOtherFinance(lead?.payment_method) && OF_AFTER_DISPATCH.has(String(lead?.kyc_status ?? '').toLowerCase());
 
 function DealerLeadsContent() {
     const router = useRouter();
@@ -231,6 +236,8 @@ function DealerLeadsContent() {
     // Deep-link a lead to its CURRENT step (furthest reached). Shared by the
     // desktop table and the mobile card list so the routing logic lives once.
     const resolveLeadHref = (lead: any): string => {
+        // Other/Self Finance after dispatch: the finance file (EMIs, payments, battery health).
+        if (ofFileReady(lead)) return `/dealer-portal/other-finance/lead/${lead.id}`;
         const isHot = lead.interest_level === 'hot';
         const cash = isCashMethod(lead.payment_method);
         const finance = isFinanceMethod(lead.payment_method);
@@ -430,39 +437,19 @@ function DealerLeadsContent() {
                                             {new Date(lead.created_at).toLocaleDateString()}
                                         </td>
                                         <td className="px-6 py-4 text-right">
+                                            {ofFileReady(lead) && (
+                                                <Link href={`/dealer-portal/other-finance/lead/${lead.id}`} className="mb-1 inline-flex items-center rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100" title="Record EMIs and see battery health">
+                                                    EMIs &amp; battery
+                                                </Link>
+                                            )}
                                             <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                {(() => {
-                                                    const isHot = lead.interest_level === 'hot';
-                                                    const cash = isCashMethod(lead.payment_method);
-                                                    const finance = isFinanceMethod(lead.payment_method);
-                                                    // Deep-link to the lead's CURRENT step (furthest reached),
-                                                    // not a fixed one, so "View Details" resumes where it left off.
-                                                    let href: string;
-                                                    if (finance && lead.kyc_status === 'loan_sanctioned') {
-                                                        // Sanctioned finance → Step 5 (dispatch / OTP).
-                                                        href = `/dealer-portal/leads/${lead.id}/step-5`;
-                                                    } else if (lead.has_product_selection) {
-                                                        // A product selection exists → resume at Product Selection.
-                                                        href = `/dealer-portal/leads/${lead.id}/product-selection`;
-                                                    } else if (isHot && finance) {
-                                                        href = `/dealer-portal/leads/${lead.id}/kyc`;
-                                                    } else if (isHot && cash) {
-                                                        href = `/dealer-portal/leads/${lead.id}/product-selection`;
-                                                    } else {
-                                                        // Cold / Warm leads stay at Step 1 — open the wizard with
-                                                        // ?id=… so the dealer can edit fields like address.
-                                                        href = `/dealer-portal/leads/new?id=${lead.id}`;
-                                                    }
-                                                    return (
-                                                        <Link
-                                                            href={href}
-                                                            className="text-brand-600 hover:text-brand-800 font-medium text-xs"
-                                                            title="Open this lead at its current step"
-                                                        >
-                                                            View
-                                                        </Link>
-                                                    );
-                                                })()}
+                                                <Link
+                                                    href={resolveLeadHref(lead)}
+                                                    className="text-brand-600 hover:text-brand-800 font-medium text-xs"
+                                                    title="Open this lead at its current step"
+                                                >
+                                                    View
+                                                </Link>
                                                 <button
                                                     onClick={(e) => { e.stopPropagation(); openEdit(lead); }}
                                                     className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"

@@ -10,7 +10,7 @@ import { generateId } from "@/lib/api-utils";
 import { db } from "@/lib/db";
 import { leads, otpConfirmations } from "@/lib/db/schema";
 import { hashOtp, maskPhone } from "@/lib/leads/dispatch-otp";
-import { sendMsg91Otp } from "@/lib/msg91";
+import { sendMsg91Flow, sendMsg91Otp } from "@/lib/msg91";
 import { sendTwoFactorSmsOtp, sendTwoFactorVoiceOtp, twoFactorConfigured } from "@/lib/twofactor";
 
 export const PLAN_OTP_TYPE = "other_finance_plan";
@@ -23,7 +23,7 @@ const LOCK_MS = 5 * 60 * 1000;
 export type OtpChannel = "whatsapp" | "call" | "sms" | "dev";
 
 export type SendPlanOtpResult =
-  | { ok: true; channel: OtpChannel; maskedPhone: string; sendCount: number; expiresAt: Date; devOtp?: string }
+  | { ok: true; channel: OtpChannel; also?: OtpChannel[]; maskedPhone: string; sendCount: number; expiresAt: Date; devOtp?: string }
   | { ok: false; status: number; error: string; retryAfterMs?: number };
 
 export async function sendPlanOtp(leadId: string, opts: { prefer?: OtpChannel } = {}): Promise<SendPlanOtpResult> {
@@ -75,6 +75,7 @@ export async function sendPlanOtp(leadId: string, opts: { prefer?: OtpChannel } 
   return {
     ok: true,
     channel: delivered.channel,
+    ...(delivered.also?.length ? { also: delivered.also } : {}),
     maskedPhone: maskPhone(phone),
     sendCount,
     expiresAt,
@@ -82,7 +83,7 @@ export async function sendPlanOtp(leadId: string, opts: { prefer?: OtpChannel } 
   };
 }
 
-async function deliver(prefer: OtpChannel | undefined, phone: string, otp: string): Promise<{ channel: OtpChannel | null; errors: string[] }> {
+async function deliver(prefer: OtpChannel | undefined, phone: string, otp: string): Promise<{ channel: OtpChannel | null; errors: string[]; also?: OtpChannel[] }> {
   const errors: string[] = [];
   const tryWhatsApp = async () => {
     try {
@@ -96,13 +97,32 @@ async function deliver(prefer: OtpChannel | undefined, phone: string, otp: strin
     return false;
   };
   if (prefer === "whatsapp" && (await tryWhatsApp())) return { channel: "whatsapp", errors };
+
+  // 9 Dec: SMS AND call together (not call-only) — the customer gets the code
+  // as a text even when they miss the call. SMS = the DLT-approved MSG91 Flow
+  // template the consent OTP uses (var1 = code); a second SMS route via 2Factor
+  // only when MSG91 is not set up. Either one landing counts as delivered.
+  const tasks: Array<Promise<OtpChannel | null>> = [];
+  if (process.env.MSG91_AUTH_KEY?.trim()) {
+    tasks.push(
+      (async () => {
+        const { consentSmsTemplateId } = await import("@/lib/kyc/consent-service");
+        const r = await sendMsg91Flow({ mobile_number: phone, template_id: consentSmsTemplateId(), variables: { var1: otp } });
+        if (r.success) return "sms" as const;
+        errors.push(`SMS: ${r.error ?? "not sent"}`);
+        return null;
+      })().catch((err) => { errors.push("SMS: send failed"); console.error("[other-finance/otp] SMS failed:", err); return null; }),
+    );
+  } else if (twoFactorConfigured()) {
+    tasks.push(sendTwoFactorSmsOtp({ mobile_number: phone, otp }).then((r) => (r.success ? ("sms" as const) : (errors.push(`SMS: ${r.error}`), null))));
+  }
   if (twoFactorConfigured()) {
-    const call = await sendTwoFactorVoiceOtp({ mobile_number: phone, otp });
-    if (call.success) return { channel: "call", errors };
-    errors.push(`call: ${call.error}`);
-    const sms = await sendTwoFactorSmsOtp({ mobile_number: phone, otp });
-    if (sms.success) return { channel: "sms", errors };
-    errors.push(`SMS: ${sms.error}`);
+    tasks.push(sendTwoFactorVoiceOtp({ mobile_number: phone, otp }).then((r) => (r.success ? ("call" as const) : (errors.push(`call: ${r.error}`), null))));
+  }
+  if (tasks.length) {
+    const sent = (await Promise.all(tasks)).filter((c): c is OtpChannel => !!c);
+    if (sent.includes("sms")) return { channel: "sms", errors, also: sent.includes("call") ? ["call"] : [] };
+    if (sent.includes("call")) return { channel: "call", errors };
   }
   if (process.env.MSG91_AUTH_KEY?.trim() && process.env.MSG91_TEMPLATE_ID?.trim()) {
     const sms = await sendMsg91Otp({ mobile_number: phone, otp, otp_expiry_minutes: Math.floor(OTP_LIFETIME_MS / 60000) });

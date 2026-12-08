@@ -65,6 +65,14 @@ export async function POST(
         { status: 400 },
       );
     }
+    // 9 Dec — Other/Self Finance never goes to an NBFC: the plan is saved on the
+    // Other/Self Finance file (/api/dealer/other-finance/files/[id]/plan).
+    if (paymentMode === "other_finance") {
+      return NextResponse.json(
+        { success: false, error: { message: "Other/Self Finance is the dealer's own plan — it is not sent to a lender." } },
+        { status: 400 },
+      );
+    }
     if (!STEP4_UNLOCKED_STATUSES.has(String(lead.kyc_status))) {
       return NextResponse.json(
         { success: false, error: { message: `Lead not eligible for Step 4 (kyc_status=${lead.kyc_status})` } },

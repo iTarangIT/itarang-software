@@ -16,7 +16,7 @@ import { leadSummary, requirePlan, type PlanRow } from "./files";
 import { notifyLowBalance, notifyPlanActive } from "./notify";
 import * as otp from "./otp";
 import { accessUntil, buildSchedule, defaultFirstDue } from "./schedule";
-import { previewPlan, type PaymentMode, type PlanInput, type PlanPreview } from "./plan-rules";
+import { dealerPlanSnapshot, previewPlan, type DealerPlanSnapshot, type PaymentMode, type PlanInput, type PlanPreview } from "./plan-rules";
 import { type PlanCondition } from "./decision-rules";
 
 export * from "./plan-rules";
@@ -39,7 +39,8 @@ export async function savePlan(planId: string, input: PlanInput, by: string | nu
   if (!battery) throw new OfError(`Battery ${serial} is not in your available stock`, 400, "battery_not_in_stock");
   if (battery.status !== "available" && plan.battery_serial !== serial) throw new OfError(`Battery ${serial} is ${battery.status}`, 409, "battery_unavailable");
 
-  const firstDue = input.first_due_date?.trim() || defaultFirstDue();
+  const firstDue = preview.schedule.rows[0]?.due_date ?? (input.first_due_date?.trim() || defaultFirstDue());
+  const dealerPlan = dealerPlanSnapshot(input, preview.schedule);
   const now = new Date();
   await db
     .update(otherFinancePlans)
@@ -47,12 +48,14 @@ export async function savePlan(planId: string, input: PlanInput, by: string | nu
       battery_serial: serial,
       battery_model: battery.model_name ?? battery.model_type ?? null,
       inventory_item_id: battery.id,
-      battery_snapshot: { serial_number: serial, model_name: battery.model_name, model_type: battery.model_type, voltage_v: battery.voltage_v, capacity_ah: battery.capacity_ah, list_price: battery.price, net_amount: battery.net_amount },
+      // 9 Dec — the dealer's own plan (method, frequency, exact rows) rides in the
+      // plan's snapshot jsonb (no DDL); dispatch writes exactly these rows.
+      battery_snapshot: { serial_number: serial, model_name: battery.model_name, model_type: battery.model_type, voltage_v: battery.voltage_v, capacity_ah: battery.capacity_ah, list_price: battery.price, net_amount: battery.net_amount, dealer_plan: dealerPlan },
       selling_price: String(Math.round(input.selling_price)),
       down_payment: String(Math.round(input.down_payment)),
       loan_amount: String(preview.loan),
-      interest_pct: String(input.interest_pct),
-      tenure_months: Math.round(input.tenure_months),
+      interest_pct: String(dealerPlan.method === "none" ? 0 : input.interest_pct),
+      tenure_months: preview.schedule.rows.length,
       emi: String(preview.schedule.emi),
       first_due_date: firstDue,
       plan_entered_at: now,
@@ -61,6 +64,12 @@ export async function savePlan(planId: string, input: PlanInput, by: string | nu
     })
     .where(eq(otherFinancePlans.id, planId));
   return { plan: await requirePlan(planId), preview };
+}
+
+/** The dealer's saved plan rows (plans saved before 9 Dec have none → monthly reducing rebuild). */
+export function savedDealerPlan(plan: Pick<PlanRow, "battery_snapshot">): DealerPlanSnapshot | null {
+  const dp = (plan.battery_snapshot as { dealer_plan?: DealerPlanSnapshot } | null)?.dealer_plan;
+  return dp && Array.isArray(dp.rows) && dp.rows.length ? dp : null;
 }
 
 function planComplete(plan: PlanRow): boolean {
@@ -113,12 +122,15 @@ export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<
   const prices = await effectivePrices(plan.dealer_code);
   await assertDealerChargeable(plan.dealer_code, prices.disbursal_charge);
 
-  const schedule = buildSchedule({
-    loan: Number(plan.loan_amount),
-    ratePct: Number(plan.interest_pct),
-    months: plan.tenure_months!,
-    firstDue: plan.first_due_date!,
-  });
+  const saved = savedDealerPlan(plan);
+  const schedule = saved
+    ? { rows: saved.rows, emi: saved.rows[0]?.amount ?? Number(plan.emi ?? 0) }
+    : buildSchedule({
+        loan: Number(plan.loan_amount),
+        ratePct: Number(plan.interest_pct),
+        months: plan.tenure_months!,
+        firstDue: plan.first_due_date!,
+      });
   const now = new Date();
   const until = accessUntil(now, prices.access_months);
 
@@ -208,7 +220,7 @@ export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<
     const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
     await recordKycEvent({
       leadId: plan.lead_id,
-      action: `Other/Self Finance · Plan confirmed by OTP and battery ${plan.battery_serial} dispatched — ${schedule.rows.length} EMIs of ₹${schedule.emi.toLocaleString("en-IN")}`,
+      action: `Other/Self Finance · Plan confirmed by OTP and battery ${plan.battery_serial} dispatched — ${schedule.rows.length} instalments from ₹${schedule.emi.toLocaleString("en-IN")}`,
       actor: { id: args.by, name: args.byName ?? null, role: "dealer", type: "dealer", channel: args.channel },
       detail: { plan_id: plan.id, file_no: plan.file_no },
     });

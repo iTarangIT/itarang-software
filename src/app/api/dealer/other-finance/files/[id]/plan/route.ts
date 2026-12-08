@@ -8,6 +8,7 @@ import { dealerCaller, ofRoute, ok, readJson } from "@/lib/other-finance/api";
 import { assertPlanDealer, requirePlan } from "@/lib/other-finance/files";
 import { previewPlan, savePlan, TENURE_OPTIONS } from "@/lib/other-finance/plan";
 import type { PlanCondition } from "@/lib/other-finance/decision-rules";
+import { FREQUENCIES, INTEREST_METHODS } from "@/lib/other-finance/schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +17,17 @@ const body = z.object({
   battery_serial: z.string().trim().max(80).optional().default(""),
   selling_price: z.coerce.number().positive(),
   down_payment: z.coerce.number().min(0),
-  tenure_months: z.coerce.number().int().min(3).max(24),
+  // Number of instalments — any 1–60 (the dealer's own plan, 9 Dec).
+  tenure_months: z.coerce.number().int().min(1).max(60),
   interest_pct: z.coerce.number().min(0).max(60),
   first_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  interest_method: z.enum(INTEREST_METHODS).optional().nullable(),
+  frequency: z.enum(FREQUENCIES).optional().nullable(),
+  custom_rows: z
+    .array(z.object({ due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: z.coerce.number().positive() }))
+    .max(60)
+    .optional()
+    .nullable(),
 });
 
 export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
