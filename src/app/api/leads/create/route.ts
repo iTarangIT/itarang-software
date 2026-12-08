@@ -792,8 +792,10 @@ export const POST = withErrorHandler(async (req: Request) => {
                     dob: new Date(data.dob!),
                     father_or_husband_name: data.father_or_husband_name?.trim(),
                     product_category_id: data.product_category_id,
-                    product_type_id: data.product_type_id,
-                    primary_product_id: data.primary_product_id,
+                    // 8 Dec 2026: the Step-1 form no longer picks the product, so these
+                    // arrive as '' — store NULL (leads_primary_product_id_fkey rejects '').
+                    product_type_id: data.product_type_id || null,
+                    primary_product_id: data.primary_product_id || null,
                     asset_type: data.asset_type ?? null,
                     interest_level: data.interest_level!,
                     lead_score: score,
