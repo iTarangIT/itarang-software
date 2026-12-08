@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Other Finance — Dealer-managed instalments · Workflow</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --ink:#14181E; --ink2:#4C5665; --rule:#C9D1DC; --paper:#F3F5F8; --card:#FFFFFF; --tint:#F6F8FB;
+    --dealer:#8A5200; --dealer-bg:#FFF4E0;
+    --admin:#24409B;  --admin-bg:#E8EDFB;
+    --sys:#0B6B62;    --sys-bg:#E3F3F0;
+    --wa:#1B7A3E;     --wa-bg:#E6F4EA;
+    --warn:#9C3A1E;   --warn-bg:#FBEAE3;
+  }
+  html{font-size:15px}
+  body{background:var(--paper);color:var(--ink);font-family:Corbel,"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.5;padding:28px 20px 60px}
+  .sheet{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+  .card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:22px 26px}
+  h1{font-size:1.9rem;line-height:1.2;letter-spacing:-.01em}
+  h2{font-size:1.25rem;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+  h3{font-size:1.02rem;margin:14px 0 6px}
+  p{margin:6px 0}
+  .meta{color:var(--ink2);font-size:.92rem;margin-top:6px}
+  .lede{font-size:1.05rem;margin-top:10px}
+  ol,ul{padding-left:22px;margin:6px 0}
+  li{margin:4px 0}
+  code{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:.88em;background:var(--tint);padding:1px 5px;border-radius:4px}
+  table{width:100%;border-collapse:collapse;font-size:.94rem;margin:8px 0}
+  th,td{border:1px solid var(--rule);padding:7px 10px;vertical-align:top;text-align:left}
+  th{background:var(--tint);font-weight:600}
+  .steps{counter-reset:s;display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+  .step{border:1px solid var(--rule);border-radius:8px;padding:12px 14px 12px 50px;position:relative;background:var(--card)}
+  .step::before{counter-increment:s;content:counter(s);position:absolute;left:12px;top:11px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:.9rem}
+  .step.dealer{border-left:5px solid var(--dealer)} .step.dealer::before{background:var(--dealer)}
+  .step.admin{border-left:5px solid var(--admin)}  .step.admin::before{background:var(--admin)}
+  .step.sys{border-left:5px solid var(--sys)}      .step.sys::before{background:var(--sys)}
+  .step b{display:block;margin-bottom:2px}
+  .who{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2)}
+  .chan{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:6px;font-size:.9rem}
+  .chan span{display:block;padding:4px 8px;border-radius:6px;background:var(--tint)}
+  .chan span.w{background:var(--wa-bg)}
+  .chan em{font-style:normal;font-weight:600;color:var(--ink2);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;margin-right:4px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.88rem;color:var(--ink2);margin:6px 0 10px}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.8rem;font-weight:600}
+  .pill.dealer{background:var(--dealer-bg);color:var(--dealer)} .pill.admin{background:var(--admin-bg);color:var(--admin)}
+  .pill.sys{background:var(--sys-bg);color:var(--sys)} .pill.wa{background:var(--wa-bg);color:var(--wa)} .pill.warn{background:var(--warn-bg);color:var(--warn)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .diagram{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--rule);border-radius:8px}
+  .calc{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:.9rem;background:var(--tint);padding:10px 14px;border-radius:6px;white-space:pre-wrap}
+  .small{font-size:.88rem;color:var(--ink2)}
+  @page{size:A4 landscape;margin:12mm}
+  @media print{
+    body{background:#fff;padding:0}
+    .sheet{max-width:none;gap:14px}
+    .card{break-inside:avoid;border-color:#bbb}
+    .pb{break-before:page}
+    .step{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+<!-- ───────────────── Title ───────────────── -->
+<section class="card">
+  <h1>Other Finance — dealer-managed instalments</h1>
+  <p class="meta">Workflow document · iTarang CRM · 2 December 2026 · Requested by Kartik · Prepared by iTarang IT</p>
+  <p class="lede">Some dealers sell batteries to their own customers on monthly instalments without an NBFC. iTarang does not lend here and does not collect. iTarang runs the customer checks the dealer asks for, shows the results to the admin, and then hands the file back to the dealer, who sets the selling price and instalments and collects the EMIs.</p>
+  <div class="legend">
+    <span><i style="background:var(--dealer)"></i>Dealer (web dashboard or WhatsApp)</span>
+    <span><i style="background:var(--admin)"></i>iTarang Admin</span>
+    <span><i style="background:var(--sys)"></i>CRM (automatic)</span>
+    <span><i style="background:var(--wa)"></i>WhatsApp channel</span>
+  </div>
+  <table>
+    <tr><th style="width:22%">What it is</th><td>A third payment option next to <b>iTarang Finance</b> (NBFC loan) and <b>Cash</b>. The dealer is the financier. The customer pays a down payment to the dealer and then monthly instalments to the dealer.</td></tr>
+    <tr><th>Who is involved</th><td><b>Dealer</b> (or the dealer's sales-team member) · <b>Customer</b> (gives documents and consent) · <b>iTarang Admin</b> (reviews check results, decides) · <b>Sales Head</b> (sets the default check list).</td></tr>
+    <tr><th>Where the file lives</th><td>Always on the <b>dealer portal</b>. It never goes to an NBFC and never appears in the NBFC portal (Acquire, Portfolio, EMI tracker).</td></tr>
+    <tr><th>Not in this release</th><td>Mobilisation (Kartik's decision) · iTarang EMI tracking for these files · battery location / km through IoT. Listed under "Later" at the end.</td></tr>
+  </table>
+</section>
+
+<!-- ───────────────── Steps ───────────────── -->
+<section class="card">
+  <h2>1. The workflow in steps (dealer → admin → dealer)</h2>
+  <p class="small">Each step shows what happens on the <b>Web</b> dealer dashboard and on <b>WhatsApp</b>. The order and the rules are the same on both channels.</p>
+  <div class="steps">
+
+    <div class="step dealer">
+      <span class="who">Dealer</span><b>Start the customer file</b>
+      Name, mobile number, vehicle, interest level. Same as today.
+      <div class="chan"><span><em>Web</em>Dealer portal → Leads → New lead</span><span class="w"><em>WhatsApp</em>Dealer console → "New Lead"</span></div>
+    </div>
+
+    <div class="step dealer">
+      <span class="who">Dealer</span><b>Choose payment: Other Finance</b>
+      Only offered to dealers whom iTarang has enabled for Other Finance. Picking it marks the file as a dealer-managed instalment file and keeps it off the NBFC path.
+      <div class="chan"><span><em>Web</em>Payment method drop-down: iTarang Finance / Cash / <b>Other Finance</b></span><span class="w"><em>WhatsApp</em>Buttons: iTarang Finance · Cash · <b>Other Finance</b></span></div>
+    </div>
+
+    <div class="step dealer">
+      <span class="who">Dealer + customer</span><b>Collect customer KYC and consent</b>
+      Aadhaar front and back and PAN are always asked. Other documents follow the dealer's check list (section 3). The customer confirms consent by OTP (SMS first, call fallback). Documents that are not needed for this dealer are not asked at all.
+      <div class="chan"><span><em>Web</em>Step 2 KYC upload, consent OTP</span><span class="w"><em>WhatsApp</em>Photo by photo, with "Skip + reason" on optional documents; consent OTP sent to the customer's number</span></div>
+    </div>
+
+    <div class="step sys">
+      <span class="who">CRM, automatic</span><b>Run the checks set for this dealer</b>
+      The moment consent is confirmed the CRM runs only the checks the admin switched on for this dealer: Aadhaar, PAN, CIBIL, bank account, vehicle RC, selfie liveness. Each check ends as <span class="pill sys">Pass</span>, <span class="pill warn">Fail</span> or <span class="pill admin">Needs review</span> (see section 3).
+      <div class="chan"><span><em>Web</em>Dealer sees "Sent to iTarang for checks"</span><span class="w"><em>WhatsApp</em>Message: "Thanks. iTarang is checking the documents. We will message you with the result."</span></div>
+    </div>
+
+    <div class="step admin">
+      <span class="who">iTarang Admin</span><b>See the results</b>
+      The file appears in the admin queue under a new tab <b>Other Finance</b>. One card per check, same cards as KYC review today: what the customer gave, what the source returned, match / mismatch, CIBIL score and the dealer's minimum. Files where every required check passed are listed first and marked "All clear".
+      <div class="chan"><span><em>Web</em>Admin → KYC review → Other Finance tab</span><span class="w"><em>Alerts</em>Bell + email to admin; WhatsApp alert if the file is "Needs review"</span></div>
+    </div>
+
+    <div class="step admin">
+      <span class="who">iTarang Admin</span><b>Decide</b>
+      <b>Approve</b> · <b>Approve with a condition</b> (for example "minimum 30 % down payment" or "co-borrower needed") · <b>Ask for a document again</b> · <b>Reject</b> (reason required). Optional: if all required checks pass and the admin does nothing within the SLA, the CRM approves automatically (same switch as KYC auto-approval today, off by default).
+      <div class="chan"><span><em>Web</em>Buttons on the file</span><span class="w"><em>WhatsApp</em>Admin act-links in the alert (Approve / Review) for the simple cases</span></div>
+    </div>
+
+    <div class="step dealer">
+      <span class="who">Dealer</span><b>Get the result back</b>
+      The file returns to the dealer dashboard with the decision, the condition text if any, and a simple summary of the checks (Pass / Fail per check; no raw bureau report). A rejected file can be converted to a Cash sale or closed.
+      <div class="chan"><span><em>Web</em>Lead card shows "Checks complete — enter product"</span><span class="w"><em>WhatsApp</em>Message with the decision and a button "Enter product &amp; price"</span></div>
+    </div>
+
+    <div class="step dealer">
+      <span class="who">Dealer</span><b>Enter battery and price</b>
+      Pick the battery from own stock (model, serial), enter the <b>selling price</b>, choose <b>down payment</b> (amount or %), <b>tenure</b> (months) and <b>interest</b> (% per year; 0 allowed). The admin's condition is enforced here (e.g. down payment cannot go below 30 %).
+      <div class="chan"><span><em>Web</em>Product step on the lead</span><span class="w"><em>WhatsApp</em>List of batteries in stock → type price → down-payment buttons (10 / 20 / 30 % / other) → tenure buttons (6 / 9 / 12 / 18 / 24) → interest</span></div>
+    </div>
+
+    <div class="step sys">
+      <span class="who">CRM, automatic</span><b>Calculate down payment and EMI</b>
+      Loan amount = selling price − down payment. EMI by reducing-balance formula (section 4). Produces the month-by-month schedule with due dates starting one month after dispatch.
+      <div class="chan"><span><em>Web</em>Live preview while typing</span><span class="w"><em>WhatsApp</em>Summary card: price, down payment, EMI × months, total payable</span></div>
+    </div>
+
+    <div class="step dealer">
+      <span class="who">Dealer + customer</span><b>Confirm, dispatch, show the plan</b>
+      Customer confirms the plan by OTP (SMS or call). Dealer dispatches the battery from stock. The dealer dashboard shows the financing card and the schedule, and the customer receives the same plan by SMS/WhatsApp. <b>EMI collection is the dealer's responsibility.</b>
+      <div class="chan"><span><em>Web</em>"Financing details" card on the lead and in Dealer portal → Instalment files</span><span class="w"><em>WhatsApp</em>"Done. Plan sent to the customer." Dealer can reopen the plan from the lead any time</span></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ───────────────── Diagram: Web ───────────────── -->
+<section class="card pb">
+  <h2>2a. Flow diagram — Web (dealer dashboard)</h2>
+  <svg class="diagram" viewBox="0 0 1300 540" xmlns="http://www.w3.org/2000/svg" font-family="Corbel, Segoe UI, system-ui, sans-serif" font-size="13">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4C5665"/></marker>
+      <style>
+        .lane{stroke:#C9D1DC;stroke-width:1}
+        .lbl{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+        .box{rx:8;ry:8;stroke-width:1.5}
+        .bd{fill:#FFF4E0;stroke:#8A5200} .ba{fill:#E8EDFB;stroke:#24409B} .bs{fill:#E3F3F0;stroke:#0B6B62}
+        .t{fill:#14181E} .n{font-weight:700;font-size:12px;fill:#fff}
+        .ar{fill:none;stroke:#4C5665;stroke-width:1.6;marker-end:url(#ah)}
+        .ard{stroke-dasharray:5 4}
+        .cap{font-size:11.5px;fill:#4C5665}
+      </style>
+    </defs>
+    <!-- lanes -->
+    <rect x="0" y="20" width="1300" height="170" fill="#FFFBF3" class="lane"/>
+    <rect x="0" y="190" width="1300" height="170" fill="#F6F8FD" class="lane"/>
+    <rect x="0" y="360" width="1300" height="170" fill="#F3FAF8" class="lane"/>
+    <text x="14" y="40" class="lbl" fill="#8A5200">Dealer · web dashboard</text>
+    <text x="14" y="210" class="lbl" fill="#24409B">iTarang Admin</text>
+    <text x="14" y="380" class="lbl" fill="#0B6B62">CRM · automatic</text>
+
+    <!-- Dealer lane boxes y=70 -->
+    <g><rect x="40" y="70" width="160" height="78" class="box bd"/><circle cx="56" cy="86" r="10" fill="#8A5200"/><text x="56" y="90" text-anchor="middle" class="n">1</text>
+      <text x="72" y="91" class="t" font-weight="700">New lead</text><text x="52" y="112" class="t">Customer name, mobile,</text><text x="52" y="128" class="t">vehicle, interest</text></g>
+    <g><rect x="215" y="70" width="160" height="78" class="box bd"/><circle cx="231" cy="86" r="10" fill="#8A5200"/><text x="231" y="90" text-anchor="middle" class="n">2</text>
+      <text x="247" y="91" class="t" font-weight="700">Payment method</text><text x="227" y="112" class="t">Other Finance</text><text x="227" y="128" class="t">(dealer instalments)</text></g>
+    <g><rect x="390" y="70" width="160" height="78" class="box bd"/><circle cx="406" cy="86" r="10" fill="#8A5200"/><text x="406" y="90" text-anchor="middle" class="n">3</text>
+      <text x="422" y="91" class="t" font-weight="700">Customer KYC</text><text x="402" y="112" class="t">Aadhaar, PAN + docs on</text><text x="402" y="128" class="t">dealer's list · consent OTP</text></g>
+    <g><rect x="740" y="70" width="160" height="78" class="box bd"/><circle cx="756" cy="86" r="10" fill="#8A5200"/><text x="756" y="90" text-anchor="middle" class="n">7</text>
+      <text x="772" y="91" class="t" font-weight="700">Result on dashboard</text><text x="752" y="112" class="t">Approved / conditional /</text><text x="752" y="128" class="t">rejected → cash or close</text></g>
+    <g><rect x="915" y="70" width="160" height="78" class="box bd"/><circle cx="931" cy="86" r="10" fill="#8A5200"/><text x="931" y="90" text-anchor="middle" class="n">8</text>
+      <text x="947" y="91" class="t" font-weight="700">Battery &amp; price</text><text x="927" y="112" class="t">Battery, selling price,</text><text x="927" y="128" class="t">down payment, tenure</text></g>
+    <g><rect x="1090" y="70" width="170" height="78" class="box bd"/><circle cx="1106" cy="86" r="10" fill="#8A5200"/><text x="1106" y="90" text-anchor="middle" class="n">10</text>
+      <text x="1122" y="91" class="t" font-weight="700">Confirm &amp; dispatch</text><text x="1102" y="112" class="t">Customer OTP · battery out</text><text x="1102" y="128" class="t">· financing card shown</text></g>
+
+    <!-- Admin lane boxes y=240 -->
+    <g><rect x="565" y="240" width="160" height="78" class="box ba"/><circle cx="581" cy="256" r="10" fill="#24409B"/><text x="581" y="260" text-anchor="middle" class="n">5</text>
+      <text x="597" y="261" class="t" font-weight="700">See results</text><text x="577" y="282" class="t">Other Finance tab · a card</text><text x="577" y="298" class="t">per check · "All clear" first</text></g>
+    <g><rect x="740" y="240" width="160" height="78" class="box ba"/><circle cx="756" cy="256" r="10" fill="#24409B"/><text x="756" y="260" text-anchor="middle" class="n">6</text>
+      <text x="772" y="261" class="t" font-weight="700">Decide</text><text x="752" y="282" class="t">Approve · with condition ·</text><text x="752" y="298" class="t">ask document · reject</text></g>
+
+    <!-- System lane boxes y=410 -->
+    <g><rect x="390" y="410" width="160" height="78" class="box bs"/><circle cx="406" cy="426" r="10" fill="#0B6B62"/><text x="406" y="430" text-anchor="middle" class="n">4</text>
+      <text x="422" y="431" class="t" font-weight="700">Auto checks</text><text x="402" y="452" class="t">Only those switched on for</text><text x="402" y="468" class="t">this dealer · Pass/Fail/Review</text></g>
+    <g><rect x="915" y="410" width="160" height="78" class="box bs"/><circle cx="931" cy="426" r="10" fill="#0B6B62"/><text x="931" y="430" text-anchor="middle" class="n">9</text>
+      <text x="947" y="431" class="t" font-weight="700">Calculate</text><text x="927" y="452" class="t">Loan = price − down payment</text><text x="927" y="468" class="t">EMI + monthly schedule</text></g>
+    <g><rect x="1090" y="410" width="170" height="78" class="box bs"/>
+      <text x="1102" y="434" class="t" font-weight="700">File stays on dealer portal</text><text x="1102" y="455" class="t">Plan sent to customer</text><text x="1102" y="471" class="t">EMI collected by the dealer</text></g>
+
+    <!-- arrows -->
+    <path class="ar" d="M200 109 H213"/>
+    <path class="ar" d="M375 109 H388"/>
+    <path class="ar" d="M470 148 V408"/>
+    <text x="478" y="178" class="cap">consent confirmed</text>
+    <path class="ar" d="M550 449 H645 V320"/>
+    <path class="ar" d="M725 279 H738"/>
+    <path class="ar" d="M820 240 V150"/>
+    <text x="828" y="200" class="cap">decision + condition</text>
+    <path class="ar" d="M900 109 H913"/>
+    <path class="ar" d="M995 148 V408"/>
+    <path class="ar" d="M1020 408 V150"/>
+    <text x="1028" y="300" class="cap">live preview</text>
+    <path class="ar" d="M1075 109 H1088"/>
+    <path class="ar" d="M1175 148 V408"/>
+    <!-- optional auto-approve -->
+    <path class="ar ard" d="M550 475 H1080 V488"/>
+    <text x="575" y="512" class="cap">optional: all required checks pass and the admin SLA lapses → auto-approve, result goes to step 7 (switch off by default)</text>
+    <text x="565" y="338" class="cap">admin SLA runs from the moment the checks finish</text>
+  </svg>
+</section>
+
+<!-- ───────────────── Diagram: WhatsApp ───────────────── -->
+<section class="card pb">
+  <h2>2b. Flow diagram — WhatsApp (dealer console)</h2>
+  <svg class="diagram" viewBox="0 0 1300 540" xmlns="http://www.w3.org/2000/svg" font-family="Corbel, Segoe UI, system-ui, sans-serif" font-size="13">
+    <defs>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4C5665"/></marker>
+      <style>
+        .lane2{stroke:#C9D1DC;stroke-width:1}
+        .lbl2{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+        .box2{rx:8;ry:8;stroke-width:1.5}
+        .bw{fill:#E6F4EA;stroke:#1B7A3E} .ba2{fill:#E8EDFB;stroke:#24409B} .bs2{fill:#E3F3F0;stroke:#0B6B62}
+        .t2{fill:#14181E} .n2{font-weight:700;font-size:12px;fill:#fff}
+        .ar2{fill:none;stroke:#4C5665;stroke-width:1.6;marker-end:url(#ah2)}
+        .cap2{font-size:11.5px;fill:#4C5665}
+      </style>
+    </defs>
+    <rect x="0" y="20" width="1300" height="170" fill="#F4FBF6" class="lane2"/>
+    <rect x="0" y="190" width="1300" height="170" fill="#F3FAF8" class="lane2"/>
+    <rect x="0" y="360" width="1300" height="170" fill="#F6F8FD" class="lane2"/>
+    <text x="14" y="40" class="lbl2" fill="#1B7A3E">Dealer on WhatsApp (dealer or sales-team number)</text>
+    <text x="14" y="210" class="lbl2" fill="#0B6B62">WhatsApp bot · CRM</text>
+    <text x="14" y="380" class="lbl2" fill="#24409B">iTarang Admin</text>
+
+    <!-- WhatsApp lane y=70 -->
+    <g><rect x="40" y="70" width="160" height="78" class="box2 bw"/><circle cx="56" cy="86" r="10" fill="#1B7A3E"/><text x="56" y="90" text-anchor="middle" class="n2">1</text>
+      <text x="72" y="91" class="t2" font-weight="700">"New Lead"</text><text x="52" y="112" class="t2">Name, mobile, vehicle,</text><text x="52" y="128" class="t2">Hot / Warm / Cold</text></g>
+    <g><rect x="215" y="70" width="160" height="78" class="box2 bw"/><circle cx="231" cy="86" r="10" fill="#1B7A3E"/><text x="231" y="90" text-anchor="middle" class="n2">2</text>
+      <text x="247" y="91" class="t2" font-weight="700">Payment buttons</text><text x="227" y="112" class="t2">iTarang Finance · Cash ·</text><text x="227" y="128" class="t2">Other Finance ◀ tap</text></g>
+    <g><rect x="390" y="70" width="160" height="78" class="box2 bw"/><circle cx="406" cy="86" r="10" fill="#1B7A3E"/><text x="406" y="90" text-anchor="middle" class="n2">3</text>
+      <text x="422" y="91" class="t2" font-weight="700">Send photos</text><text x="402" y="112" class="t2">Aadhaar front/back, PAN,</text><text x="402" y="128" class="t2">selfie · "Skip + reason"</text></g>
+    <g><rect x="740" y="70" width="160" height="78" class="box2 bw"/><circle cx="756" cy="86" r="10" fill="#1B7A3E"/><text x="756" y="90" text-anchor="middle" class="n2">7</text>
+      <text x="772" y="91" class="t2" font-weight="700">Result message</text><text x="752" y="112" class="t2">Decision + condition ·</text><text x="752" y="128" class="t2">button: Enter product</text></g>
+    <g><rect x="915" y="70" width="160" height="78" class="box2 bw"/><circle cx="931" cy="86" r="10" fill="#1B7A3E"/><text x="931" y="90" text-anchor="middle" class="n2">8</text>
+      <text x="947" y="91" class="t2" font-weight="700">Pick &amp; price</text><text x="927" y="112" class="t2">Stock list → price →</text><text x="927" y="128" class="t2">down payment → tenure</text></g>
+    <g><rect x="1090" y="70" width="170" height="78" class="box2 bw"/><circle cx="1106" cy="86" r="10" fill="#1B7A3E"/><text x="1106" y="90" text-anchor="middle" class="n2">10</text>
+      <text x="1122" y="91" class="t2" font-weight="700">Confirm</text><text x="1102" y="112" class="t2">Customer OTP → "Done.</text><text x="1102" y="128" class="t2">Plan sent to the customer."</text></g>
+
+    <!-- Bot lane y=240 -->
+    <g><rect x="390" y="240" width="160" height="78" class="box2 bs2"/>
+      <text x="402" y="264" class="t2" font-weight="700">Consent OTP</text><text x="402" y="285" class="t2">to the customer's number</text><text x="402" y="301" class="t2">(SMS, call fallback)</text></g>
+    <g><rect x="565" y="240" width="160" height="78" class="box2 bs2"/><circle cx="581" cy="256" r="10" fill="#0B6B62"/><text x="581" y="260" text-anchor="middle" class="n2">4</text>
+      <text x="597" y="261" class="t2" font-weight="700">Read &amp; check</text><text x="577" y="282" class="t2">OCR the photos · run the</text><text x="577" y="298" class="t2">dealer's checks · queue file</text></g>
+    <g><rect x="915" y="240" width="160" height="78" class="box2 bs2"/><circle cx="931" cy="256" r="10" fill="#0B6B62"/><text x="931" y="260" text-anchor="middle" class="n2">9</text>
+      <text x="947" y="261" class="t2" font-weight="700">Summary card</text><text x="927" y="282" class="t2">Price · down payment ·</text><text x="927" y="298" class="t2">EMI × months · total</text></g>
+    <g><rect x="1090" y="240" width="170" height="78" class="box2 bs2"/>
+      <text x="1102" y="264" class="t2" font-weight="700">Save on dealer portal</text><text x="1102" y="285" class="t2">Dispatch from stock ·</text><text x="1102" y="301" class="t2">plan sent to the customer</text></g>
+
+    <!-- Admin lane y=410 -->
+    <g><rect x="565" y="410" width="160" height="78" class="box2 ba2"/><circle cx="581" cy="426" r="10" fill="#24409B"/><text x="581" y="430" text-anchor="middle" class="n2">5</text>
+      <text x="597" y="431" class="t2" font-weight="700">See results</text><text x="577" y="452" class="t2">Same Other Finance tab as</text><text x="577" y="468" class="t2">web files · alert if review</text></g>
+    <g><rect x="740" y="410" width="160" height="78" class="box2 ba2"/><circle cx="756" cy="426" r="10" fill="#24409B"/><text x="756" y="430" text-anchor="middle" class="n2">6</text>
+      <text x="772" y="431" class="t2" font-weight="700">Decide</text><text x="752" y="452" class="t2">Approve · with condition ·</text><text x="752" y="468" class="t2">ask document · reject</text></g>
+
+    <!-- arrows -->
+    <path class="ar2" d="M200 109 H213"/>
+    <path class="ar2" d="M375 109 H388"/>
+    <path class="ar2" d="M470 148 V238"/>
+    <path class="ar2" d="M550 279 H563"/>
+    <path class="ar2" d="M645 318 V408"/>
+    <text x="653" y="368" class="cap2">results + cards</text>
+    <path class="ar2" d="M725 449 H738"/>
+    <path class="ar2" d="M820 410 V150"/>
+    <text x="828" y="285" class="cap2">decision message</text>
+    <path class="ar2" d="M900 109 H913"/>
+    <path class="ar2" d="M995 148 V238"/>
+    <path class="ar2" d="M1020 238 V150"/>
+    <path class="ar2" d="M1075 109 H1088"/>
+    <path class="ar2" d="M1175 148 V238"/>
+    <text x="40" y="512" class="cap2">The dealer's WhatsApp number is already mapped to the dealer account (and to a sales-team member where set), so no login is needed. Every message is also written on the lead's Chat / History tab on the web.</text>
+  </svg>
+</section>
+
+<!-- ───────────────── Admin configuration ───────────────── -->
+<section class="card pb">
+  <h2>3. Admin configuration — checks per dealer, and how they run</h2>
+  <div class="two">
+    <div>
+      <h3>3.1 Enabling a dealer and choosing their checks</h3>
+      <p>Admin → Dealers → dealer page → <b>Other Finance</b> tab. The Sales Head sets a <b>default list</b> once; the admin can change it for any dealer. Changing the list affects new files only.</p>
+      <table>
+        <tr><th>Check</th><th>Source today</th><th>Setting per dealer</th></tr>
+        <tr><td>Other Finance enabled</td><td>—</td><td>On / Off (Off hides the option on web and WhatsApp)</td></tr>
+        <tr><td>Aadhaar</td><td>Decentro / DigiLocker</td><td>Always required</td></tr>
+        <tr><td>PAN</td><td>Decentro</td><td>Always required</td></tr>
+        <tr><td>CIBIL</td><td>Credit bureau (CIBIL; Equifax ready)</td><td>Required / Off · <b>minimum score</b> (e.g. 650) · "no score" = Needs review or Pass</td></tr>
+        <tr><td>Bank account</td><td>Penny-drop</td><td>Required / Optional / Off</td></tr>
+        <tr><td>Vehicle RC</td><td>RC lookup</td><td>Required / Optional / Off</td></tr>
+        <tr><td>Selfie liveness</td><td>Active video KYC</td><td>Required / Optional / Off</td></tr>
+        <tr><td>Co-borrower</td><td>Existing co-borrower flow</td><td>Off / Ask when CIBIL below minimum</td></tr>
+        <tr><td>Admin SLA</td><td>KYC auto-approval settings</td><td>Hours before "All clear" files auto-approve (0 = never)</td></tr>
+        <tr><td>Floor rules</td><td>—</td><td>Minimum down payment %, maximum tenure (months), maximum interest % that the dealer may set</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>3.2 How the checks run automatically</h3>
+      <ol>
+        <li>Consent OTP confirmed → the CRM reads the dealer's list and starts <b>only</b> those checks, in parallel.</li>
+        <li>Each check returns <span class="pill sys">Pass</span>, <span class="pill warn">Fail</span> or <span class="pill admin">Needs review</span>:
+          <ul>
+            <li><b>Aadhaar / PAN</b>: name and date of birth match the typed details → Pass; mismatch → Needs review; source says invalid → Fail.</li>
+            <li><b>CIBIL</b>: score ≥ dealer minimum → Pass; below → Fail; no history → as configured.</li>
+            <li><b>Bank / RC / liveness</b>: verified → Pass; not verified → Needs review (Optional checks never block).</li>
+            <li>Provider down or timed out → Needs review, retried twice automatically.</li>
+          </ul>
+        </li>
+        <li>File status: every <b>Required</b> check Pass → <b>All clear</b>. Any Needs review → <b>Needs admin review</b>. Any Fail → <b>Needs admin review</b> with the failed check on top (admin may still approve with a condition).</li>
+        <li>Admin sees every result on the file; the dealer sees only Pass / Fail per check and the decision.</li>
+        <li>Each run is logged (who, when, which checks, result) on the lead's History tab.</li>
+      </ol>
+      <h3>3.3 What the admin decision does</h3>
+      <table>
+        <tr><th>Decision</th><th>Effect on the dealer side</th></tr>
+        <tr><td>Approve</td><td>File unlocks for product and price (step 8).</td></tr>
+        <tr><td>Approve with condition</td><td>Same, with the condition enforced in the price step (down payment floor, tenure cap, co-borrower required).</td></tr>
+        <tr><td>Ask for a document</td><td>File goes back to KYC; dealer / customer re-uploads; checks re-run only for that document.</td></tr>
+        <tr><td>Reject</td><td>Dealer sees the reason; can convert to Cash sale or close the file. Documents are kept per the usual retention rule.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────── Calculation ───────────────── -->
+<section class="card">
+  <h2>4. Down payment and EMI calculation</h2>
+  <div class="two">
+    <div>
+      <h3>Inputs the dealer gives</h3>
+      <ul>
+        <li><b>Selling price</b> of the battery (incl. GST), from the dealer's own price</li>
+        <li><b>Down payment</b> as ₹ or %; not below the admin's floor</li>
+        <li><b>Tenure</b> in months (buttons 6 · 9 · 12 · 18 · 24; not above the admin's cap)</li>
+        <li><b>Interest</b> % per year, reducing balance; 0 % allowed; not above the admin's cap</li>
+        <li>Optional: processing fee (added to the down payment), first EMI date (default: one month after dispatch)</li>
+      </ul>
+      <h3>Formula (same as the CRM's existing EMI function)</h3>
+      <div class="calc">Loan amount  L = selling price − down payment
+Monthly rate r = interest % ÷ 12 ÷ 100
+EMI          = L × r × (1+r)^n ÷ ((1+r)^n − 1)     (n = tenure months)
+If r = 0:    EMI = L ÷ n
+Total payable = down payment + EMI × n
+Total interest = EMI × n − L</div>
+      <p class="small">The EMI is rounded to the nearest rupee; the last instalment absorbs the rounding so the schedule totals exactly.</p>
+    </div>
+    <div>
+      <h3>Worked example</h3>
+      <table>
+        <tr><th>Selling price</th><td>₹ 1,20,000</td></tr>
+        <tr><th>Down payment 25 %</th><td>₹ 30,000 (paid to dealer at dispatch)</td></tr>
+        <tr><th>Loan amount</th><td>₹ 90,000</td></tr>
+        <tr><th>Interest</th><td>18 % per year, reducing balance</td></tr>
+        <tr><th>Tenure</th><td>12 months</td></tr>
+        <tr><th><b>EMI</b></th><td><b>₹ 8,251 per month</b></td></tr>
+        <tr><th>Total payable</th><td>₹ 30,000 + 12 × ₹ 8,251 = ₹ 1,29,012</td></tr>
+        <tr><th>Total interest</th><td>₹ 9,012</td></tr>
+      </table>
+      <h3>What the dealer dashboard shows (financing card)</h3>
+      <ul>
+        <li>Customer, battery model and serial, dispatch date</li>
+        <li>Selling price · down payment received · loan amount</li>
+        <li>EMI amount × tenure · interest % · total payable</li>
+        <li>Month-by-month schedule with due dates (printable / shareable to the customer on WhatsApp)</li>
+        <li>Status: <span class="pill dealer">Dealer-managed</span> — "EMI collection by dealer"</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────── Responsibility & portals ───────────────── -->
+<section class="card">
+  <h2>5. Who collects, and which portal holds which file</h2>
+  <div class="two">
+    <div>
+      <h3>Collection responsibility</h3>
+      <ul>
+        <li>The <b>dealer</b> collects the down payment and every EMI, in cash, UPI or any method the dealer chooses. iTarang does not collect, does not set up E-NACH and does not send dunning messages for these files.</li>
+        <li>The dealer can mark an instalment as "received" on the dashboard (simple tick; no reconciliation in this release). This is the base for EMI tracking later.</li>
+        <li>Warranty, service and after-sales work exactly as for a cash sale: the battery is dispatched from the dealer's stock and the warranty is created on dispatch.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Portal split</h3>
+      <table>
+        <tr><th></th><th>iTarang Finance (NBFC)</th><th>Other Finance (dealer)</th></tr>
+        <tr><td>Lender</td><td>NBFC</td><td>Dealer</td></tr>
+        <tr><td>Checks run by</td><td>iTarang + NBFC</td><td>iTarang only, per dealer list</td></tr>
+        <tr><td>Sanction / decision</td><td>NBFC in Acquire</td><td>iTarang admin</td></tr>
+        <tr><td>File visible in</td><td>NBFC portal + dealer portal</td><td><b>Dealer portal only</b> (+ iTarang admin)</td></tr>
+        <tr><td>EMI tracker</td><td>NBFC portal</td><td>Not in this release (dealer card only)</td></tr>
+        <tr><td>Collection</td><td>NBFC (E-NACH)</td><td>Dealer</td></tr>
+        <tr><td>Mobilisation</td><td>Per NBFC rules</td><td><b>Not offered</b></td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────── Later / decisions ───────────────── -->
+<section class="card">
+  <h2>6. Later (discussed, not in this release) and decisions needed</h2>
+  <div class="two">
+    <div>
+      <h3>Later</h3>
+      <ul>
+        <li><b>EMI tracking</b> for dealer-managed files: due / received / overdue per instalment, reminders to the customer on the dealer's behalf, dealer-level collection report. The "received" tick in this release is the first step.</li>
+        <li><b>Battery location</b>: show last known location of the battery on the dealer's file (from the IoT device, where fitted).</li>
+        <li><b>Kilometres / usage</b> through IoT on the same card, with alerts the dealer can switch on (battery idle, moved out of city).</li>
+        <li><b>Mobilisation</b> stays off for these dealers (Kartik's decision).</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Decisions needed before build</h3>
+      <ol>
+        <li><b>Naming in the CRM.</b> Today the web wizard labels the stored value <code>other_finance</code> as "iTarang Finance" and <code>dealer_finance</code> as "Self Finance", and WhatsApp's "Other Finance" button currently routes to the NBFCs (27 Nov stop-gap). Proposal: <b>Other Finance = dealer-managed instalments</b>, stored as <code>other_finance</code>, removed from the NBFC routing set; "iTarang Finance" stored as <code>finance</code>; "Self Finance" label retired. Existing files keep their values.</li>
+        <li><b>Which dealers</b> get Other Finance first, and the Sales Head's default check list (proposal: Aadhaar + PAN + CIBIL ≥ 650, bank Optional, RC Optional, liveness Off).</li>
+        <li><b>Auto-approve</b> when all required checks pass: on or off at launch, and the SLA hours.</li>
+        <li><b>Cost of checks</b>: CIBIL pulls cost money per hit. Confirm whether iTarang absorbs it, bills the dealer, or caps pulls per dealer per month.</li>
+        <li><b>Customer confirmation</b>: OTP by SMS/call only (as Step 5 today) or also an e-signed instalment agreement between dealer and customer (Digio, dealer's letterhead).</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

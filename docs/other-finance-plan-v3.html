@@ -1,0 +1,912 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Other Finance · dealer-managed finance · plan document v3</title><style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#14181E;--ink2:#4C5665;--rule:#C9D1DC;--paper:#F3F5F8;--card:#fff;--tint:#F6F8FB;
+--dealer:#8A5200;--dealer-bg:#FFF4E0;--head:#24409B;--head-bg:#E8EDFB;--sys:#0B6B62;--sys-bg:#E3F3F0;--wa:#1B7A3E;--wa-bg:#E6F4EA;--cust:#5B4B8A;--cust-bg:#EEEAF7;--warn:#9C3A1E;--warn-bg:#FBEAE3;--navy:#1e3a5f}
+html{font-size:15px}
+body{background:var(--paper);color:var(--ink);font-family:Corbel,"Segoe UI",system-ui,-apple-system,sans-serif;line-height:1.5;padding:28px 20px 60px}
+.sheet{max-width:1260px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:22px 26px}
+h1{font-size:1.9rem;line-height:1.2;letter-spacing:-.01em}
+h2{font-size:1.25rem;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+h2 .tag{display:inline-block;background:var(--navy);color:#fff;font-size:.78rem;padding:1px 8px;border-radius:5px;margin-right:8px;vertical-align:2px}
+h3{font-size:1.02rem;margin:14px 0 6px}
+h4{font-size:.92rem;margin:10px 0 4px;color:var(--ink2)}
+p{margin:6px 0}
+.meta{color:var(--ink2);font-size:.92rem;margin-top:6px}
+.lede{font-size:1.05rem;margin-top:10px}
+.sub{color:var(--ink2);font-size:.93rem;margin:0 0 12px;max-width:1050px}
+ol,ul{padding-left:22px;margin:6px 0}
+li{margin:4px 0}
+code{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:.86em;background:var(--tint);padding:1px 5px;border-radius:4px}
+table{width:100%;border-collapse:collapse;font-size:.92rem;margin:8px 0}
+th,td{border:1px solid var(--rule);padding:6px 9px;vertical-align:top;text-align:left}
+th{background:var(--tint);font-weight:600}
+td.ok{background:#f0fdf4}td.no{background:#fff1f2}td.mid{background:#fefce8}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.86rem;color:var(--ink2);margin:6px 0 10px}
+.legend i{display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:700}
+.pill.new{background:#14b8a6;color:#042f2e}.pill.live{background:#cbd5e1;color:#1e293b}.pill.ext{background:#fcd34d;color:#422006}.pill.later{background:#e9d5ff;color:#4a1d96}
+.pill.dealer{background:var(--dealer-bg);color:var(--dealer)}.pill.head{background:var(--head-bg);color:var(--head)}.pill.sys{background:var(--sys-bg);color:var(--sys)}.pill.wa{background:var(--wa-bg);color:var(--wa)}.pill.cust{background:var(--cust-bg);color:var(--cust)}.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+@media(max-width:1000px){.two,.three{grid-template-columns:1fr}}
+.diagram{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--rule);border-radius:8px;margin:8px 0 10px}
+.kpi{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}.kpi div{background:var(--navy);color:#fff;border-radius:10px;padding:8px 12px;font-size:.84rem}.kpi b{display:block;font-size:1.25rem;color:#99f6e4}
+.small{font-size:.88rem;color:var(--ink2)}
+.box{border:1px solid var(--rule);border-radius:8px;padding:12px 14px;background:var(--tint)}
+.box.dealer{background:var(--dealer-bg)}.box.head{background:var(--head-bg)}.box.wa{background:var(--wa-bg)}.box.warn{background:var(--warn-bg)}.box.sys{background:var(--sys-bg)}.box.cust{background:var(--cust-bg)}
+.calc{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace;font-size:.88rem;background:var(--tint);padding:10px 14px;border-radius:6px;white-space:pre-wrap}
+/* steps */
+.steps{counter-reset:s;display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.step{border:1px solid var(--rule);border-radius:8px;padding:12px 14px 12px 50px;position:relative;background:var(--card);break-inside:avoid}
+.step::before{counter-increment:s;content:counter(s,upper-alpha);position:absolute;left:12px;top:11px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:.9rem}
+.step.dealer{border-left:5px solid var(--dealer)}.step.dealer::before{background:var(--dealer)}
+.step.head{border-left:5px solid var(--head)}.step.head::before{background:var(--head)}
+.step.sys{border-left:5px solid var(--sys)}.step.sys::before{background:var(--sys)}
+.step.cust{border-left:5px solid var(--cust)}.step.cust::before{background:var(--cust)}
+.step b{display:inline}.step>.who+b{display:block;margin-bottom:2px}
+.who{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2)}
+.chan{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:6px;font-size:.88rem}
+.chan span{display:block;padding:4px 8px;border-radius:6px;background:var(--tint)}
+.chan span.w{background:var(--wa-bg)}
+.chan em{font-style:normal;font-weight:600;color:var(--ink2);font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;margin-right:4px}
+/* chat mock-ups */
+.chats{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.chat{border:1px solid var(--rule);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:column;break-inside:avoid}
+.chat-h{background:#075e54;color:#fff;padding:9px 13px;font-size:.84rem;display:flex;justify-content:space-between;align-items:center}
+.chat-h .when{font-size:.72rem;color:#b2dfdb;font-weight:400}
+.chat-b{background:#e5ddd5;padding:11px;flex:1;display:flex;flex-direction:column;gap:7px;font-size:.82rem}
+.bub{max-width:94%;padding:7px 10px;border-radius:10px;box-shadow:0 1px 1px rgba(0,0,0,.08);line-height:1.42;white-space:pre-line}
+.bub.in{background:#fff;align-self:flex-start;border-top-left-radius:2px}.bub.out{background:#dcf8c6;align-self:flex-end;border-top-right-radius:2px}
+.btns{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.btn{border:1px solid #128c7e;color:#128c7e;border-radius:999px;padding:2px 9px;font-size:.74rem;font-weight:600;background:#fff}
+.btn.sel{background:#128c7e;color:#fff}
+.sysmsg{align-self:center;background:#fff6c8;color:#5b4a00;font-size:.72rem;padding:3px 10px;border-radius:8px;text-align:center}
+.chat-n{font-size:.78rem;color:var(--ink2);padding:7px 11px;border-top:1px solid #e2e8f0;background:#f8fafc}
+/* web wireframes */
+.wf{border:1px solid #94a3b8;border-radius:10px;background:#fff;overflow:hidden;font-size:.8rem;break-inside:avoid;margin:8px 0}
+.wf-top{background:#0f172a;color:#fff;padding:7px 12px;display:flex;gap:14px;align-items:center;font-size:.8rem}
+.wf-top b{color:#5eead4}
+.wf-tabs{display:flex;gap:4px;padding:8px 12px 0;border-bottom:1px solid var(--rule);background:var(--tint)}
+.wf-tabs span{padding:5px 11px;border:1px solid var(--rule);border-bottom:none;border-radius:7px 7px 0 0;background:#fff;color:var(--ink2)}
+.wf-tabs span.on{background:#fff;color:var(--ink);font-weight:700;border-color:#94a3b8;box-shadow:0 2px 0 #fff}
+.wf-tabs span.badge::after{content:attr(data-n);background:var(--warn);color:#fff;border-radius:999px;font-size:.66rem;padding:0 6px;margin-left:5px}
+.wf-body{padding:12px}
+.wf-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.wf-btn{border:1px solid #94a3b8;border-radius:6px;padding:3px 9px;background:#fff}.wf-btn.p{background:var(--navy);color:#fff;border-color:var(--navy)}.wf-btn.d{color:#b91c1c;border-color:#fca5a5}.wf-btn.g{color:#94a3b8}
+.wf-sel{border:1px solid #94a3b8;border-radius:6px;padding:3px 9px;background:#fff;color:var(--ink2)}
+.wf-side{display:grid;grid-template-columns:190px 1fr;min-height:260px}
+.wf-nav{background:#0f172a;color:#cbd5e1;padding:10px 0;font-size:.76rem}
+.wf-nav h6{font-size:.62rem;letter-spacing:.12em;color:#64748b;padding:8px 14px 3px}
+.wf-nav div{padding:5px 14px}.wf-nav div.on{background:#1e3a5f;color:#fff;font-weight:700;border-left:3px solid #5eead4}.wf-nav div.new{color:#5eead4}
+.board{width:100%;border-collapse:collapse;font-size:.78rem}.board th,.board td{padding:5px 7px;border:1px solid var(--rule)}.board th{background:var(--tint)}
+.st{display:inline-block;font-size:.68rem;padding:0 7px;border-radius:999px;font-weight:700}
+.st.pl{background:#eef2f7;color:#334155}.st.ok{background:#dcfce7;color:#14532d}.st.pa{background:#fef3c7;color:#78350f}.st.rs{background:#ede9fe;color:#5b21b6}.st.nv{background:#fee2e2;color:#7f1d1d}.st.op{background:#dbeafe;color:#1e40af}
+.bar{display:inline-block;height:9px;background:#15803d;border-radius:3px;vertical-align:middle}.bar.r{background:#b91c1c}.bar.bg{background:#e2e8f0}
+.modal{border:1px solid #94a3b8;border-radius:8px;padding:10px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.08);font-size:.78rem;break-inside:avoid}
+.field{border:1px solid var(--rule);border-radius:6px;padding:4px 8px;background:#fff;color:var(--ink2);margin:3px 0}
+.field b{color:var(--ink)}
+.cardlet{border:1px solid var(--rule);border-radius:8px;padding:9px 11px;background:#fff;font-size:.78rem}
+.cardlet h5{font-size:.8rem;margin-bottom:5px;display:flex;justify-content:space-between}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:.76rem}.kv span{color:var(--ink2)}.kv b{text-align:right}
+.score{display:inline-grid;place-items:center;width:58px;height:58px;border-radius:50%;border:5px solid #15803d;font-weight:800;font-size:1.1rem;color:#14532d}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}.tiles div{border:1px solid var(--rule);border-radius:8px;padding:7px 9px;font-size:.74rem;color:var(--ink2);background:var(--tint)}.tiles b{display:block;font-size:1.05rem;color:var(--ink)}
+/* phones */
+.phones{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:10px 0 6px;align-items:start}.phones>div{display:flex;flex-direction:column}
+@media(max-width:1000px){.phones{grid-template-columns:repeat(2,1fr)}}
+.phone{border:2px solid #334155;border-radius:26px;background:#fff;overflow:hidden;font-size:.74rem;box-shadow:0 8px 20px rgba(0,0,0,.08);break-inside:avoid;position:relative}
+.ph-bar{background:#0f172a;color:#cbd5e1;font-size:.62rem;padding:4px 14px;display:flex;justify-content:space-between}
+.ph-hdr{background:var(--navy);color:#fff;padding:8px 12px;font-weight:700;display:flex;gap:8px;align-items:center}.ph-hdr small{font-weight:400;color:#99f6e4;margin-left:auto;font-size:.66rem}
+.ph-tabs{display:flex;gap:4px;padding:6px 8px 0;border-bottom:1px solid var(--rule);background:var(--tint);overflow:hidden;white-space:nowrap}
+.ph-tabs span{padding:4px 8px;border-radius:6px 6px 0 0;border:1px solid var(--rule);border-bottom:none;background:#fff;color:var(--ink2);font-size:.68rem}.ph-tabs span.on{color:var(--ink);font-weight:700;border-color:#94a3b8}
+.ph-body{padding:9px 9px 54px;background:#f8fafc;min-height:430px;position:relative;display:flex;flex-direction:column}.ph-body>*{flex:none}
+.ph-item{background:#fff;border:1px solid var(--rule);border-radius:9px;padding:7px 8px;margin-bottom:7px;display:flex;gap:6px;align-items:center}
+.ph-item .t{flex:1;line-height:1.3}.ph-item .t b{font-size:.76rem}.ph-item .t i{color:var(--ink2);font-size:.64rem;font-style:normal;display:block}
+.ph-item .go{background:var(--navy);color:#fff;border-radius:7px;padding:7px 8px;font-weight:700;font-size:.68rem;white-space:nowrap}
+.ph-sum{display:flex;gap:4px;margin-bottom:8px;font-size:.62rem}.ph-sum span{flex:1;background:#fff;border:1px solid var(--rule);border-radius:7px;text-align:center;padding:3px 0;color:var(--ink2)}.ph-sum b{display:block;font-size:.8rem;color:var(--ink)}
+.ph-fab{position:absolute;left:9px;right:9px;bottom:9px;background:var(--navy);color:#fff;text-align:center;border-radius:10px;padding:9px;font-weight:700;font-size:.78rem;box-shadow:0 4px 12px rgba(15,23,42,.25)}
+.ph-dim{position:absolute;inset:0;background:rgba(15,23,42,.35)}
+.bsheet{position:relative;z-index:1;margin:auto -9px -54px;background:#fff;border-radius:16px 16px 0 0;padding:6px 10px 10px;box-shadow:0 -6px 18px rgba(0,0,0,.18)}
+.bsheet:before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:#cbd5e1;margin:0 auto 7px}
+.bsheet h6{font-size:.78rem;margin:0 0 6px}.bsheet .field{font-size:.7rem;padding:5px 8px}
+.chipset{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px}.chipset span{border:1px solid #94a3b8;border-radius:999px;padding:2px 8px;font-size:.64rem;background:#fff;color:var(--ink2)}.chipset span.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.ph-btn{border:1px solid #94a3b8;border-radius:7px;padding:5px 8px;background:#fff;font-size:.7rem;text-align:center}.ph-btn.p{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:700}
+.ph-cap{font-size:.74rem;color:var(--ink2);text-align:center;margin-top:6px;line-height:1.35}
+.ph-acc{background:#fff;border:1px solid var(--rule);border-radius:9px;margin-bottom:6px;overflow:hidden}
+.ph-acc h6{font-size:.74rem;margin:0;padding:7px 9px;display:flex;justify-content:space-between;background:var(--tint)}.ph-acc h6 span{color:var(--ink2);font-weight:400;font-size:.66rem}
+.ph-acc .ln{padding:5px 9px;border-top:1px solid #eef2f7;display:flex;justify-content:space-between;align-items:center;gap:6px}.ph-acc .ln i{color:var(--ink2);font-size:.62rem;font-style:normal}
+.toc{display:flex;flex-wrap:wrap;gap:6px;font-size:.84rem}.toc a{color:#334155;text-decoration:none;padding:4px 9px;border-radius:7px;border:1px solid var(--rule);background:#fff}
+@page{size:A4 landscape;margin:11mm}
+@media print{body{background:#fff;padding:0}.sheet{max-width:none;gap:14px}.card{break-inside:auto;border-color:#bbb}tr{break-inside:avoid}h2,h3,h4{break-after:avoid}svg.diagram{break-inside:avoid}.steps{display:block}.step{margin-bottom:10px}.two,.three{break-inside:auto}.three .box{break-inside:auto}table.board{break-inside:avoid}tr:first-child{break-after:avoid}.wf{overflow:visible}.modal,.box,.phone,.phones,.chat,.step,.cardlet{break-inside:avoid}.phones{grid-template-columns:repeat(4,1fr);zoom:.6}.ph-cap{font-size:.9rem}.pb{break-before:page}.toc{display:none}.chats{grid-template-columns:repeat(3,1fr)}}
+
+/* ── v2.1 restyle: calmer, friendlier ── */
+.card{border-radius:14px;box-shadow:0 1px 2px rgba(20,24,30,.04),0 10px 24px -18px rgba(20,24,30,.25)}
+h2{border-bottom:0;padding-bottom:0;margin-bottom:12px;display:flex;align-items:center;gap:10px;font-size:1.32rem}
+h2 .tag{width:32px;height:32px;border-radius:50%;display:inline-grid;place-items:center;padding:0;margin:0;font-size:.86rem;background:linear-gradient(135deg,#24409B,#0B6B62);vertical-align:0;flex:none}
+h2::after{content:"";flex:1;height:2px;background:linear-gradient(90deg,var(--rule),transparent);margin-left:6px}
+h3{color:var(--navy)}
+th{background:#EEF2F9;color:var(--navy);font-size:.88em}
+table tr:nth-child(even) td:not(.ok):not(.no):not(.mid){background:#FAFBFD}
+.lead{background:linear-gradient(90deg,#EEF2F9,rgba(238,242,249,0));border-left:4px solid var(--head);padding:8px 12px;border-radius:0 8px 8px 0;margin:0 0 12px;font-size:.98rem}
+.lead b{color:var(--head)}
+.hero{background:linear-gradient(135deg,#132a4a 0%,#24409B 55%,#0B6B62 100%);color:#fff;border:0}
+.hero h1,.hero .lede{color:#fff}.hero .meta{color:#cfe0ff}.hero .legend,.hero .legend span{color:#e2e8f0}
+.hero .toc a{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.3)}
+.glance{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:8px 0 16px}
+.glance>div{border:1px solid var(--rule);border-radius:12px;padding:12px 14px 12px 62px;position:relative;background:#fff;min-height:86px;break-inside:avoid}
+.glance>div>i{position:absolute;left:14px;top:13px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:1.15rem;color:#fff}
+.glance b{display:block;font-size:.98rem;margin-bottom:3px}
+.glance span{color:var(--ink2);font-size:.86rem;line-height:1.4}
+.journey{display:flex;align-items:stretch;margin:6px 0 4px;counter-reset:j}
+.journey>div{flex:1;position:relative;padding:9px 11px;border:1px solid var(--rule);background:var(--tint);font-size:.8rem;line-height:1.3;border-top-width:3px}
+.journey>div:first-child{border-radius:10px 0 0 10px}.journey>div:last-child{border-radius:0 10px 10px 0}
+.journey>div+div{border-left:0}
+.journey>div b{display:block;font-size:.85rem;margin-bottom:2px}
+.journey>div::before{counter-increment:j;content:counter(j);display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--navy);color:#fff;font-size:.7rem;font-weight:700;margin-bottom:4px}
+.journey>div.d{border-top-color:var(--dealer)}.journey>div.h{border-top-color:var(--head)}.journey>div.s{border-top-color:var(--sys)}.journey>div.c{border-top-color:var(--cust)}
+.mirror{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mirror>div{border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+.mirror>div h5{font-size:.9rem;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.mirror>div h5 i{font-style:normal;width:24px;height:24px;border-radius:7px;display:inline-grid;place-items:center;color:#fff;font-size:.8rem}
+.mirror ul{font-size:.86rem}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 10px}
+.kpis>div{border-radius:10px;padding:8px 10px;font-size:.74rem;color:var(--ink2);border:1px solid var(--rule);background:#fff;border-left-width:5px}
+.kpis b{display:block;font-size:1.2rem;color:var(--ink)}
+.kpis .crit{border-left-color:#b91c1c}.kpis .warnk{border-left-color:#d97706}.kpis .info{border-left-color:#24409B}.kpis .geo{border-left-color:#5B4B8A}
+.spark{width:100%;height:54px;display:block}
+@media print{.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}.glance{grid-template-columns:repeat(3,1fr)}.chats{gap:10px;align-items:start}.chat-h{padding:6px 10px;font-size:.74rem}.chat-b{font-size:.68rem;gap:4px;padding:8px}.bub{padding:4px 7px;line-height:1.28}.btns{gap:4px;margin-top:4px}.btn{font-size:.62rem;padding:1px 6px}.chat-n{font-size:.66rem;padding:4px 8px}.chat .small{font-size:.62rem!important}.sysmsg{font-size:.62rem}}
+/* ── v3: wallet ── */
+.wallet{display:flex;gap:14px;align-items:center;border:1px solid var(--rule);border-left:6px solid #B45309;border-radius:10px;padding:10px 14px;background:#FFFBEB;margin-bottom:10px;font-size:.8rem;flex-wrap:wrap}.wallet .bal{font-size:1.5rem;font-weight:800;color:var(--ink);line-height:1.1}.wallet .lbl{color:var(--ink2);font-size:.68rem;text-transform:uppercase;letter-spacing:.06em}.wallet .files{background:#fff;border:1px solid #fcd34d;border-radius:999px;padding:2px 10px;font-weight:700}.wallet.low{border-left-color:#b91c1c;background:#fff1f2}.wallet.low .files{border-color:#fca5a5}
+@media print{#s1 table{font-size:.8rem}#s1 th,#s1 td{padding:4px 7px}#s6 table{font-size:.72rem}#s6 th,#s6 td{padding:2px 6px;line-height:1.25}#s6 .wf{zoom:.78}#s6 .lead{margin-bottom:6px}#s6 h4{margin-bottom:4px}#s6 .wf-body{padding:5px 8px}#s6 .kpis>div{padding:5px 8px}#s11 table{font-size:.7rem}#s11 th,#s11 td{padding:2px 6px;line-height:1.25}#s11 .lead{margin-bottom:6px}#s5 table{font-size:.8rem}#s5 ul,#s5 .small{font-size:.76rem}#s5 th,#s5 td{padding:4px 6px}#s12 table{font-size:.8rem}#s12 th,#s12 td{padding:4px 7px}#s13 .box{font-size:.9rem}#s13 .small{font-size:.76rem}#s13 ol,#s13 ul{padding-left:16px}.board{font-size:.72rem}.board th,.board td{padding:3px 5px}.wf-side{min-height:0}.wallet{padding:6px 10px;margin-bottom:6px}.tiles{margin-bottom:6px}.pb{break-before:page}svg.diagram{max-height:166mm;margin-left:auto;margin-right:auto}}
+</style></head><body><div class="sheet">
+<!-- ═══════════ 0 · Title ═══════════ -->
+<section class="card hero">
+  <h1>Other Finance — dealer-managed finance on the iTarang CRM</h1>
+  <p class="meta">Plan document v3 · 5 December 2026 · Revised after Kartik's review of 4 December · Prepared by iTarang IT · Supersedes v2 (3 Dec, 50 pages) — the monthly subscription in v2 is replaced by a prepaid wallet charged per file</p>
+  <p class="lede">A dealer sells a battery to their own customer on monthly instalments. No NBFC is involved: the dealer is the lender and collects every EMI. iTarang <b>verifies the customer</b> (documents + Equifax credit report, decided by Sales Head / Admin), <b>keeps the EMI book</b> (plan, schedule, receipts, entered by the dealer only) and <b>switches the battery off or on when the dealer asks</b> (executed by the Sales Head). The dealer pays for this from a <b>prepaid wallet</b>: a fixed charge per file when it is processed, a second charge when it is disbursed, nothing monthly.</p>
+  <div class="legend">
+    <span><i style="background:var(--dealer)"></i>Dealer · web (desktop &amp; phone) and the WhatsApp onboarding number</span>
+    <span><i style="background:var(--cust)"></i>Customer &amp; battery</span>
+    <span><i style="background:var(--head)"></i>Sales Head / Admin</span>
+    <span><i style="background:var(--sys)"></i>CRM, automatic</span>
+    <span><i style="background:var(--wa)"></i>WhatsApp</span>
+    <span><span class="pill live">live</span> exists today &nbsp;<span class="pill new">new</span> to build &nbsp;<span class="pill later">later</span> not in Phase 1</span>
+  </div>
+  <div class="toc">
+    <a href="#s1">1 What it is · roles</a><a href="#s2">2 The one flow diagram</a><a href="#s3">3 Verification · credit report</a><a href="#s4">4 Wallet · per-file pricing</a><a href="#s5">5 Plan · EMI · collection</a><a href="#s6">6 Battery off / on · battery view</a><a href="#s7">7 Dealer dashboard (desktop)</a><a href="#s8">8 Dealer dashboard (phone)</a><a href="#s9">9 Admin / Sales Head dashboard</a><a href="#s10">10 WhatsApp</a><a href="#s11">11 Messages</a><a href="#s12">12 Data model</a><a href="#s13">13 Build plan</a><a href="#s14">14 Decisions · open items</a>
+  </div>
+</section>
+
+<section class="card" id="glance">
+  <h2><span class="tag">★</span>What Kartik decided on 4 December</h2>
+  <div class="glance">
+    <div><i style="background:var(--dealer)">₹</i><b>No subscription — a wallet</b><span>The dealer recharges a prepaid wallet. Nothing is billed monthly; nothing expires for non-payment.</span></div>
+    <div><i style="background:var(--dealer)">📄</i><b>A fixed price per file</b><span>Every file has a known cost, deducted when the file is processed. Example from the review: ₹1,000 recharge at ₹100 per file = 10 files.</span></div>
+    <div><i style="background:var(--sys)">½</i><b>Charged in two parts</b><span>Processing charge when the credit report and checks run. Disbursal charge when the battery goes out — it pays for tracking, IoT, data and the EMI functions.</span></div>
+    <div><i style="background:var(--sys)">↩</i><b>Refund if the file stops</b><span>A file that stops before disbursal pays only the processing part; whatever else was held is returned to the wallet. Exact rule still to be fixed.</span></div>
+    <div><i style="background:var(--head)">📅</i><b>12 months of access per disbursed file</b><span>Once disbursed, every function of that file — EMI book, battery view, device requests — stays open for the agreed period (12 months discussed).</span></div>
+    <div><i style="background:var(--head)">⚙</i><b>Credit report under control</b><span>Per dealer: automatic report ON or OFF. Admin has a <b>Run credit report</b> button. The report never runs when the wallet cannot pay for it.</span></div>
+  </div>
+  <table>
+    <tr><th style="width:22%">Topic</th><th style="width:34%">v2 · 3 Dec</th><th>v3 · 5 Dec (this document)</th></tr>
+    <tr><td>How the dealer pays iTarang</td><td>Flat monthly subscription, unlimited files</td><td><b>Prepaid wallet, charged per file</b> — processing charge + disbursal charge, amounts set by Admin (blank for Kartik in §4).</td></tr>
+    <tr><td>What happens when money runs out</td><td>7-day reminder → 7-day grace → read-only</td><td><b>Only new work stops:</b> no credit report and no new Other Finance file until the balance covers the processing charge. Existing files keep working.</td></tr>
+    <tr><td>Credit report</td><td>Always pulled automatically when consent is in</td><td><b>Per-dealer switch</b> automatic ON / OFF · <b>Admin button</b> "Run credit report" · <b>balance check</b> before every run.</td></tr>
+    <tr><td>How long a file stays open</td><td>As long as the subscription is paid</td><td><b>12 months from disbursal</b> per file, paid by that file's disbursal charge. After that the file is read-only (renewal price open).</td></tr>
+    <tr><td>Stopped or rejected files</td><td>Nothing specific</td><td><b>Refund rule:</b> processing charge kept, disbursal charge never taken; anything held beyond that goes back to the wallet.</td></tr>
+    <tr><td>Everything else</td><td colspan="2">Unchanged from 3 Dec: Sales Head + Admin verify in KYC review · dealer sees score, report and every document result · only the dealer records money · dealer sets interest %, reducing-balance EMI · battery off / on by dealer request, executed by Sales Head · battery health and location visible to the dealer · WhatsApp = the scripted console on the onboarding number, no AI assistant.</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 1 · What it is + roles ═══════════ -->
+<section class="card pb" id="s1" style="break-inside:avoid">
+  <h2><span class="tag">1</span>What Other Finance is, and who does what</h2>
+  <p class="lead"><b>In short:</b> the third way a customer can pay. Cash today, iTarang Finance (NBFC) today, and now the dealer's own instalments with iTarang as the back office.</p>
+  <div class="two">
+    <table>
+      <tr><th></th><th>Cash <span class="pill live">live</span></th><th>iTarang Finance <span class="pill live">live</span></th><th>Other Finance <span class="pill new">new</span></th></tr>
+      <tr><td>Who lends</td><td>Nobody</td><td>An NBFC</td><td class="ok"><b>The dealer</b></td></tr>
+      <tr><td>Who collects EMIs</td><td>—</td><td>NBFC (E-NACH)</td><td class="ok"><b>The dealer</b>, cash / UPI / bank</td></tr>
+      <tr><td>Who verifies the customer</td><td>—</td><td>NBFC + iTarang KYC</td><td class="ok"><b>Sales Head / Admin</b> in KYC review</td></tr>
+      <tr><td>Where the file lives</td><td>Lead only</td><td>Acquire · NBFC portal · EMI tracker</td><td class="ok"><b>Dealer portal</b> + iTarang staff read-only</td></tr>
+      <tr><td>What iTarang earns</td><td>—</td><td>NBFC wallet charges</td><td class="ok"><b>Dealer wallet</b>: per file</td></tr>
+      <tr><td>Battery off / on</td><td>—</td><td>NBFC requests</td><td class="ok">Dealer requests · Sales Head executes</td></tr>
+    </table>
+    <table>
+      <tr><th style="width:22%">Who</th><th>Does</th><th>Never does</th></tr>
+      <tr><td><span class="pill dealer">Dealer</span></td><td>Starts the file · picks Other Finance · recharges the wallet · enters the plan · records down payment, EMIs, receipts · raises battery off / on requests · sees score, report, battery health</td><td>Verify documents · switch a battery · edit another dealer's data</td></tr>
+      <tr><td><span class="pill cust">Customer</span></td><td>Gives documents and consent OTP · confirms the plan by OTP · pays the dealer every month</td><td>Log in anywhere</td></tr>
+      <tr><td><span class="pill head">Sales Head / Admin</span></td><td>Run the credit report when needed · approve, condition, ask a document, reject · execute device requests · set prices, dealer switches, manual wallet credit · see every dealer's EMI book read-only</td><td>Record a dealer's money (Admin may reverse an entry with a reason)</td></tr>
+      <tr><td><span class="pill sys">CRM</span></td><td>Gates the option · checks the wallet · runs Equifax and the document checks · calculates EMI · ages instalments · debits and refunds the wallet · sends messages and alerts · shows battery telemetry</td><td>Move money between dealer and customer</td></tr>
+      <tr><td><span class="pill cust">Battery / IoT</span></td><td>Reports health, charge, location · accepts off / on commands (adapter still to be built)</td><td></td></tr>
+    </table>
+  </div>
+</section>
+<!-- ═══════════ 2 · The one flow diagram ═══════════ -->
+<section class="card pb" id="s2">
+  <h2><span class="tag">2</span>The whole flow in one diagram — web and WhatsApp, verification, wallet, EMIs, battery</h2>
+  <svg class="diagram" viewBox="0 0 1400 880" xmlns="http://www.w3.org/2000/svg" font-family="Corbel, Segoe UI, system-ui, sans-serif" font-size="11">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4C5665"/></marker>
+    <style>.lane{stroke:#C9D1DC;stroke-width:1}.lbl{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.box{rx:8;ry:8;stroke-width:1.4}
+    .bd{fill:#FFF4E0;stroke:#8A5200}.bw{fill:#E6F4EA;stroke:#1B7A3E}.bs{fill:#E3F3F0;stroke:#0B6B62}.bh{fill:#E8EDFB;stroke:#24409B}.bc{fill:#EEEAF7;stroke:#5B4B8A}.bx{fill:#FBEAE3;stroke:#9C3A1E}.bm{fill:#FFFBEB;stroke:#B45309}
+    .t{fill:#14181E;font-size:10px}.h{font-weight:700;font-size:12.5px}.w{fill:#4C5665;font-size:10px}.n{font-weight:700;font-size:11px;fill:#fff}.ar{fill:none;stroke:#4C5665;stroke-width:1.5;marker-end:url(#ah)}.ard{stroke-dasharray:5 4}.ds{stroke-dasharray:2 3;stroke:#8A5200;stroke-width:1.2;fill:none}.cap{font-size:10.5px;fill:#4C5665}.rs{font-weight:800;fill:#B45309}</style></defs>
+    <!-- lanes -->
+    <rect x="0" y="16" width="1400" height="184" fill="#FFFBF3" class="lane"/><rect x="0" y="200" width="1400" height="130" fill="#F3FAF5" class="lane"/><rect x="0" y="330" width="1400" height="190" fill="#F3FAF8" class="lane"/><rect x="0" y="520" width="1400" height="140" fill="#F6F8FD" class="lane"/><rect x="0" y="660" width="1400" height="112" fill="#F7F5FB" class="lane"/><rect x="0" y="780" width="1400" height="92" fill="#FFFBEB" class="lane"/>
+    <text x="14" y="36" class="lbl" fill="#8A5200">1 · Dealer on the web — desktop or phone, same pages</text>
+    <text x="14" y="220" class="lbl" fill="#1B7A3E">2 · Dealer on WhatsApp — onboarding number, scripted console</text>
+    <text x="14" y="350" class="lbl" fill="#0B6B62">3 · CRM — automatic</text>
+    <text x="14" y="540" class="lbl" fill="#24409B">4 · Sales Head / Admin</text>
+    <text x="14" y="680" class="lbl" fill="#5B4B8A">5 · Customer and battery</text>
+    <text x="14" y="800" class="lbl" fill="#B45309">₹ · Wallet money line (one prepaid wallet per dealer)</text>
+    <!-- lane 1 : web -->
+    <g><rect x="30" y="60" width="156" height="84" class="box bd"/><circle cx="46" cy="76" r="10" fill="#8A5200"/><text x="46" y="80" text-anchor="middle" class="n">1</text><text x="62" y="80" class="t h">New file</text><text x="40" y="98" class="w">Where: Leads → New lead</text><text x="40" y="113" class="t">What: payment = Other Finance</text><text x="40" y="128" class="w">How: only if gate 3 passes</text></g>
+    <g><rect x="200" y="60" width="156" height="84" class="box bd"/><circle cx="216" cy="76" r="10" fill="#8A5200"/><text x="216" y="80" text-anchor="middle" class="n">2</text><text x="232" y="80" class="t h">Documents + consent</text><text x="210" y="98" class="w">Where: wizard step 2</text><text x="210" y="113" class="t">What: Aadhaar · PAN · extras</text><text x="210" y="128" class="w">How: upload · OTP SMS → call</text></g>
+    <g><rect x="370" y="60" width="156" height="84" class="box bx"/><circle cx="386" cy="76" r="10" fill="#9C3A1E"/><text x="386" y="80" text-anchor="middle" class="n">6</text><text x="402" y="80" class="t h">Recharge (if short)</text><text x="380" y="98" class="w">Where: Wallet page → Recharge</text><text x="380" y="113" class="t">What: ₹500 · ₹1,000 · other</text><text x="380" y="128" class="w">How: Razorpay link / QR</text></g>
+    <g><rect x="710" y="60" width="156" height="84" class="box bd"/><circle cx="726" cy="76" r="10" fill="#8A5200"/><text x="726" y="80" text-anchor="middle" class="n">9</text><text x="742" y="80" class="t h">Result on the file</text><text x="720" y="98" class="w">Where: file → Verification tab</text><text x="720" y="113" class="t">What: score · report · docs ✓ ✗</text><text x="720" y="128" class="w">How: badge · Download report</text></g>
+    <g><rect x="880" y="60" width="156" height="84" class="box bd"/><circle cx="896" cy="76" r="10" fill="#8A5200"/><text x="896" y="80" text-anchor="middle" class="n">10</text><text x="912" y="80" class="t h">Enter the plan</text><text x="890" y="98" class="w">Where: file → Plan tab</text><text x="890" y="113" class="t">What: price · down · tenure · %</text><text x="890" y="128" class="w">How: live EMI preview</text></g>
+    <g><rect x="1050" y="60" width="156" height="84" class="box bd"/><circle cx="1066" cy="76" r="10" fill="#8A5200"/><text x="1066" y="80" text-anchor="middle" class="n">11</text><text x="1082" y="80" class="t h">Confirm + dispatch</text><text x="1060" y="98" class="w">Where: Plan → Send OTP</text><text x="1060" y="113" class="t">What: customer OTP · dispatch</text><text x="1060" y="128" class="w">How: dealer types OTP · Active</text></g>
+    <g><rect x="1220" y="60" width="156" height="84" class="box bd"/><circle cx="1236" cy="76" r="10" fill="#8A5200"/><text x="1236" y="80" text-anchor="middle" class="n">13</text><text x="1252" y="80" class="t h">Record EMIs</text><text x="1230" y="98" class="w">Where: file → Record payment</text><text x="1230" y="113" class="t">What: amount · mode · receipt</text><text x="1230" y="128" class="w">How: main login · 48 h edit</text></g>
+    <text x="545" y="112" class="cap" text-anchor="start">⟵ step 6 happens only when</text><text x="545" y="126" class="cap">the wallet check (4) says No</text>
+    <!-- lane 2 : whatsapp -->
+    <g><rect x="30" y="236" width="156" height="84" class="box bw"/><circle cx="46" cy="252" r="10" fill="#1B7A3E"/><text x="46" y="256" text-anchor="middle" class="n">1</text><text x="62" y="256" class="t h">menu → New Lead</text><text x="40" y="274" class="w">mobile · name · interest</text><text x="40" y="289" class="t">tap *Other Finance*</text><text x="40" y="304" class="w">shown only if gate 3 passes</text></g>
+    <g><rect x="200" y="236" width="156" height="84" class="box bw"/><circle cx="216" cy="252" r="10" fill="#1B7A3E"/><text x="216" y="256" text-anchor="middle" class="n">2</text><text x="232" y="256" class="t h">Send photos</text><text x="210" y="274" class="w">Aadhaar · PAN · *Skip* extras</text><text x="210" y="289" class="t">*SMS OTP* → type the 6 digits</text><text x="210" y="304" class="w">today's console wording</text></g>
+    <g><rect x="370" y="236" width="156" height="84" class="box bw"/><circle cx="386" cy="252" r="10" fill="#9C3A1E"/><text x="386" y="256" text-anchor="middle" class="n">6</text><text x="402" y="256" class="t h">"⚠ Balance ₹60"</text><text x="380" y="274" class="w">"a new file needs ₹100"</text><text x="380" y="289" class="t">tap *Recharge* or *Later*</text><text x="380" y="304" class="w">"✅ ₹1,000 added" after payment</text></g>
+    <g><rect x="710" y="236" width="156" height="84" class="box bw"/><circle cx="726" cy="252" r="10" fill="#1B7A3E"/><text x="726" y="256" text-anchor="middle" class="n">9</text><text x="742" y="256" class="t h">Result template</text><text x="720" y="274" class="w">score · ✓ ✗ lines · condition</text><text x="720" y="289" class="t">*Enter plan* · *Later*</text><text x="720" y="304" class="w">report only on the web (login)</text></g>
+    <g><rect x="880" y="236" width="156" height="84" class="box bw"/><circle cx="896" cy="252" r="10" fill="#1B7A3E"/><text x="896" y="256" text-anchor="middle" class="n">10</text><text x="912" y="256" class="t h">Plan by buttons</text><text x="890" y="274" class="w">*Choose* battery (list ≤ 10)</text><text x="890" y="289" class="t">type price · *20 %* *30 %*</text><text x="890" y="304" class="w">*Choose tenure* · type %</text></g>
+    <g><rect x="1050" y="236" width="156" height="84" class="box bw"/><circle cx="1066" cy="252" r="10" fill="#1B7A3E"/><text x="1066" y="256" text-anchor="middle" class="n">11</text><text x="1082" y="256" class="t h">*Send OTP* → Done</text><text x="1060" y="274" class="w">*Send OTP* / *Change*</text><text x="1060" y="289" class="t">type OTP · down payment *Yes*</text><text x="1060" y="304" class="w">"✅ Done. Battery … dispatched"</text></g>
+    <g><rect x="1220" y="236" width="156" height="84" class="box bw"/><circle cx="1236" cy="252" r="10" fill="#1B7A3E"/><text x="1236" y="256" text-anchor="middle" class="n">13</text><text x="1252" y="256" class="t h">*Record EMI*</text><text x="1230" y="274" class="w">*Choose* customer (list)</text><text x="1230" y="289" class="t">*Full* / *Partial* · mode</text><text x="1230" y="304" class="w">receipt photo or *Skip*</text></g>
+    <!-- same-step ties web ↔ whatsapp -->
+    <path class="ds" d="M105 144 V236"/><path class="ds" d="M275 144 V236"/><path class="ds" d="M445 144 V236"/><path class="ds" d="M785 144 V236"/><path class="ds" d="M955 144 V236"/><path class="ds" d="M1125 144 V236"/><path class="ds" d="M1295 144 V236"/>
+    <text x="590" y="214" class="cap" fill="#8A5200">dotted = the same step, either channel · the dealer may switch channel between steps</text>
+    <!-- lane 3 : CRM -->
+    <g><rect x="200" y="380" width="156" height="84" class="box bs"/><circle cx="216" cy="396" r="10" fill="#0B6B62"/><text x="216" y="400" text-anchor="middle" class="n">3</text><text x="232" y="400" class="t h">Gate</text><text x="210" y="418" class="w">dealer enabled for this?</text><text x="210" y="433" class="t">consent in? not NBFC-routed</text><text x="210" y="448" class="w">no → option hidden</text></g>
+    <g><rect x="370" y="380" width="156" height="84" class="box bm"/><circle cx="386" cy="396" r="10" fill="#B45309"/><text x="386" y="400" text-anchor="middle" class="n">4</text><text x="402" y="400" class="t h">Wallet check ◇</text><text x="380" y="418" class="w">balance ≥ processing charge?</text><text x="380" y="433" class="t">No → step 6, file waits</text><text x="380" y="448" class="w">Yes → 5 · same rule as NBFC</text></g>
+    <g><rect x="540" y="380" width="156" height="84" class="box bs"/><circle cx="556" cy="396" r="10" fill="#0B6B62"/><text x="556" y="400" text-anchor="middle" class="n">5</text><text x="572" y="400" class="t h">Report + checks</text><text x="550" y="418" class="w">Equifax + document checks</text><text x="550" y="433" class="t">auto if switch ON, else step 7</text><text x="550" y="448" class="rs">₹ processing charge debited</text></g>
+    <g><rect x="1050" y="380" width="156" height="84" class="box bs"/><circle cx="1066" cy="396" r="10" fill="#0B6B62"/><text x="1066" y="400" text-anchor="middle" class="n">12</text><text x="1082" y="400" class="t h">Save, charge, send</text><text x="1060" y="418" class="w">EMI schedule stored</text><text x="1060" y="433" class="rs">₹ disbursal charge · +12 mo</text><text x="1060" y="448" class="w">plan SMS + WA to customer</text></g>
+    <g><rect x="1220" y="380" width="156" height="84" class="box bs"/><circle cx="1236" cy="396" r="10" fill="#0B6B62"/><text x="1236" y="400" text-anchor="middle" class="n">14</text><text x="1252" y="400" class="t h">Age + watch</text><text x="1230" y="418" class="w">due soon · overdue · missed</text><text x="1230" y="433" class="t">digests · optional reminders</text><text x="1230" y="448" class="w">alerts: offline · geo · SOH</text></g>
+    <!-- lane 4 : head -->
+    <g><rect x="540" y="562" width="156" height="84" class="box bh"/><circle cx="556" cy="578" r="10" fill="#24409B"/><text x="556" y="582" text-anchor="middle" class="n">7</text><text x="572" y="582" class="t h">Run credit report</text><text x="550" y="600" class="w">Where: KYC review → OF tab</text><text x="550" y="615" class="t">What: button on row / case</text><text x="550" y="630" class="w">How: only when balance covers</text></g>
+    <g><rect x="710" y="562" width="156" height="84" class="box bh"/><circle cx="726" cy="578" r="10" fill="#24409B"/><text x="726" y="582" text-anchor="middle" class="n">8</text><text x="742" y="582" class="t h">Decide</text><text x="720" y="600" class="w">Approve · with condition</text><text x="720" y="615" class="t">Ask document · Reject</text><text x="720" y="630" class="w">SLA · bell + email · act-link</text></g>
+    <g><rect x="1220" y="562" width="156" height="84" class="box bh"/><circle cx="1236" cy="578" r="10" fill="#24409B"/><text x="1236" y="582" text-anchor="middle" class="n">15</text><text x="1252" y="582" class="t h">Battery off / on</text><text x="1230" y="600" class="w">Where: Approvals → Devices</text><text x="1230" y="615" class="t">asked when overdue ≥ N days</text><text x="1230" y="630" class="w">notice → command → ACK</text></g>
+    <!-- lane 5 : customer -->
+    <g><rect x="200" y="696" width="156" height="62" class="box bc"/><text x="210" y="716" class="t h">Consent OTP</text><text x="210" y="733" class="w">SMS or call to the customer</text><text x="210" y="748" class="w">text covers report sharing</text></g>
+    <g><rect x="1050" y="696" width="156" height="62" class="box bc"/><text x="1060" y="716" class="t h">Plan message</text><text x="1060" y="733" class="w">EMI · dates · pay the dealer</text><text x="1060" y="748" class="w">battery is delivered</text></g>
+    <g><rect x="1220" y="696" width="156" height="62" class="box bc"/><text x="1230" y="716" class="t h">Pays dealer monthly</text><text x="1230" y="733" class="w">cash / UPI → dealer records</text><text x="1230" y="748" class="w">notice first · on after pay</text></g>
+    <!-- arrows -->
+    <path class="ar" d="M186 102 H198"/><path class="ar" d="M186 278 H198"/>
+    <path class="ar" d="M275 320 V378"/><text x="282" y="352" class="cap">consent in</text>
+    <path class="ar" d="M356 422 H368"/><path class="ar" d="M526 422 H538"/><text x="522" y="412" class="cap">Yes</text>
+    <path class="ar ard" d="M445 380 V322"/><text x="452" y="352" class="cap">No → recharge</text>
+    <path class="ar ard" d="M526 300 H540 V380"/><text x="528" y="370" class="cap">retry</text>
+    <path class="ar ard" d="M600 562 V466"/><text x="606" y="520" class="cap">switch OFF: report runs</text><text x="606" y="534" class="cap">only when Admin presses</text>
+    <path class="ar" d="M660 464 V530 H785 V560"/><text x="690" y="526" class="cap">results ready</text>
+    <path class="ar" d="M785 562 V322"/><text x="792" y="436" class="cap">decision + score + report</text><text x="792" y="450" class="cap">to the file and WhatsApp</text>
+    
+    <path class="ar" d="M866 102 H878"/><path class="ar" d="M1036 102 H1048"/><path class="ar" d="M1206 102 H1218"/>
+    <path class="ar" d="M866 278 H878"/><path class="ar" d="M1036 278 H1048"/><path class="ar" d="M1206 278 H1218"/>
+    <path class="ar" d="M1125 320 V378"/><text x="1132" y="352" class="cap">OTP ok</text>
+    <path class="ar" d="M1125 464 V694"/><text x="1132" y="520" class="cap">plan message</text>
+    <path class="ar" d="M1295 320 V378"/><text x="1302" y="352" class="cap">each payment</text>
+    <path class="ar" d="M1295 464 V560"/><text x="1302" y="500" class="cap">overdue ≥ N → request</text>
+    <path class="ar" d="M1295 646 V694"/>
+    <text x="30" y="496" class="cap">Rejected at 8: the dealer may convert the lead to Cash or close it · only the processing charge was taken.</text><text x="30" y="510" class="cap">Ask-document at 8: the dealer sends it on web or WhatsApp; the file returns to 5 without a second charge.</text>
+    <!-- wallet strip -->
+    <g><rect x="30" y="812" width="200" height="52" class="box bm"/><text x="40" y="830" class="t h">Recharge</text><text x="40" y="845" class="w">Razorpay link / QR · web or WhatsApp</text><text x="40" y="858" class="w">Admin manual credit for pilots</text></g>
+    <g><rect x="258" y="812" width="200" height="52" class="box bm"/><text x="268" y="830" class="t h">Balance</text><text x="268" y="845" class="w">shown as ₹ and "files left"</text><text x="268" y="858" class="w">low-balance alert below 2 files</text></g>
+    <g><rect x="486" y="812" width="200" height="52" class="box bm"/><text x="496" y="830" class="t h">₹ Processing charge · at 5</text><text x="496" y="845" class="w">Equifax pull + document checks</text><text x="496" y="858" class="w">blocked at 4 if balance short</text></g>
+    <g><rect x="714" y="812" width="200" height="52" class="box bm"/><text x="724" y="830" class="t h">₹ Disbursal charge · at 11</text><text x="724" y="845" class="w">tracking · IoT · data · EMI functions</text><text x="724" y="858" class="w">starts the 12-month access clock</text></g>
+    <g><rect x="942" y="812" width="200" height="52" class="box bx"/><circle cx="958" cy="828" r="10" fill="#9C3A1E"/><text x="958" y="832" text-anchor="middle" class="n">16</text><text x="974" y="832" class="t h">File stops before 11</text><text x="952" y="847" class="w">disbursal charge never taken; anything</text><text x="952" y="860" class="w">held is returned · exact rule open</text></g>
+    <g><rect x="1170" y="812" width="200" height="52" class="box bm"/><text x="1180" y="830" class="t h">Ledger + statement</text><text x="1180" y="845" class="w">one line per debit / credit / refund</text><text x="1180" y="858" class="w">monthly statement PDF · GST line</text></g>
+    <path class="ar" d="M230 838 H256"/><path class="ar" d="M458 838 H484"/><path class="ar" d="M686 838 H712"/><path class="ar" d="M914 838 H940"/><path class="ar" d="M1142 838 H1168"/>
+  </svg>
+  <p class="lead"><b>In short:</b> sixteen numbered steps. The dealer can do every step on the web (lane 1) or on WhatsApp (lane 2); both feed the same CRM steps (lane 3). Sales Head / Admin act in lane 4, the customer and battery in lane 5. The wallet line at the bottom shows every rupee movement.</p>
+  <p class="small">Solid arrows = normal path. Dashed = exceptions (short balance, manual report, re-try). N = overdue days before a battery may be switched off (default 15, Admin setting). Nothing in lanes 1–2 writes to NBFC tables; the lead is never routed to an NBFC.</p>
+
+  <h3>Step key — where, what, how, who, and what it costs</h3>
+  <table style="font-size:.86rem">
+    <tr><th style="width:4%">#</th><th style="width:12%">Step</th><th style="width:19%">Where (web · WhatsApp)</th><th style="width:30%">What happens</th><th style="width:21%">How</th><th style="width:8%">Who</th><th style="width:6%">₹</th></tr>
+    <tr><td>1</td><td>New file</td><td>Leads → New lead · menu → New Lead</td><td>Lead created with payment "Other Finance"; never routed to an NBFC; file shows "Checks pending".</td><td>Third payment button; shown only when the dealer is enabled and the wallet can pay (gate 3 + check 4).</td><td><span class="pill dealer">Dealer</span></td><td>—</td></tr>
+    <tr><td>2</td><td>Documents + consent</td><td>Wizard step 2 · photo prompts</td><td>Aadhaar front/back, PAN, the dealer's extra documents (bank, RC, selfie as configured); customer consents by OTP (SMS, then call fallback, Manual last).</td><td>Same upload and consent steps the console runs today; consent text names the dealer as lender.</td><td><span class="pill dealer">Dealer</span> <span class="pill cust">Customer</span></td><td>—</td></tr>
+    <tr><td>3</td><td>Gate</td><td>CRM</td><td>Is the dealer enabled for Other Finance? Is consent complete? Lead not already with an NBFC?</td><td>Per-dealer config (Admin switch); same place as the KYC document skips.</td><td><span class="pill sys">CRM</span></td><td>—</td></tr>
+    <tr><td>4</td><td>Wallet check</td><td>CRM</td><td>Balance ≥ processing charge? No → dealer gets the recharge prompt (6) on both channels and the file waits. Yes → 5.</td><td>Same rule the NBFC wallet uses today ("insufficient funds" blocks new chargeable work).</td><td><span class="pill sys">CRM</span></td><td class="mid">hold</td></tr>
+    <tr><td>5</td><td>Report + checks</td><td>CRM</td><td>Equifax credit report pulled and the document checks run. If the dealer's "automatic credit report" switch is OFF, the checks run but the report waits for step 7.</td><td>Existing Equifax card logic + verification pipeline; results Pass / Fail / Needs review.</td><td><span class="pill sys">CRM</span></td><td class="no"><b>− processing</b></td></tr>
+    <tr><td>6</td><td>Recharge</td><td>Wallet page → Recharge · *Recharge* button</td><td>Dealer pays ₹500 / ₹1,000 / ₹2,000 / other; balance updates on the payment webhook; the waiting file continues automatically.</td><td>Razorpay payment link or QR; Admin can add credit manually with a reason (pilots).</td><td><span class="pill dealer">Dealer</span></td><td class="ok"><b>+ recharge</b></td></tr>
+    <tr><td>7</td><td>Run credit report</td><td>KYC review → Other Finance tab · case screen</td><td>Admin / Sales Head press the button when the dealer's switch is OFF, or to re-run. Disabled (with the reason) when the balance is short.</td><td>Existing "Get Score" action on the Equifax card, wrapped in the wallet check.</td><td><span class="pill head">Admin / SH</span></td><td class="no">− processing (if not yet)</td></tr>
+    <tr><td>8</td><td>Decide</td><td>KYC review → case screen</td><td>Approve · Approve with condition (e.g. minimum down payment) · Ask for a document · Reject with reason. SLA clock from the moment results are ready.</td><td>Decision buttons; optional auto-approve when every required check passes (off by default).</td><td><span class="pill head">Sales Head / Admin</span></td><td>—</td></tr>
+    <tr><td>9</td><td>Result to dealer</td><td>File → Verification tab · result template</td><td>Score badge, report download (login-only link, 15 min, each open logged), per-document ✓ ✗, condition text.  The customer is not messaged; the dealer tells them.</td><td>Bell + WhatsApp template + email; *Enter plan* / *Later* buttons.</td><td><span class="pill sys">CRM</span></td><td>—</td></tr>
+    <tr><td>10</td><td>Enter plan</td><td>File → Plan tab · button steps</td><td>Battery from stock, selling price, down payment (floor from condition), tenure, interest % p.a. (0 allowed) → EMI shown live.</td><td>Reducing-balance EMI with the CRM's existing EMI function; last instalment absorbs rounding.</td><td><span class="pill dealer">Dealer</span></td><td>—</td></tr>
+    <tr><td>11</td><td>Confirm + dispatch</td><td>Plan → Send OTP · *Send OTP*</td><td>Customer confirms by OTP; dealer records the down payment; battery leaves stock; plan = Active.</td><td>OTP SMS to customer, typed by the dealer; inventory status → dispatched.</td><td><span class="pill dealer">Dealer</span> <span class="pill cust">Customer</span></td><td class="no"><b>− disbursal</b></td></tr>
+    <tr><td>12</td><td>Save, charge, send</td><td>CRM</td><td>Schedule stored; disbursal charge debited; access until dispatch + 12 months; plan summary with dates sent to the customer by SMS + WhatsApp.</td><td>Ledger line with the file id; template messages.</td><td><span class="pill sys">CRM</span></td><td>—</td></tr>
+    <tr><td>13</td><td>Record EMIs</td><td>File → Record payment · *Record EMI*</td><td>Amount, mode, date, reference, receipt; partial amounts settle the oldest due first; preview before save; 48-hour edit window; Admin may reverse with reason.</td><td>Dealer main login only; sales-team logins read-only (open item).</td><td><span class="pill dealer">Dealer</span></td><td>—</td></tr>
+    <tr><td>14</td><td>Age + watch</td><td>CRM</td><td>Instalments move due soon → due today → overdue → missed; dealer digest Monday 09:00 and on due day; optional customer reminders; battery alerts (offline, out of city, health drop).</td><td>Nightly job + telemetry alert rules already used for the NBFC.</td><td><span class="pill sys">CRM</span></td><td>—</td></tr>
+    <tr><td>15</td><td>Battery off / on</td><td>File → Request immobilise · *Request immobilise* · Approvals → Device requests</td><td>Dealer may ask when an EMI is overdue ≥ N days and the file is within its access period; Sales Head reviews, customer notice goes first, command sent, ACK shown; mobilise after the payment is recorded (always allowed).</td><td>Request record + 24-hour expiry; device adapter still to be built (today a stub, same as the NBFC plan).</td><td><span class="pill dealer">Dealer</span> <span class="pill head">SH</span></td><td>—</td></tr>
+    <tr><td>16</td><td>File stops / closes</td><td>CRM</td><td>Rejected, withdrawn or converted to Cash before dispatch → disbursal charge never taken, anything held returned. Closed after the last EMI or at 12 months → read-only.</td><td>Refund = credit line on the ledger referencing the file.</td><td><span class="pill sys">CRM</span></td><td class="ok">+ refund</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 3 · Verification + credit report ═══════════ -->
+<section class="card" id="s3">
+  <h2><span class="tag">3</span>Verification and the credit report</h2>
+  <p class="lead"><b>In short:</b> the checks are the same as the NBFC path; what is new is who decides (Sales Head / Admin), what the dealer sees (everything), and the three controls on the Equifax pull: a per-dealer switch, an Admin button, and the wallet check.</p>
+  <div class="three" style="break-inside:avoid">
+    <div class="box head"><h4 style="margin-top:0;color:var(--head)">3.1 Per-dealer switch — "Automatic credit report"</h4>
+      <p><b>ON</b> (default): the CRM pulls the Equifax report as soon as documents and consent are in and the wallet check passes.</p>
+      <p><b>OFF</b>: the document checks still run, but the report waits until Admin or Sales Head press <b>Run credit report</b>. Use for new or trial dealers where every pull should be a conscious decision.</p>
+      <p class="small">Set on the dealer page → Other Finance tab (§9.2). Stored with the dealer's other Other Finance settings.</p></div>
+    <div class="box head"><h4 style="margin-top:0;color:var(--head)">3.2 Admin button — "Run credit report"</h4>
+      <p>On the row in the Other Finance tab and on the case screen. Runs the pull the same way the Equifax card's "Get Score" does today.</p>
+      <p>Disabled, with the reason shown, when: wallet balance &lt; processing charge · consent not complete · a report was pulled in the last 30 days (re-run needs a reason).</p>
+      <p class="small">Every press is logged: who, when, result, charge posted.</p></div>
+    <div class="box warn"><h4 style="margin-top:0;color:var(--warn)">3.3 Wallet check before every run</h4>
+      <p>Automatic or manual, the pull is attempted only when the balance covers the processing charge. Otherwise:</p>
+      <ul><li>Dealer sees "Report waiting — recharge ₹___ to continue" on the file and on WhatsApp (chat 10c).</li><li>Admin sees the row with a red wallet chip; the button is disabled.</li><li>The file is not lost; it continues automatically after the recharge webhook.</li></ul>
+      <p class="small">Same wording pattern as the NBFC wallet: "Wallet balance ₹60 is too low — this action needs ₹100. Please top up and try again."</p></div>
+  </div>
+  <div class="two" style="margin-top:12px;break-inside:avoid">
+    <div><h4>3.4 The decision (Sales Head or Admin only)</h4>
+      <table style="font-size:.88rem"><tr><th>Button</th><th>Effect</th></tr>
+        <tr><td><b>Approve</b></td><td>Dealer may enter the plan.</td></tr>
+        <tr><td><b>Approve with condition</b></td><td>Free text + floors (minimum down payment %, maximum tenure, maximum loan). The plan form enforces the floors.</td></tr>
+        <tr><td><b>Ask for a document</b></td><td>Dealer is told which document; file returns to step 5 without a second processing charge.</td></tr>
+        <tr><td><b>Reject</b></td><td>Reason shown to the dealer; dealer may convert the lead to Cash or close it. Only the processing charge was taken.</td></tr></table>
+      <p class="small">Optional per-dealer auto-approve when every required check passes and the SLA lapses — off by default. Business Head and CEO do not see this tab.</p></div>
+    <div><h4>3.5 Who sees what</h4>
+      <table style="font-size:.88rem"><tr><th></th><th>Dealer</th><th>Sales Head / Admin</th><th>Customer</th></tr>
+        <tr><td>Equifax score + report PDF</td><td class="ok">Yes — score on the file; report via login-only 15-minute link, each open logged</td><td class="ok">Yes</td><td class="no">No</td></tr>
+        <tr><td>Each document result</td><td class="ok">Yes (✓ ✗, reason)</td><td class="ok">Yes, with the card detail</td><td class="no">No</td></tr>
+        <tr><td>Decision + condition</td><td class="ok">Yes</td><td class="ok">Yes</td><td class="no">No — the dealer tells the customer</td></tr>
+        <tr><td>Wallet balance and charges</td><td class="ok">Own wallet</td><td class="ok">All dealers</td><td class="no">No</td></tr></table>
+      <p class="small">The consent text the customer approves names the dealer as lender and says the bureau report is shared with the dealer.</p></div>
+  </div>
+</section>
+
+<!-- ═══════════ 4 · Wallet ═══════════ -->
+<section class="card pb" id="s4">
+  <h2><span class="tag">4</span>Wallet and file-wise pricing — how iTarang is paid</h2>
+  <p class="lead"><b>In short:</b> the dealer recharges, each file costs a known amount taken in two parts, a stopped file gets the second part back, and a disbursed file stays fully usable for 12 months. No monthly plan, no grace period, nothing goes read-only for non-payment.</p>
+  <div class="three">
+    <div class="box dealer"><h4 style="margin-top:0;color:var(--dealer)">4.1 In four lines</h4>
+      <ol style="margin:0"><li><b>Recharge</b> the wallet (Razorpay link or QR, any amount from ₹500).</li><li><b>Processing charge</b> comes off when the credit report and checks run (step 5).</li><li><b>Disbursal charge</b> comes off when the battery goes out (step 11) and buys 12 months of tracking for that file.</li><li><b>Statement</b> every month; every line shows the file it belongs to.</li></ol></div>
+    <div class="box"><h4 style="margin-top:0">4.2 Price list (Admin sets · blanks for Kartik)</h4>
+      <table style="font-size:.86rem;margin:0"><tr><th>Item</th><th>When</th><th>₹</th></tr>
+        <tr><td>Processing charge per file — Equifax pull + document checks</td><td>Step 5</td><td><b>₹ ____</b></td></tr>
+        <tr><td>Disbursal charge per file — tracking, IoT, data, EMI functions for 12 months</td><td>Step 11</td><td><b>₹ ____</b></td></tr>
+        <tr><td>Per-dealer override (optional)</td><td>Dealer page</td><td>—</td></tr>
+        <tr><td>Renewal after 12 months (open)</td><td>Month 13</td><td>₹ ____</td></tr></table>
+      <p class="small" style="margin-top:6px">Worked example from the review: recharge ₹1,000 at ₹100 per file = 10 files. If the split is ₹40 processing + ₹60 disbursal, a rejected file costs ₹40 and a disbursed one ₹100.</p></div>
+    <div class="box"><h4 style="margin-top:0">4.3 What is blocked when the balance is short</h4>
+      <table style="font-size:.86rem;margin:0"><tr><th>Blocked</th><th>Never blocked</th></tr>
+        <tr><td>Credit report runs (auto and manual)</td><td>Recording EMIs and receipts on existing files</td></tr>
+        <tr><td>Starting a new Other Finance file when balance &lt; processing charge</td><td>Viewing files, schedules, battery health</td></tr>
+        <tr><td>Dispatch of an approved file when balance &lt; disbursal charge (dealer is told at plan entry)</td><td>Device requests on disbursed files · mobilise always</td></tr></table></div>
+  </div>
+  <div style="break-inside:avoid"><h3>4.4 When money moves — deduction and refund rules</h3>
+  <table>
+    <tr><th style="width:26%">Scenario</th><th>Processing charge</th><th>Disbursal charge</th><th>Wallet result</th><th style="width:22%">Status</th></tr>
+    <tr><td>File processed and <b>disbursed</b> (normal path)</td><td class="no">Debited at step 5</td><td class="no">Debited at step 11</td><td>Both charges; 12-month access starts at dispatch</td><td>Agreed 4 Dec</td></tr>
+    <tr><td>File processed, <b>not disbursed</b> (rejected · customer walked away · converted to Cash)</td><td class="no">Debited (kept)</td><td class="ok">Never taken</td><td>Only the processing cost; anything held beyond it credited back</td><td>Agreed 4 Dec — "charge only the API / processing cost"</td></tr>
+    <tr><td>File <b>stops after dispatch</b> (battery returned within days)</td><td class="no">Kept</td><td class="mid">Kept, or part refunded</td><td>Open — proposal: no refund after 7 days of dispatch</td><td class="mid">To define</td></tr>
+    <tr><td>Report run but Equifax returns <b>no history</b> or fails</td><td class="mid">Proposal: charged on success only; a failed call is free</td><td>—</td><td>Needs Kartik's call because the bureau still bills iTarang</td><td class="mid">To define</td></tr>
+    <tr><td>Admin asks for a document and <b>re-runs</b> the checks</td><td class="ok">No second charge</td><td>—</td><td>—</td><td>Proposal</td></tr>
+    <tr><td>Admin reverses a wrong debit</td><td colspan="2">Credit line with reason, visible to the dealer</td><td>—</td><td>Proposal</td></tr>
+  </table></div>
+  <div class="three" style="margin-top:10px;break-inside:avoid">
+    <div><h4 style="margin-top:0">4.5 Access period</h4><p class="small">Each disbursed file carries <b>access until = dispatch + 12 months</b>. Inside it: EMI book, receipts, battery view, device requests, messages. After it the file is read-only (history stays). Reminder to the dealer 30 days before. Renewal price is open; a plan with a longer tenure than 12 months needs it.</p></div>
+    <div><h4 style="margin-top:0">4.6 Recharge</h4><p class="small">Wallet page (§7.4) and WhatsApp (§10f): ₹500 · ₹1,000 · ₹2,000 · other. Razorpay payment link or QR; the webhook credits the wallet once (idempotent, like the NBFC inflow table). <b>Admin manual credit</b> with a reason for pilot dealers. Low-balance alert when fewer than 2 files can be processed. Auto-recharge mandate is a later phase.</p></div>
+    <div><h4 style="margin-top:0">4.7 Ledger and statement</h4><p class="small">Append-only ledger: date · file · description · debit / credit · balance after. Monthly statement PDF per dealer with GST shown (recharge is an advance; GST on the charge lines — Finance to confirm). Admin sees every dealer's wallet (§9.3) and a monthly revenue total.</p></div>
+  </div>
+</section>
+<!-- ═══════════ 5 · Plan, EMI, collection ═══════════ -->
+<section class="card pb" id="s5">
+  <h2><span class="tag">5</span>The plan, the EMI and the monthly collection</h2>
+  <p class="lead"><b>In short:</b> the dealer sets price, down payment, tenure and interest; the CRM computes a reducing-balance EMI; the dealer records every rupee that comes in; the CRM ages what is due. Unchanged from 3 Dec, condensed.</p>
+  <div class="three">
+    <div><h4 style="margin-top:0">What the dealer enters (step 10)</h4>
+      <table style="font-size:.86rem"><tr><th>Field</th><th>Rule</th></tr>
+        <tr><td>Battery</td><td>From the dealer's own stock; serial links the IoT device</td></tr>
+        <tr><td>Selling price</td><td>Incl. GST; ≥ dealer cost (warning only)</td></tr>
+        <tr><td>Down payment</td><td>₹ or %; ≥ floor from the approval condition</td></tr>
+        <tr><td>Tenure</td><td>3 – 24 months (≤ 12 recommended: access period)</td></tr>
+        <tr><td>Interest % p.a.</td><td>Dealer's own; 0 allowed; reducing balance</td></tr>
+        <tr><td>First EMI date</td><td>Default: same day next month</td></tr></table>
+      <p class="small">EMI = P × r × (1+r)ⁿ ÷ ((1+r)ⁿ − 1), r = yearly % ÷ 12 ÷ 100 — the CRM's existing EMI function. Rounded to the rupee; the last instalment absorbs the difference.</p></div>
+    <div><h4 style="margin-top:0">Worked example</h4>
+      <table style="font-size:.86rem"><tr><th>Price</th><th>Down</th><th>Loan</th><th>Rate</th><th>Months</th><th>EMI</th></tr>
+        <tr><td>₹1,20,000</td><td>₹30,000</td><td>₹90,000</td><td>18 %</td><td>12</td><td><b>₹8,251</b></td></tr></table>
+      <table class="board" style="font-size:.76rem"><tr><th>#</th><th>Due</th><th>EMI</th><th>Interest</th><th>Principal</th><th>Balance</th></tr>
+        <tr><td>1</td><td>05 Jan</td><td>8,251</td><td>1,350</td><td>6,901</td><td>83,099</td></tr>
+        <tr><td>2</td><td>05 Feb</td><td>8,251</td><td>1,246</td><td>7,005</td><td>76,094</td></tr>
+        <tr><td>…</td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>12</td><td>05 Dec</td><td>8,253</td><td>122</td><td>8,131</td><td>0</td></tr>
+        <tr><td colspan="2"><b>Total</b></td><td><b>99,014</b></td><td><b>9,014</b></td><td><b>90,000</b></td><td></td></tr></table>
+      <p class="small">The customer receives this table (dates and amounts, where to pay) by SMS and WhatsApp at step 12, and again on request.</p></div>
+    <div><h4 style="margin-top:0">Recording and ageing (steps 13–14)</h4>
+      <table style="font-size:.86rem"><tr><th>Status</th><th>Meaning</th></tr>
+        <tr><td><span class="st pl">Scheduled</span></td><td>Future</td></tr>
+        <tr><td><span class="st op">Due soon · Due today</span></td><td>Within 3 days · today</td></tr>
+        <tr><td><span class="st nv">Overdue N d</span></td><td>Past due; at ≥ N days the off-switch request is offered</td></tr>
+        <tr><td><span class="st pa">Partial</span></td><td>Part received; rest stays due</td></tr>
+        <tr><td><span class="st ok">Paid · Paid late</span></td><td>Settled; late if after due date</td></tr>
+        <tr><td><span class="st nv">Missed</span></td><td>Next EMI also due; shown on digests</td></tr></table>
+      <ul class="small" style="margin-top:6px"><li>Only the dealer main login records money (down payment, EMIs, receipts, mode, reference).</li><li>A partial or lump sum settles the oldest due instalment first.</li><li>48-hour edit window; Admin may reverse with a reason; every change is logged.</li><li>Receipts stored under the lead's documents so the dealer can open them.</li><li>Customer reminders (due in 3 days, today, overdue) are optional per dealer, off by default, using the existing DLT / template senders with the dealer's name.</li></ul></div>
+  </div>
+</section>
+
+<!-- ═══════════ 6 · Battery off/on + battery view ═══════════ -->
+<section class="card pb" id="s6">
+  <h2><span class="tag">6</span>Battery off / on by request, and what the dealer sees of the battery</h2>
+  <p class="lead"><b>In short:</b> the dealer asks, the Sales Head executes, the customer is warned first; and every financed battery's health, charge, location and alerts are on the dealer's screens, read-only, for the file's 12 months.</p>
+  <div class="two" style="break-inside:avoid">
+    <div>
+      <h4 style="margin-top:0">6.1 Switching off (step 15)</h4>
+      <table style="font-size:.86rem"><tr><th style="width:28%">Dealer may ask when</th><td>An EMI is overdue ≥ N days (default 15) · the battery has a linked IoT device · the file is inside its access period</td></tr>
+        <tr><th>The request carries</th><td>Reason (EMIs overdue · unreachable · battery moved out of city · other), note, the CRM's evidence (overdue days, outstanding, last payment, last contact note, last device position), and the dealer's tick "I have told the customer"</td></tr>
+        <tr><th>Sales Head</th><td>Approvals → Device requests: sees evidence, the notice text and the battery's live state. Approve → notice goes → command → ACK shown to both. Reject with reason. Requests expire in 24 h.</td></tr>
+        <tr><th>Customer</th><td>Notice by SMS + WhatsApp before the command: amount due, whom to pay, how it is restored, helpline.</td></tr>
+        <tr><th>Switching on</th><td>Dealer records the payment → taps "Request mobilise" → Sales Head executes; allowed even after the 12 months. Target: within 2–4 hours.</td></tr>
+        <tr><th>Today</th><td>No command reaches a device yet (same stub as the NBFC immobilisation plan). Requests stop at "Awaiting device confirmation" until the IoT contract (endpoint, auth, ACK) is agreed — open item.</td></tr></table>
+    </div>
+    <div>
+      <h4 style="margin-top:0">6.2 Battery detail on the file and on Battery Monitoring (read-only)</h4>
+      <table style="font-size:.86rem"><tr><th>Shown</th><th>Where it comes from</th></tr>
+        <tr><td>Health (SOH) band + 30-day trend, charge (SOC), cycles, temperature, voltage</td><td>Telemetry already stored for the NBFC views</td></tr>
+        <tr><td>Last seen, freshness (Fresh · Idle · Stale · Offline · Never reported)</td><td>Same rule set as NBFC Battery Monitoring</td></tr>
+        <tr><td>Last known location + 7-day trail, today's km</td><td>Same visibility rule as the dealer fleet map (ID 181): only batteries mapped to this dealer; each open logged</td></tr>
+        <tr><td>Alerts (offline &gt; 48 h, out of assigned city, deep discharge, over-temperature, health below 85 % / 70 %)</td><td>Existing alert rules</td></tr>
+        <tr><td>Immobiliser state and the file's open request</td><td>Device state + request table</td></tr></table>
+    </div>
+  </div>
+  <div class="wf" style="margin:10px 0 0;break-inside:avoid">
+        <div class="wf-top"><b>Battery Monitoring</b> United Motors · Other Finance batteries only</div>
+        <div class="wf-body" style="padding:8px 10px">
+          <div class="kpis" style="margin-bottom:6px"><div class="crit">Critical<b>1</b>offline + overdue</div><div class="warnk">Warning<b>2</b>idle · health watch</div><div class="info">Info<b>3</b>charging habits</div><div class="geo">Geo<b>1</b>outside city</div></div>
+          <table class="board" style="font-size:.72rem"><tr><th>Battery</th><th>Customer</th><th>SOH</th><th>EMI</th><th>Freshness</th><th>Alerts</th><th>Risk</th></tr>
+            <tr><td>TK-26-00388</td><td>Sunita More</td><td><span class="st pa">81 %</span></td><td><span class="st nv">Overdue 17 d</span></td><td><span class="st nv">Offline 3 d</span></td><td>2</td><td><span class="st nv">Critical</span></td></tr>
+            <tr><td>TK-26-00412</td><td>Ramesh Pawar</td><td><span class="st ok">94 %</span></td><td><span class="st ok">On time</span></td><td><span class="st ok">Fresh</span></td><td>1</td><td><span class="st pa">Warning</span></td></tr></table>
+          <p class="small" style="margin:4px 0 0">Same layout as the NBFC portal's Battery Monitoring (tiles, filters, table, case sheet with Telemetry · EMI History · Usage · Request History), minus NBFC-only columns. Row actions: Remind · Call · Record payment · Request off / on.</p>
+        </div>
+      </div>
+
+</section>
+
+<!-- ═══════════ 7 · Dealer dashboard desktop ═══════════ -->
+<section class="card pb" id="s7">
+  <h2><span class="tag">7</span>Dealer dashboard — desktop</h2>
+  <p class="lead"><b>In short:</b> one new OTHER FINANCE group in the dealer portal: Home (wallet + files), Collections due, Battery Monitoring, Device requests, Wallet &amp; statement. Wireframes, not final visuals; the dealer sees only their own data.</p>
+
+  <h3>7.1 Other Finance home — wallet card, tiles, files</h3>
+  <div class="wf">
+    <div class="wf-top"><b>iTarang Dealer Portal</b> United Motors · Pune <span style="margin-left:auto">Wallet <span class="st pa">₹ 460 · 4 files left</span></span></div>
+    <div class="wf-side">
+      <div class="wf-nav">
+        <h6>OVERVIEW</h6><div>Dashboard</div><div>Leads</div><div>Inventory</div>
+        <h6>SALES</h6><div>Calculator</div><div>Loan processing</div><div>Loan management</div>
+        <h6>OTHER FINANCE <span class="pill new" style="font-size:.6rem">new</span></h6><div class="on">Home · files</div><div class="new">Collections due · 4</div><div class="new">Battery Monitoring · 2</div><div class="new">Device requests · 1</div><div class="new">Wallet &amp; statement</div>
+        <h6>MORE</h6><div>Team</div><div>Service</div><div>Notifications</div>
+      </div>
+      <div class="wf-body">
+        <div class="wallet"><div><div class="lbl">Wallet balance</div><div class="bal">₹ 460</div></div><span class="files">4 files left</span><span class="small">Processing ₹ __ · Disbursal ₹ __ per file · last recharge ₹1,000 on 28 Nov</span><span class="wf-btn p" style="margin-left:auto">Recharge</span><span class="wf-btn">Statement</span></div>
+        <div class="tiles"><div>Active files<b>23</b></div><div>Due this week<b>₹ 38,900 · 7</b></div><div>Overdue<b>₹ 24,753 · 3</b></div><div>Checks pending<b>2 · 1 waiting for wallet</b></div></div>
+        <div class="wf-row"><span class="wf-btn p">All 27</span><span class="wf-btn">Checks pending 2</span><span class="wf-btn">Enter plan 1</span><span class="wf-btn">Active 23</span><span class="wf-btn">Overdue 3</span><span class="wf-btn">Closed 1</span><span class="wf-sel" style="margin-left:auto">Search customer / serial / mobile</span><span class="wf-btn p">+ New customer file</span></div>
+        <table class="board">
+          <tr><th>Customer</th><th>Battery · serial</th><th>Health · last seen</th><th>Plan</th><th>Paid</th><th>Next due</th><th>Access until</th><th>Status</th><th></th></tr>
+          <tr><td>Ramesh Pawar</td><td>TK-26-00412 · 60V 30Ah</td><td><span class="st ok">SOH 94 %</span> · 09:14</td><td>₹1,20,000 · 12 × 8,251 · 18 %</td><td><span class="bar" style="width:40px"></span><span class="bar bg" style="width:60px"></span> 4 / 12</td><td>05 Jan · ₹8,251</td><td>05 Dec 2027</td><td><span class="st ok">Active</span></td><td><span class="wf-btn">Open</span></td></tr>
+          <tr><td>Sunita More</td><td>TK-26-00388 · 48V 24Ah</td><td><span class="st pa">SOH 81 %</span> · <span class="st nv">offline 3 d</span></td><td>₹92,000 · 9 × 8,420 · 15 %</td><td><span class="bar" style="width:22px"></span><span class="bar bg" style="width:78px"></span> 2 / 9</td><td>28 Dec · ₹8,420</td><td>12 Oct 2027</td><td><span class="st nv">Overdue 17 d</span></td><td><span class="wf-btn">Open</span></td></tr>
+          <tr><td>Imran Shaikh</td><td>—</td><td>—</td><td>Checks running · report pulled 3 Dec</td><td>—</td><td>—</td><td>—</td><td><span class="st pa">Checks pending</span></td><td><span class="wf-btn">Open</span></td></tr>
+          <tr><td>Meena Gaikwad</td><td>—</td><td>—</td><td>Report waiting — wallet short by ₹ __</td><td>—</td><td>—</td><td>—</td><td><span class="st nv">Waiting for wallet</span></td><td><span class="wf-btn p">Recharge</span></td></tr>
+          <tr><td>Kavita Jadhav</td><td>—</td><td>—</td><td>Approved · condition: ≥ 30 % down</td><td>—</td><td>—</td><td>—</td><td><span class="st op">Enter plan</span></td><td><span class="wf-btn p">Enter plan</span></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <h3>7.2 File detail — plan, verification, battery, schedule</h3>
+  <div class="wf">
+    <div class="wf-top"><b>Instalment file</b> OF-2026-00412 · Ramesh Pawar <span style="margin-left:auto"><span class="st ok">Active</span> · access until 05 Dec 2027</span></div>
+    <div class="wf-tabs"><span class="on">Plan &amp; schedule</span><span>Verification</span><span>Payments · 5</span><span class="badge" data-n="1">Battery</span><span>History</span></div>
+    <div class="wf-body">
+      <div class="three">
+        <div class="cardlet"><h5>Financing <span class="pill dealer">Dealer-managed</span></h5>
+          <div class="kv"><span>Customer</span><b>Ramesh Pawar · 98xxxx1234</b><span>Battery</span><b>Trontek 60V 30Ah · TK-26-00412</b><span>Dispatched</span><b>05 Dec 2026</b><span>Price · down payment</span><b>₹1,20,000 · ₹30,000</b><span>Loan · interest</span><b>₹90,000 · 18 % reducing</b><span>EMI</span><b>₹8,251 × 12</b><span>Outstanding</span><b>₹57,586</b><span>Wallet charges</span><b>processing ₹ __ · disbursal ₹ __</b></div>
+          <div class="wf-row" style="margin:8px 0 0"><span class="wf-btn p">Record payment</span><span class="wf-btn">Share plan on WhatsApp</span><span class="wf-btn">Print</span></div></div>
+        <div class="cardlet"><h5>Verification by iTarang <span class="st ok">Approved 4 Dec</span></h5>
+          <div style="display:flex;gap:10px;align-items:center;margin:4px 0 8px"><span class="score">742</span><div><b>Equifax credit score</b><br><span class="small">Good (≥ 700) · your minimum 650 · pulled 3 Dec (automatic)</span><br><span class="wf-btn" style="display:inline-block;margin-top:4px">Download report (PDF)</span></div></div>
+          <div class="kv"><span>Aadhaar</span><b><span class="st ok">Verified</span></b><span>PAN</span><b><span class="st ok">Verified</span></b><span>Bank</span><b><span class="st ok">Verified</span></b><span>RC</span><b><span class="st pa">Mismatch · owner name</span></b><span>Decision</span><b>Approve · no condition</b><span>By</span><b>Sales Head · 4 Dec 11:20</b></div>
+          <p class="small" style="margin-top:6px">While a report is pending this card reads: "Report waiting — automatic report is off for your account; iTarang will run it" or "Report waiting — recharge ₹ __ to continue · <u>Recharge</u>".</p></div>
+        <div class="cardlet"><h5>Battery · TK-26-00412 <span class="st ok">Online · Mobilised</span></h5>
+          <div style="display:flex;gap:10px;align-items:center;margin:4px 0 8px"><span class="score">94<small style="font-size:.6rem;font-weight:600">SOH</small></span><div><b>Health: Good</b><br><span class="small">−0.4 % in 30 days · 148 cycles</span><br><span class="small">Charge <b>78 %</b> · 61.8 V · 31 °C</span></div></div>
+          <div class="kv"><span>Last seen</span><b>today 09:14</b><span>Location</span><b>Pune · Hadapsar</b><span>Today</span><b>23 km</b><span>Alerts</span><b><span class="st pa">1 open · idle 2 d</span></b></div>
+          <div class="wf-row" style="margin:8px 0 0"><span class="wf-btn">Battery tab</span><span class="wf-btn g">Request switch-off (not eligible)</span></div></div>
+      </div>
+      <table class="board" style="margin-top:8px">
+        <tr><th>#</th><th>Due</th><th>EMI</th><th>Received</th><th>On</th><th>Mode · ref</th><th>Receipt</th><th>Status</th><th></th></tr>
+        <tr><td>DP</td><td>05 Dec 2026</td><td>30,000</td><td>30,000</td><td>05 Dec</td><td>UPI · 4321…</td><td>📎</td><td><span class="st ok">Paid</span></td><td></td></tr>
+        <tr><td>4</td><td>05 Apr 2027</td><td>8,251</td><td>5,000</td><td>06 Apr</td><td>Cash</td><td>—</td><td><span class="st pa">Partial · ₹3,251 left</span></td><td><span class="wf-btn p">Record</span></td></tr>
+        <tr><td>5</td><td>05 May 2027</td><td>8,251</td><td>—</td><td></td><td></td><td></td><td><span class="st op">Due in 29 d</span></td><td></td></tr>
+        <tr><td>12</td><td>05 Dec 2027</td><td>8,253</td><td></td><td></td><td></td><td></td><td><span class="st pl">Scheduled</span></td><td></td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h3>7.3 Record payment · 7.4 Wallet &amp; statement</h3>
+  <div class="two">
+    <div class="modal"><b>Record payment — Ramesh Pawar · OF-2026-00412</b>
+      <p class="small">Settles EMI 4 (₹3,251 left) first, then EMI 5.</p>
+      <div class="field">Amount received <b>₹ 8,251</b></div>
+      <div class="wf-row"><span class="wf-btn p">Cash</span><span class="wf-btn">UPI</span><span class="wf-btn">Bank transfer</span><span class="wf-btn">Cheque</span><span class="wf-btn">QR</span></div>
+      <div class="field">Date received <b>12 Apr 2027</b></div>
+      <div class="field">UTR / reference <b>— optional for cash</b></div>
+      <div class="field">Receipt photo / PDF <b>📷 Take photo · Upload</b> (optional)</div>
+      <div class="box sys" style="margin:8px 0;font-size:.76rem"><b>Preview:</b> EMI 4 → Paid late (₹3,251) · EMI 5 → Partial ₹5,000 of 8,251 · Outstanding after: ₹49,335</div>
+      <div class="wf-row"><span class="wf-btn p">Save payment</span><span class="wf-btn">Cancel</span><span class="small" style="margin-left:auto">Editable for 48 hours</span></div>
+    </div>
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Wallet &amp; statement</b></div>
+      <div class="wf-body">
+        <div class="wallet low"><div><div class="lbl">Balance</div><div class="bal">₹ 460</div></div><span class="files">4 files left</span><span class="small">Below 2 files you get an alert here and on WhatsApp.</span></div>
+        <div class="wf-row"><b style="font-size:.8rem">Recharge</b><span class="wf-btn">₹ 500</span><span class="wf-btn p">₹ 1,000</span><span class="wf-btn">₹ 2,000</span><span class="wf-btn">Other</span><span class="wf-btn">Pay by UPI QR</span><span class="small" style="margin-left:auto">Razorpay · credited instantly</span></div>
+        <table class="board"><tr><th>Date</th><th>File</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr>
+          <tr><td>03 Dec</td><td>OF-…-00431 Imran Shaikh</td><td>Processing charge — Equifax + checks</td><td>₹ __</td><td></td><td>₹ 460</td></tr>
+          <tr><td>02 Dec</td><td>OF-…-00419 Prakash D.</td><td>Refund — file converted to Cash before dispatch</td><td></td><td>₹ __</td><td>…</td></tr>
+          <tr><td>05 Dec</td><td>OF-…-00412 Ramesh Pawar</td><td>Disbursal charge — 12 months access to 05 Dec 2027</td><td>₹ __</td><td></td><td>…</td></tr>
+          <tr><td>28 Nov</td><td>—</td><td>Recharge · UPI · pay_Nx…</td><td></td><td>₹ 1,000</td><td>…</td></tr></table>
+        <div class="wf-row"><span class="wf-btn">Statement Nov 2026 (PDF)</span><span class="wf-btn">Export CSV</span><span class="wf-btn g">Auto-recharge (later)</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>7.5 Collections due · 7.6 Device requests</h3>
+  <div class="two">
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Collections due</b> December 2026</div>
+      <div class="wf-tabs"><span class="on badge" data-n="7">This week</span><span class="badge" data-n="23">This month</span><span class="badge" data-n="3">Overdue</span><span>Paid · 16</span></div>
+      <div class="wf-body">
+        <table class="board"><tr><th>Due</th><th>Customer</th><th>EMI</th><th>Amount</th><th>Status</th><th></th></tr>
+          <tr><td>Mon 28 Dec</td><td>Sunita More</td><td>3 / 9</td><td>₹ 8,420</td><td><span class="st nv">Overdue 17 d</span></td><td><span class="wf-btn p">Record</span> <span class="wf-btn">Call</span> <span class="wf-btn d">Request switch-off</span></td></tr>
+          <tr><td>Thu 31 Dec</td><td>Nilesh Kale</td><td>1 / 12</td><td>₹ 7,100</td><td><span class="st pa">Due today</span></td><td><span class="wf-btn p">Record</span> <span class="wf-btn">Call</span></td></tr>
+          <tr><td>Sat 2 Jan</td><td>Asha Bhosale</td><td>6 / 12</td><td>₹ 6,980</td><td><span class="st op">In 2 d</span></td><td><span class="wf-btn p">Record</span></td></tr>
+          <tr><td>Tue 5 Jan</td><td>Ramesh Pawar</td><td>5 / 12</td><td>₹ 8,251</td><td><span class="st op">In 5 d</span></td><td><span class="wf-btn p">Record</span></td></tr></table>
+        <p class="small">Who paid: 16 of 23 this month · ₹1,31,860 collected (UPI 9 · cash 6 · bank 1) · ₹57,913 still expected.</p>
+      </div>
+    </div>
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Device requests</b></div>
+      <div class="wf-tabs"><span class="on">Open · 1</span><span>History · 4</span></div>
+      <div class="wf-body">
+        <div class="modal" style="margin-bottom:8px"><b>Request switch-off — Sunita More · TK-26-00388</b>
+          <div class="box warn" style="margin:6px 0;font-size:.74rem"><b>Evidence attached by the CRM:</b> EMI 3 overdue 17 days · outstanding ₹8,420 · last payment 2 Nov · last note 20 Dec "promised Friday" · device last seen today 07:50, Pune · access until 12 Oct 2027</div>
+          <div class="wf-row"><span class="wf-btn p">EMIs overdue</span><span class="wf-btn">Unreachable</span><span class="wf-btn">Moved out of city</span><span class="wf-btn">Other</span></div>
+          <div class="field">☑ I have asked the customer to pay and told them the battery may be switched off</div>
+          <div class="box cust" style="margin:6px 0;font-size:.72rem"><b>Notice the customer will get:</b> "United Motors has asked iTarang to switch off battery TK-26-00388 as ₹8,420 (EMI of 28 Nov) is unpaid. Pay United Motors (98xxxx0001) and it will be restored within 2–4 hours. Help: 1800-xxx-xxxx."</div>
+          <div class="wf-row"><span class="wf-btn p">Send to Sales Head</span><span class="wf-btn">Cancel</span></div></div>
+        <table class="board"><tr><th>Raised</th><th>Customer</th><th>Type</th><th>Status</th></tr>
+          <tr><td>31 Dec 10:02</td><td>Sunita More</td><td>Switch off</td><td><span class="st pa">With Sales Head · expires in 22 h</span></td></tr>
+          <tr><td>19 Nov</td><td>Ganesh Lokhande</td><td>Switch on</td><td><span class="st ok">Restored 19 Nov 12:05 · 1 h 40 m</span></td></tr></table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 8 · Dealer dashboard phone ═══════════ -->
+<section class="card pb" id="s8">
+  <h2><span class="tag">8</span>Dealer dashboard — on the phone (same pages, 640 px breakpoint, no separate app)</h2>
+  <p class="lead"><b>In short:</b> the same four things a dealer does most — see the wallet and the files, open a file, record a payment, recharge — laid out for one thumb.</p>
+  <div class="phones">
+    <div><div class="phone"><div class="ph-bar"><span>9:41</span><span>▂▄▆ 🔋</span></div><div class="ph-hdr">Other Finance <small>United Motors</small></div>
+      <div class="ph-tabs"><span class="on">All 27</span><span>Overdue 3</span><span>Enter plan 1</span><span>Checks 2</span></div>
+      <div class="ph-body">
+        <div class="ph-item" style="background:#FFFBEB;border-color:#fcd34d"><div class="t"><b>Wallet ₹ 460</b><i>4 files left · last recharge ₹1,000 · 28 Nov</i></div><span class="go">Recharge</span></div>
+        <div class="ph-sum"><span>Active<b>23</b></span><span>Due this week<b>₹38.9 k</b></span><span>Overdue<b>3</b></span></div>
+        <div class="ph-item"><div class="t"><b>Sunita More</b><i>TK-26-00388 · EMI 3/9 · ₹8,420</i><span class="st nv">Overdue 17 d</span></div><span class="go">Record</span></div>
+        <div class="ph-item"><div class="t"><b>Meena Gaikwad</b><i>Report waiting — wallet short</i><span class="st nv">Waiting for wallet</span></div><span class="go">Recharge</span></div>
+        <div class="ph-item"><div class="t"><b>Kavita Jadhav</b><i>Approved · min 30 % down</i><span class="st op">Enter plan</span></div><span class="go">Plan</span></div>
+        <div class="ph-item"><div class="t"><b>Ramesh Pawar</b><i>TK-26-00412 · EMI 5/12 · due 5 Jan</i><span class="st ok">Active</span></div><span class="go">Open</span></div>
+        <div class="ph-fab">+ New customer file</div></div></div><div class="ph-cap">Home: wallet card first, then the files; one-tap Record / Recharge</div></div>
+    <div><div class="phone"><div class="ph-bar"><span>9:42</span><span>▂▄▆ 🔋</span></div><div class="ph-hdr">Ramesh Pawar <small>OF-2026-00412</small></div>
+      <div class="ph-tabs"><span class="on">Plan</span><span>Verification</span><span>Payments</span><span>Battery</span></div>
+      <div class="ph-body">
+        <div class="ph-acc"><h6>Financing <span><span class="st ok">Active</span></span></h6><div class="ln">Price · down payment<i>₹1,20,000 · ₹30,000</i></div><div class="ln">EMI<i>₹8,251 × 12 · 18 %</i></div><div class="ln">Outstanding<i>₹57,586</i></div><div class="ln">Access until<i>05 Dec 2027</i></div></div>
+        <div class="ph-acc"><h6>Verification <span>Approved 4 Dec</span></h6><div class="ln"><b>Equifax 742</b> <span class="st ok">Good</span><i>Download report</i></div><div class="ln">Aadhaar · PAN · Bank<i>✓ ✓ ✓</i></div><div class="ln">RC<i><span class="st pa">Mismatch</span></i></div></div>
+        <div class="ph-acc"><h6>Battery <span><span class="st ok">Online</span></span></h6><div class="ln">Health · charge<i>SOH 94 % · 78 %</i></div><div class="ln">Last seen<i>today 09:14 · Hadapsar</i></div></div>
+        <div class="ph-acc"><h6>Schedule <span>4 / 12 paid</span></h6><div class="ln">4 · 05 Apr<i><span class="st pa">Partial 5,000</span></i></div><div class="ln">5 · 05 May<i><span class="st op">Due in 29 d</span></i></div></div>
+        <div class="ph-fab">Record payment</div></div></div><div class="ph-cap">File as accordions; the button is always Record payment</div></div>
+    <div><div class="phone"><div class="ph-bar"><span>9:43</span><span>▂▄▆ 🔋</span></div><div class="ph-hdr">Ramesh Pawar <small>OF-2026-00412</small></div>
+      <div class="ph-body"><div class="ph-dim"></div>
+        <div class="bsheet"><h6>Record payment · settles EMI 4 then 5</h6>
+          <div class="field">Amount <b>₹ 8,251</b></div>
+          <div class="chipset"><span class="on">Cash</span><span>UPI</span><span>Bank</span><span>Cheque</span><span>QR</span></div>
+          <div class="field">Date <b>12 Apr 2027</b></div>
+          <div class="field">Reference <b>optional for cash</b></div>
+          <div class="field">📷 Receipt photo <b>optional</b></div>
+          <div class="field" style="background:#E3F3F0">After: EMI 4 Paid late · EMI 5 partial 5,000 · outstanding ₹49,335</div>
+          <div class="ph-btn p" style="margin-top:6px">Save payment</div><div class="ph-btn" style="margin-top:4px">Cancel</div></div></div></div><div class="ph-cap">Bottom sheet with a preview of what the amount settles</div></div>
+    <div><div class="phone"><div class="ph-bar"><span>9:44</span><span>▂▄▆ 🔋</span></div><div class="ph-hdr">Wallet <small>United Motors</small></div>
+      <div class="ph-body"><div class="ph-dim"></div>
+        <div class="bsheet"><h6>Recharge wallet · balance ₹ 460</h6>
+          <div class="chipset"><span>₹ 500</span><span class="on">₹ 1,000</span><span>₹ 2,000</span><span>Other</span></div>
+          <div class="field">You will have <b>₹ 1,460 · 14 files</b> after this recharge</div>
+          <div class="field">Pay with <b>UPI · card · net banking</b> (Razorpay)</div>
+          <div class="ph-btn p" style="margin-top:6px">Pay ₹ 1,000</div><div class="ph-btn" style="margin-top:4px">Show UPI QR instead</div>
+          <p class="small" style="margin:8px 0 0;font-size:.64rem">Credited the moment the payment succeeds. Files waiting for the wallet continue automatically.</p></div></div></div><div class="ph-cap">Recharge sheet; the same four amounts as the web and WhatsApp</div></div>
+  </div>
+</section>
+<!-- ═══════════ 9 · Admin / Sales Head ═══════════ -->
+<section class="card pb" id="s9">
+  <h2><span class="tag">9</span>Admin / Sales Head dashboard</h2>
+  <p class="lead"><b>In short:</b> one tab in KYC review with the Run credit report button and a wallet chip per row; one tab on the dealer page for the switches and prices; a Wallets page; the Device requests queue and a read-only EMI book.</p>
+
+  <h3>9.1 KYC review → Other Finance tab (Sales Head + Admin only)</h3>
+  <div class="wf">
+    <div class="wf-top"><b>KYC review</b> Admin · Sales Head</div>
+    <div class="wf-tabs"><span>Needs Review · 14</span><span>All</span><span>Verified</span><span>Rejected</span><span class="on badge" data-n="5">Other Finance</span></div>
+    <div class="wf-body">
+      <div class="wf-row"><span class="wf-sel">Dealer: all</span><span class="wf-sel">Status: needs decision</span><span class="wf-sel">Credit report: all</span><span class="wf-sel">City</span><span class="wf-sel" style="margin-left:auto">Search</span></div>
+      <table class="board">
+        <tr><th>Dealer</th><th>Customer</th><th>Submitted</th><th>Docs</th><th>Credit report</th><th>Wallet</th><th>File status</th><th>SLA</th><th></th></tr>
+        <tr><td>United Motors · Pune</td><td>Imran Shaikh</td><td>3 Dec 16:40 · WhatsApp</td><td>4 / 4 ✓</td><td><span class="st ok">Auto · 712</span></td><td><span class="st ok">₹ 460</span></td><td><span class="st ok">All clear</span></td><td>3 h 10 m</td><td><span class="wf-btn p">Open</span> <span class="wf-btn">Approve</span></td></tr>
+        <tr><td>United Motors · Pune</td><td>Meena Gaikwad</td><td>3 Dec 14:05 · web</td><td>3 / 3 ✓</td><td><span class="st nv">Waiting · wallet short</span></td><td><span class="st nv">₹ 60</span></td><td><span class="st pa">Report pending</span></td><td>—</td><td><span class="wf-btn g" title="Wallet ₹60 is too low — needs ₹100">Run credit report</span></td></tr>
+        <tr><td>Shree EV · Nashik</td><td>Prakash Dhole</td><td>3 Dec 10:30 · web</td><td>4 / 5 · RC mismatch</td><td><span class="st pa">Manual · not run</span></td><td><span class="st ok">₹ 2,300</span></td><td><span class="st pa">Needs review</span></td><td>—</td><td><span class="wf-btn p">Run credit report</span> <span class="wf-btn">Open</span></td></tr>
+        <tr><td>Shree EV · Nashik</td><td>Kavita Jadhav</td><td>3 Dec 12:05 · web</td><td>4 / 4 ✓</td><td><span class="st nv">Auto · 628 &lt; 650</span></td><td><span class="st ok">₹ 2,300</span></td><td><span class="st nv">Failed check</span></td><td>—</td><td><span class="wf-btn p">Open</span></td></tr>
+      </table>
+      <p class="small">Credit report column: <b>Auto</b> (dealer switch ON) or <b>Manual</b> (switch OFF, waits for the button) · score once pulled · "Waiting · wallet short" when blocked. The button is greyed with the reason when the wallet cannot pay. Opening a row shows the usual case screen (Aadhaar, PAN, bank, RC, video, Equifax cards) with a banner "Other Finance · dealer-managed · wallet ₹ … · check list …" and the decision buttons Approve · Approve with condition · Ask for a document · Reject.</p>
+    </div>
+  </div>
+
+  <h3>9.2 Dealer page → Other Finance tab · 9.3 Wallets (all dealers)</h3>
+  <div class="two">
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Dealer</b> United Motors · Pune</div>
+      <div class="wf-tabs"><span>Profile</span><span>Documents</span><span>Team</span><span>Stock</span><span class="on">Other Finance</span></div>
+      <div class="wf-body">
+        <div class="three" style="gap:8px">
+          <div class="cardlet"><h5>Switches</h5><div class="kv"><span>Other Finance</span><b><span class="st ok">Enabled</span></b><span>Automatic credit report</span><b><span class="st ok">ON</span> · <u>turn off</u></b><span>Auto-approve on all-clear</span><b><span class="st pl">OFF</span></b><span>Customer reminders</span><b><span class="st pl">OFF</span></b><span>Overdue days before switch-off</span><b>15 (default)</b></div></div>
+          <div class="cardlet"><h5>Prices for this dealer</h5><div class="kv"><span>Processing charge</span><b>default ₹ __</b><span>Disbursal charge</span><b>default ₹ __</b><span>Access period</span><b>12 months</b><span>Minimum credit score</span><b>650</b></div><div class="wf-row" style="margin-top:6px"><span class="wf-btn">Override…</span></div></div>
+          <div class="cardlet"><h5>Wallet <span class="st pa">₹ 460</span></h5><div class="kv"><span>Files this month</span><b>6 processed · 4 disbursed</b><span>Last recharge</span><b>₹1,000 · 28 Nov</b><span>Low-balance alerts</span><b>2 sent</b></div><div class="wf-row" style="margin-top:6px"><span class="wf-btn p">Add credit (manual)</span><span class="wf-btn">Ledger</span></div></div>
+        </div>
+        <div class="modal" style="margin-top:8px"><b>Add credit — United Motors</b> <span class="small">(Admin only · logged)</span>
+          <div class="wf-row" style="margin-top:6px"><div class="field" style="margin:0">Amount <b>₹ 500</b></div><div class="field" style="margin:0;flex:1">Reason <b>Pilot — first 5 files free</b></div><span class="wf-btn p">Credit wallet</span></div></div>
+        <p class="small" style="margin-top:6px">Check list for the dealer's files (Aadhaar, PAN always; bank, RC, selfie optional) is set here too, as for KYC document skips today.</p>
+      </div>
+    </div>
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Other Finance → Wallets</b> Admin · Sales Head</div>
+      <div class="wf-body">
+        <div class="tiles"><div>Dealers enabled<b>9</b></div><div>Balance held<b>₹ 21,400</b></div><div>Charged this month<b>₹ __ · 31 files</b></div><div>Low balance<b>2 dealers</b></div></div>
+        <table class="board"><tr><th>Dealer</th><th>Balance</th><th>Files left</th><th>Processed · disbursed (month)</th><th>Last recharge</th><th>Flag</th><th></th></tr>
+          <tr><td>United Motors · Pune</td><td>₹ 460</td><td>4</td><td>6 · 4</td><td>28 Nov · ₹1,000</td><td><span class="st pa">Low</span></td><td><span class="wf-btn">Ledger</span></td></tr>
+          <tr><td>Shree EV · Nashik</td><td>₹ 2,300</td><td>23</td><td>3 · 2</td><td>1 Dec · ₹2,000</td><td></td><td><span class="wf-btn">Ledger</span></td></tr>
+          <tr><td>Kiran Motors · Solapur</td><td>₹ 60</td><td>0</td><td>1 · 0</td><td>12 Nov · ₹500</td><td><span class="st nv">Blocked · 1 file waiting</span></td><td><span class="wf-btn">Ledger</span></td></tr></table>
+        <h4 style="margin-top:8px">Settings → Other Finance (global defaults)</h4>
+        <div class="kv" style="max-width:420px"><span>Processing charge per file</span><b>₹ ____</b><span>Disbursal charge per file</span><b>₹ ____</b><span>Access period after dispatch</span><b>12 months</b><span>Overdue days before switch-off (N)</span><b>15</b><span>Low-balance alert</span><b>&lt; 2 files</b><span>Refund on stop before dispatch</span><b>disbursal part · 100 %</b></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>9.4 Approvals → Device requests · Dealer EMI book (read-only)</h3>
+  <div class="two">
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Approvals → Device requests</b> Sales Head</div>
+      <div class="wf-tabs"><span class="on badge" data-n="2">Pending</span><span>Done · 11</span><span>Rejected · 1</span></div>
+      <div class="wf-body">
+        <table class="board"><tr><th>Raised</th><th>Dealer · customer</th><th>Battery</th><th>Type</th><th>Evidence</th><th>Expires</th><th></th></tr>
+          <tr><td>31 Dec 10:02</td><td>United Motors · Sunita More</td><td>TK-26-00388 · offline 3 d</td><td>Switch off</td><td>EMI 3 overdue 17 d · ₹8,420 · told customer ✓</td><td>22 h</td><td><span class="wf-btn p">Approve + notify</span> <span class="wf-btn d">Reject</span></td></tr>
+          <tr><td>31 Dec 08:15</td><td>Shree EV · Ganesh L.</td><td>TK-26-00301 · fresh</td><td>Switch on</td><td>Payment ₹6,980 recorded 31 Dec 08:10</td><td>22 h</td><td><span class="wf-btn p">Restore</span></td></tr></table>
+        <p class="small">Approve sends the customer notice first, then the command; the row shows "Notice sent → Command sent → ACK". Nothing reaches a device until the IoT adapter exists; until then the row stops at "Awaiting device confirmation".</p>
+      </div>
+    </div>
+    <div class="wf" style="margin:0">
+      <div class="wf-top"><b>Other Finance → EMI book</b> United Motors · read-only</div>
+      <div class="wf-body">
+        <div class="tiles"><div>Active files<b>23</b></div><div>Outstanding<b>₹ 14.6 L</b></div><div>Collected this month<b>₹ 1.32 L · 16 / 23</b></div><div>Overdue<b>3 · ₹ 24,753</b></div></div>
+        <table class="board"><tr><th>Customer</th><th>Plan</th><th>Paid</th><th>Next due</th><th>Status</th><th>Access until</th></tr>
+          <tr><td>Ramesh Pawar</td><td>₹90,000 · 12 × 8,251</td><td>4 / 12</td><td>05 Jan</td><td><span class="st ok">Active</span></td><td>05 Dec 2027</td></tr>
+          <tr><td>Sunita More</td><td>₹69,000 · 9 × 8,420</td><td>2 / 9</td><td>28 Dec</td><td><span class="st nv">Overdue 17 d</span></td><td>12 Oct 2027</td></tr></table>
+        <p class="small">Staff cannot record money here. Admin has one extra action, <b>Reverse entry</b>, with a mandatory reason; the dealer is told.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 10 · WhatsApp ═══════════ -->
+<section class="card pb" id="s10">
+  <h2><span class="tag">10</span>WhatsApp — the dealer console on the onboarding number (scripted, no AI assistant)</h2>
+  <p class="lead"><b>In short:</b> the same WhatsApp number the dealer onboarded on; every step is a list, a button or a typed number in the console's own wording; one new <b>Other Finance</b> row in the main menu, with <b>Wallet</b> inside it.</p>
+  <p class="sub">Up to 3 reply buttons or a list of up to 10 rows per question. The bot never interprets free text — anything else gets "Please tap one of the buttons above." <b>*menu*</b> returns to the main menu. Messages the bot starts (results, due day, low balance) go as approved templates.</p>
+  <div class="chats">
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">a · Main menu</span></div><div class="chat-b">
+      <div class="bub out">hi</div>
+      <div class="bub in">👋 Hi <b>United Motors</b>!
+
+What would you like to do?<div class="btns"><span class="btn sel">▤ Choose an option</span></div><div class="small" style="margin-top:6px;color:#475569">List · New Lead · My Leads · <b>Other Finance</b> · Inventory · Active batteries · My Team · Team Leads · History · Help</div></div>
+      <div class="bub out">Other Finance</div>
+      <div class="bub in">💼 <b>Other Finance</b>
+Wallet <b>₹460</b> · 4 files left
+23 active files · ₹38,900 due this week · 3 overdue<div class="btns"><span class="btn sel">▤ Choose</span></div><div class="small" style="margin-top:6px;color:#475569">List · Collections due · Record EMI · <b>Wallet</b> · Battery Monitoring · Device requests · Instalment files · Back to menu</div></div>
+    </div><div class="chat-n">One new row in today's main-menu list; the sub-list always shows the wallet balance first.</div></div>
+
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">b · New Lead · documents · consent</span></div><div class="chat-b">
+      <div class="bub out">New Lead</div>
+      <div class="sysmsg">mobile number · name · interest — as today</div>
+      <div class="bub in">How will the customer pay? Please tap <b>*iTarang Finance*</b>, <b>*Cash*</b> or <b>*Other Finance*</b>.<div class="btns"><span class="btn">iTarang Finance</span><span class="btn">Cash</span><span class="btn sel">Other Finance</span></div></div>
+      <div class="bub in">✅ <b>*Other Finance*</b> — you finance the customer and collect the EMIs. Processing this file will use <b>₹__</b> from your wallet (balance ₹460).
+
+Please send a photo of the customer's <b>*Aadhaar front*</b>.</div>
+      <div class="bub out">📷 Aadhaar front</div><div class="bub in">Got it ✓ Now send the <b>*Aadhaar back*</b>.</div>
+      <div class="sysmsg">Aadhaar back · PAN · bank passbook (or *Skip*) — same prompts as today</div>
+      <div class="sysmsg">*KYC consent*: SMS OTP · Call OTP · Manual</div>
+      <div class="bub in">📲 Code sent to 99xxxx7788. Please type the <b>*6-digit OTP*</b>, or tap <b>*Resend OTP*</b>.<div class="btns"><span class="btn">Resend OTP</span></div></div><div class="bub out">483920</div>
+      <div class="bub in">✅ <b>*Consent received.*</b> iTarang is checking the documents and the credit report. We'll message you here with the result. Send <b>*menu*</b> meanwhile.</div>
+    </div><div class="chat-n">Identical to today's console steps; the only new line is the wallet cost notice after *Other Finance*.</div></div>
+
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">c · Wallet short → recharge</span></div><div class="chat-b">
+      <div class="bub in">✅ <b>*Consent received.*</b>
+
+⚠️ Your wallet balance is <b>₹60</b> — processing this file needs <b>₹100</b>. The credit report will run as soon as you recharge. Tap <b>*Recharge*</b> or <b>*Later*</b>.<div class="btns"><span class="btn sel">Recharge</span><span class="btn">Later</span></div></div>
+      <div class="bub in">💳 How much would you like to add? Tap <b>*₹500*</b>, <b>*₹1,000*</b> or <b>*Other*</b>.<div class="btns"><span class="btn">₹500</span><span class="btn sel">₹1,000</span><span class="btn">Other</span></div></div>
+      <div class="bub in">Pay ₹1,000 here (UPI, card or net banking):
+🔗 rzp.io/i/xxxxxx
+The link is valid for 30 minutes.</div>
+      <div class="sysmsg">Razorpay webhook → wallet +₹1,000 → waiting file continues</div>
+      <div class="bub in">✅ <b>*₹1,000 added.*</b> Balance <b>₹1,060</b> · 10 files left.
+Imran Shaikh's credit report is running now. Send <b>*menu*</b> to continue.</div>
+    </div><div class="chat-n">Same message pattern as the NBFC wallet block. "Other" asks "Reply with the amount only — e.g. *1500*" (minimum ₹500).</div></div>
+
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">d · Result (template) → plan</span></div><div class="chat-b">
+      <div class="bub in">✅ <b>*Imran Shaikh — approved by iTarang*</b>
+Credit score <b>712</b> (Good · your minimum 650)
+Aadhaar ✓ · PAN ✓ · Bank skipped
+Condition: none
+Report: dealer portal → file → <b>Download report</b> (login only).
+Wallet: ₹__ used · balance ₹960.
+
+Tap <b>*Enter plan*</b> to set the EMI now, or <b>*Later*</b>.<div class="btns"><span class="btn sel">Enter plan</span><span class="btn">Later</span></div></div>
+      <div class="sysmsg">*Which battery from your stock?* → *Choose* (list of up to 10 serials)</div>
+      <div class="bub in">💵 <b>*Selling price*</b> including GST? Reply with the number only — e.g. <b>*118000*</b>.</div><div class="bub out">118000</div>
+      <div class="bub in">💰 <b>*Down payment?*</b> Tap a percentage, or <b>*Other*</b> and reply with the amount.<div class="btns"><span class="btn">20 %</span><span class="btn sel">30 %</span><span class="btn">Other</span></div></div>
+      <div class="sysmsg">*Tenure?* → *Choose tenure* (6 · 9 · 12 · 18 · 24) → 12 months</div>
+      <div class="bub in">📈 <b>*Interest % per year?*</b> Reply with the number only — e.g. <b>*15*</b>. 0 is allowed.</div><div class="bub out">15</div>
+      <div class="bub in">📋 <b>*Plan summary*</b>
+Price ₹1,18,000 · down ₹35,400 · loan ₹82,600 · 15 % · 12 months
+EMI <b>₹7,455 × 12</b> · first EMI 4 Jan 2027
+Dispatch will use <b>₹__</b> from your wallet (12 months of tracking).
+
+Tap <b>*Send OTP*</b> to confirm with the customer, or <b>*Change*</b>.<div class="btns"><span class="btn sel">Send OTP</span><span class="btn">Change</span></div></div>
+    </div><div class="chat-n">Floors from the Sales Head's condition appear in the prompt ("minimum 30 %"). Numbers outside the floor get the question again.</div></div>
+
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">e · OTP · done · Record EMI</span></div><div class="chat-b">
+      <div class="bub in">📲 OTP sent to 99xxxx7788. Please type the <b>*6-digit OTP*</b>, or tap <b>*Resend OTP*</b>.<div class="btns"><span class="btn">Resend OTP</span></div></div><div class="bub out">117734</div>
+      <div class="bub in">💵 <b>*Down payment ₹35,400 received?*</b><div class="btns"><span class="btn sel">Yes · cash</span><span class="btn">Yes · UPI</span><span class="btn">Not yet</span></div></div>
+      <div class="bub in">✅ <b>*Done.*</b> Battery TK-26-00431 dispatched to Imran Shaikh. Plan sent to the customer. ₹__ used from your wallet · balance ₹860 · this file is covered until 4 Dec 2027.
+
+You collect <b>₹7,455 on the 4th</b> of every month. We'll remind you here on each due date. Send <b>*menu*</b> to go back.</div>
+      <div class="sysmsg">Due day · 4 Jan 09:00 (template)</div>
+      <div class="bub in">📅 <b>*EMIs due this week*</b> (4)
+1. Imran Shaikh · EMI 1 · ₹7,455 · <b>today</b>
+2. Ramesh Pawar · EMI 5 · ₹8,251 · 5 Jan
+3. Sunita More · EMI 3 · ₹8,420 · <b>overdue 17 d</b>
+
+Tap <b>*Record EMI*</b> when money comes in.<div class="btns"><span class="btn sel">Record EMI</span><span class="btn">Collections due</span></div></div>
+      <div class="sysmsg">*Which customer paid?* → *Choose* (list) → Imran Shaikh EMI 1 ₹7,455</div>
+      <div class="bub in">Amount received?<div class="btns"><span class="btn sel">Full ₹7,455</span><span class="btn">Partial</span><span class="btn">Cancel</span></div></div>
+      <div class="sysmsg">How was it paid? → *Choose mode* (Cash · UPI · Bank · Cheque · QR) → UPI</div>
+      <div class="bub in">🧾 <b>*UPI reference?*</b> Reply with the last 6 digits — e.g. <b>*991207*</b>.</div><div class="bub out">991207</div>
+      <div class="bub in">✅ <b>*Recorded.*</b> EMI 1 · ₹7,455 · UPI 991207 · 4 Jan. Next: EMI 2 on 4 Feb. Outstanding ₹75,145.</div>
+    </div><div class="chat-n">Dealer main number only; *Record EMI* also sits in the Other Finance sub-list, so a payment can be recorded any day.</div></div>
+
+    <div class="chat"><div class="chat-h">iTarang · WhatsApp onboarding number <span class="when">f · Wallet · low balance · switch-off</span></div><div class="chat-b">
+      <div class="bub out">Wallet</div>
+      <div class="bub in">💳 <b>*Wallet*</b> · balance <b>₹860</b> · 8 files left
+Last 5: −₹__ dispatch Imran S. (5 Dec) · −₹__ report Imran S. (3 Dec) · +₹1,000 recharge (3 Dec) · −₹__ report Meena G. (2 Dec) · +₹__ refund Prakash D. (2 Dec)<div class="btns"><span class="btn sel">Recharge</span><span class="btn">Statement</span><span class="btn">Back</span></div></div>
+      <div class="sysmsg">Low balance · template</div>
+      <div class="bub in">⚠️ <b>*Wallet low*</b> — balance ₹160, enough for 1 more file. Recharge now so new files are not held up.<div class="btns"><span class="btn sel">Recharge</span><span class="btn">Later</span></div></div>
+      <div class="sysmsg">Battery Monitoring → row → request</div>
+      <div class="bub in">⚠️ <b>*Sunita More*</b> · EMI 3 ₹8,420 overdue 17 days · battery TK-26-00388 offline 3 d.
+Why? Please tap one.<div class="btns"><span class="btn sel">EMIs overdue</span><span class="btn">Unreachable</span><span class="btn">Moved out of city</span></div></div>
+      <div class="bub in">Confirm you have told the customer the battery may be switched off.<div class="btns"><span class="btn sel">I confirm</span><span class="btn">Cancel</span></div></div>
+      <div class="bub in">📨 <b>*Request sent*</b> to the iTarang Sales Head with the overdue evidence. We'll message you the result. It expires in 24 h if not actioned.</div>
+      <div class="bub in">🔌 <b>*Battery TK-26-00388 switched off*</b> at 12:45 (approved by Sales Head). Customer informed. When they pay, tap <b>*Record EMI*</b>, then <b>*Request switch-on*</b>.<div class="btns"><span class="btn">Record EMI</span><span class="btn">Request switch-on</span></div></div>
+    </div><div class="chat-n">Wallet sub-flow and the two template messages the bot starts on its own. Statement sends the PDF link (login) — as with the bureau report, no document without login.</div></div>
+  </div>
+</section>
+
+<!-- ═══════════ 11 · Messages ═══════════ -->
+<section class="card" id="s11">
+  <h2><span class="tag">11</span>Messages and alerts</h2>
+  <p class="lead"><b>In short:</b> who is told what, on which channel. Bell = in-app. Channels follow the Sales Head's existing "file action alerts" switches, extended with the wallet events.</p>
+  <table style="font-size:.9rem">
+    <tr><th style="width:28%">Event</th><th>Dealer</th><th>Sales Head / Admin</th><th>Customer</th></tr>
+    <tr><td>File submitted (consent in)</td><td>Bell</td><td>Bell · email · WhatsApp act-link if Needs review</td><td>SMS "documents received"</td></tr>
+    <tr><td><b>Report blocked — wallet short</b></td><td>WhatsApp (chat c) · banner on file · bell</td><td>Red wallet chip on the row · bell</td><td>—</td></tr>
+    <tr><td><b>Recharge received · charge posted · refund posted</b></td><td>WhatsApp line · ledger</td><td>Wallets page · monthly total</td><td>—</td></tr>
+    <tr><td><b>Low balance (&lt; 2 files)</b></td><td>WhatsApp template · email · bell</td><td>Flag on Wallets page</td><td>—</td></tr>
+    <tr><td>Decision (approve · condition · ask document · reject)</td><td>Bell · WhatsApp (score, per-doc lines, condition) · email</td><td>Log</td><td>— (the dealer tells the customer)</td></tr>
+    <tr><td>Plan confirmed, battery dispatched</td><td>WhatsApp "Done" with wallet line · bell</td><td>Daily digest line</td><td>SMS + WhatsApp plan summary with dates</td></tr>
+    <tr><td>EMIs due this week (Mon 09:00) · due today</td><td>WhatsApp list · bell</td><td>—</td><td>Optional per dealer: due in 3 days · today</td></tr>
+    <tr><td>Payment recorded</td><td>WhatsApp confirmation</td><td>Daily digest line</td><td>Optional: "received ₹… by United Motors"</td></tr>
+    <tr><td>Instalment overdue 1 / 3 / 7 / N days</td><td>WhatsApp line · bell; at N days the switch-off request is offered</td><td>Weekly overdue summary per dealer</td><td>Optional reminders</td></tr>
+    <tr><td>Battery alert (offline &gt; 48 h · out of city · deep discharge · over-temperature · health below 85 % / 70 %)</td><td>Bell · WhatsApp line (offline and out-of-city on by default)</td><td>Weekly digest; immediate when the file is also overdue</td><td>Optional: "please charge" below 15 %</td></tr>
+    <tr><td>Device request raised → approved → notice → command → ACK · rejected / expired</td><td>Bell · WhatsApp per step</td><td><b>Bell · email · WhatsApp act-link</b>; bell on ACK / failure</td><td><b>Notice</b> before the command; "restored" after switch-on</td></tr>
+    <tr><td><b>Access period ends in 30 days · ended</b></td><td>WhatsApp · email · bell · banner on the file</td><td>Monthly list</td><td>—</td></tr>
+    <tr><td>Admin reversed a payment entry or a wallet line</td><td>Bell · email with reason</td><td>Bell</td><td>—</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 12 · Data model ═══════════ -->
+<section class="card pb" id="s12" style="break-inside:avoid">
+  <h2><span class="tag">12</span>Data model (proposed, additive)</h2>
+  <p class="lead"><b>In short:</b> the six Other Finance tables from v2, three wallet tables copied from the NBFC wallet, a price list in settings. Nothing changes on NBFC tables; nothing on <code>dealer_subscriptions</code> any more.</p>
+  <div class="two">
+    <div>
+      <table style="font-size:.86rem">
+        <tr><th style="width:30%">Table</th><th>Holds</th></tr>
+        <tr><td><code>other_finance_plans</code></td><td>One per file: lead, dealer, battery serial, price, down payment, loan, rate, tenure, EMI, status, <b>disbursed_at</b>, <b>access_until</b>, <b>processing_charge_ledger_id</b>, <b>disbursal_charge_ledger_id</b>, battery_snapshot jsonb</td></tr>
+        <tr><td><code>other_finance_installments</code></td><td>Schedule rows: seq, due date, amount, amount_paid, status, paid_at, mode, reference</td></tr>
+        <tr><td><code>other_finance_payments</code></td><td>One per receipt incl. down payment: amount, mode, reference, receipt url (under the lead's documents), recorded_by, reversed_by / reason</td></tr>
+        <tr><td><code>other_finance_verifications</code></td><td>Check results, Equifax score + report ref, <b>credit_report_mode</b> auto | manual, <b>credit_report_run_by</b>, decision, condition, decided_by</td></tr>
+        <tr><td><code>other_finance_dealer_configs</code></td><td>Per dealer: enabled, <b>auto_credit_report</b> (default true), check list, min score, overdue days N, price overrides, reminders on/off, access months</td></tr>
+        <tr><td><code>other_finance_device_requests</code></td><td>Dealer request → Sales Head decision → notice → command → ACK; expires_at</td></tr>
+      </table>
+    </div>
+    <div>
+      <table style="font-size:.86rem">
+        <tr><th style="width:30%">Wallet (new)</th><th>Mirrors the NBFC wallet one-for-one, keyed by dealer</th></tr>
+        <tr><td><code>dealer_wallets</code></td><td>dealer_id (unique), balance, currency, provider fields for the payment link / QR; auto-recharge columns reserved for later</td></tr>
+        <tr><td><code>dealer_wallet_ledger</code></td><td>Append-only: kind (charge · refund · topup · manual_credit · adjustment), amount ±, balance_after, <b>plan_id / lead_id</b>, description, posted_by, month</td></tr>
+        <tr><td><code>dealer_wallet_inflows</code></td><td>Razorpay event id unique → a webhook delivered twice never credits twice</td></tr>
+        <tr><td><code>app_settings['other_finance_prices']</code></td><td>Global defaults: processing charge, disbursal charge, access months, N, low-balance threshold, refund rule — Admin edits in Settings (§9.3)</td></tr>
+      </table>
+      <p class="small">Why not reuse the NBFC loan tables: their routes require NBFC access, <code>nbfc_loans.tenant_id</code> is NOT NULL, receipts live under NBFC documents the dealer cannot open. Pure helpers (EMI maths, oldest-first allocation) are reused; the wallet engine is copied with "tenant" → "dealer". Migrations as E-403… (confirm with <code>npm run migration:next</code>), idempotent and additive, header <code>-- migration-gate: held</code> until applied.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 13 · Build plan ═══════════ -->
+<section class="card pb" id="s13">
+  <h2><span class="tag">13</span>Build plan</h2>
+  <p class="lead"><b>In short:</b> Phase 1 is everything in the diagram except the device command and the battery screens; Phase 2 adds those; Phase 3 is comfort.</p>
+  <div class="three">
+    <div class="box sys"><h4 style="margin-top:0;color:var(--sys)">Phase 1 — verify, pay per file, plan, track</h4>
+      <ol class="small" style="margin:0"><li>Routing switch: take <code>other_finance</code> out of the NBFC-routed set; relabel the wizard and WhatsApp button "Other Finance"; branch the intake flows.</li><li>Dealer wallet: tables, recharge via Razorpay link / QR + webhook, ledger, balance check before chargeable steps, processing + disbursal debits, refund on stop, manual credit, low-balance alert, Wallet page, Wallets admin page, price settings.</li><li>KYC review "Other Finance" tab: rows, wallet chip, <b>Run credit report</b> (reuse the Equifax card action), decision buttons; dealer page tab with <b>Automatic credit report</b> switch.</li><li>Dealer screens: Other Finance home, file detail (Plan · Verification · Payments), Record payment, Collections due; score + report + per-doc results to the dealer.</li><li>Plan + schedule + recording (EMI function, oldest-first allocation, 48 h edit, Admin reverse); read-only EMI book for staff.</li><li>WhatsApp console: Other Finance row + sub-list, New Lead branch, wallet-short prompt, Recharge, result template, plan steps, Record EMI, Wallet, low-balance template.</li><li>Messages table rows of §11 that belong to these steps.</li></ol></div>
+    <div class="box head"><h4 style="margin-top:0;color:var(--head)">Phase 2 — battery</h4>
+      <ol class="small" style="margin:0"><li>Battery tab on the file + Battery Monitoring page for the dealer (reuse the NBFC components and the ID 181 visibility rules).</li><li>Device requests: dealer sheet, Sales Head queue, customer notice, request expiry, switch-on after payment.</li><li>IoT adapter seam (same as the NBFC immobilisation plan) — real commands once the device contract is agreed.</li><li>Access-period banner, 30-day warning, read-only after 12 months.</li></ol>
+      <h4 style="color:var(--head)">Phase 3 — later</h4>
+      <ul class="small" style="margin:0"><li>Auto-recharge mandate on the wallet.</li><li>Customer reminders per dealer (reuse EMI SMS kinds).</li><li>Monthly statements with GST, revenue report for Admin.</li><li>Renewal after 12 months.</li></ul></div>
+    <div class="box"><h4 style="margin-top:0">Files touched (Phase 1, main ones)</h4>
+      <ul class="small" style="margin:0"><li><code>src/lib/leads/payment-method.ts</code> · <code>src/lib/sales/payment-mode.ts</code> · wizard <code>constants.ts</code></li><li><code>src/lib/whatsapp/orchestrator.ts</code> — new DC_* states for the Other Finance sub-list, wallet and plan steps; <code>PAYMENT_BUTTONS</code></li><li><code>src/app/(dashboard)/admin/kyc-review/*</code> — tab + row actions; <code>CIBILCard.tsx</code> action reused behind the wallet check</li><li>New <code>src/lib/other-finance/</code>: <code>schedule.ts</code>, <code>allocate.ts</code>, <code>wallet.ts</code> (copy of <code>src/lib/nbfc/charging.ts</code> keyed by dealer), <code>access.ts</code></li><li>New <code>api/dealer/other-finance/*</code>, <code>api/admin/other-finance/*</code>, Razorpay webhook branch</li><li>Dealer sidebar block; new <code>dealer-portal/other-finance/*</code> pages</li></ul>
+      <h4>Tests</h4>
+      <ul class="small" style="margin:0"><li>Vitest: EMI maths and rounding, oldest-first allocation, wallet gate / debit / refund arithmetic, access-until, gate rules.</li><li><code>scripts/verify-*.ts</code> read-only: a file's ledger lines add up to the balance; no NBFC route touched.</li><li>WhatsApp chat test (existing harness): every prompt ≤ 3 buttons / ≤ 10 rows; free text answered with the house line.</li></ul></div>
+  </div>
+</section>
+
+<!-- ═══════════ 14 · Decisions + open ═══════════ -->
+<section class="card pb" id="s14">
+  <h2><span class="tag">14</span>Decisions taken, and what Kartik still needs to fix</h2>
+  <p class="lead"><b>In short:</b> the model is settled; the numbers are not.</p>
+  <div class="two">
+    <div><h4 style="margin-top:0">Taken</h4>
+      <table style="font-size:.88rem">
+        <tr><th style="width:18%">When</th><th>Decision</th></tr>
+        <tr><td>4 Dec</td><td><b>Wallet, charged per file</b>, not a subscription. Dealer recharges; a known cost per file is deducted when the file is processed.</td></tr>
+        <tr><td>4 Dec</td><td><b>Two-part charge</b>: processing (report + checks) and disbursal (tracking, IoT, data, EMI functions). Not disbursed → processing only. Stopped before disbursal → remaining amount back.</td></tr>
+        <tr><td>4 Dec</td><td><b>12 months</b> of full access per disbursed file (period discussed, to confirm).</td></tr>
+        <tr><td>4 Dec</td><td><b>Credit report control</b>: per-dealer automatic ON/OFF · Admin "Run credit report" button · never runs without balance.</td></tr>
+        <tr><td>3 Dec</td><td>Sales Head + Admin verify, in a KYC-review tab · dealer sees score, report, every result · only the dealer records money (Admin may reverse) · dealer sets interest %, reducing-balance EMI · battery off / on by dealer request, Sales Head executes, customer notice first · battery health and location shown to the dealer · WhatsApp = scripted console on the onboarding number, no AI assistant.</td></tr>
+      </table></div>
+    <div><h4 style="margin-top:0">Open — needed before build starts</h4>
+      <ol style="font-size:.9rem;margin:0">
+        <li><b>Processing charge</b> per file (₹).</li>
+        <li><b>Disbursal charge</b> per file (₹).</li>
+        <li><b>Refund rule</b> exactly: processing kept in every case? Any refund after dispatch (proposal: none after 7 days)?</li>
+        <li><b>After 12 months</b>: read-only, or a renewal charge (₹)? Needed for tenures above 12 months.</li>
+        <li><b>No bureau history / failed pull</b>: charge or free? (The bureau still bills iTarang.)</li>
+        <li><b>GST</b> on recharges and charge lines — Finance.</li>
+        <li><b>Who may recharge</b> — dealer main login only, or sales-team logins too? Same question for recording EMIs.</li>
+        <li><b>N overdue days</b> before a switch-off may be requested (default 15).</li>
+        <li><b>IoT device contract</b> (endpoint, auth, key, ACK) — until then requests stop at "Awaiting device confirmation".</li>
+        <li>Dealer–customer agreement: OTP-only or e-signed?</li>
+        <li>Auto-approve on all-clear: on or off for pilots; pilot dealers and their default check list.</li>
+      </ol></div>
+  </div>
+  <p class="small" style="margin-top:10px">Document control: v3 · 5 Dec 2026 · files <code>docs/other-finance-plan-v3.html</code> / <code>.pdf</code>. v2 (3 Dec) and the 2 Dec workflow remain for history; where they differ, this document wins.</p>
+</section>
+</div></body></html>
