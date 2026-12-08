@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
     AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock,
-    Download, Eye, Loader2, Phone, RefreshCw, Send, Shield, Upload, X, FileText,
+    Download, Eye, Loader2, Phone, RefreshCw, Send, Shield, Upload, X, FileText, Wallet,
 } from 'lucide-react';
 import {
     SectionCard, DocumentCard, StatusBadge, ProgressHeader,
@@ -131,6 +131,22 @@ export default function KYCPage() {
     const [releasingCoupon, setReleasingCoupon] = useState(false);
     const [submittedForVerification, setSubmittedForVerification] = useState(false);
 
+    // 8 Dec 2026 â€” Other/Self Finance: what the wallet will pay for document
+    // verification once the coupon is dropped, and whether it can. `applies`
+    // is false for every other file, so nothing shows there.
+    type WalletGate = { applies: boolean; charge: number; balance: number; alreadyCharged: boolean; ok: boolean; message: string; rechargeUrl: string };
+    const [walletGate, setWalletGate] = useState<WalletGate | null>(null);
+    const [walletGateLoading, setWalletGateLoading] = useState(false);
+    const loadWalletGate = useCallback(async () => {
+        setWalletGateLoading(true);
+        try {
+            const res = await fetch(`/api/kyc/${leadId}/wallet-gate`, { cache: 'no-store' });
+            const json = await res.json();
+            if (res.ok && json?.success) setWalletGate(json.data.walletGate as WalletGate);
+        } catch { /* best-effort â€” the server re-checks on Submit anyway */ }
+        finally { setWalletGateLoading(false); }
+    }, [leadId]);
+
     // Reupload state
     const reuploadInputRef = useRef<HTMLInputElement>(null);
     const [reuploadType, setReuploadType] = useState<string | null>(null);
@@ -175,6 +191,7 @@ export default function KYCPage() {
             if (fetchedLead?.coupon_code && fetchedLead?.coupon_status === 'reserved') {
                 setCouponCode(fetchedLead.coupon_code);
                 setCouponResult({ valid: true, success: true, coupon_code: fetchedLead.coupon_code, status: 'reserved', message: 'Coupon reserved' });
+                if (fetchedLead?.payment_method === 'other_finance') void loadWalletGate();
             } else if (fetchedLead?.coupon_code && fetchedLead?.coupon_status === 'used') {
                 setCouponCode(fetchedLead.coupon_code);
                 setCouponResult({ valid: true, success: true, coupon_code: fetchedLead.coupon_code, status: 'used', message: 'Coupon used' });
@@ -330,8 +347,10 @@ export default function KYCPage() {
         if (!consentAdminVerified) missing.push('Wait for admin to verify customer consent');
         if (!allRequiredDocsUploaded) missing.push(`Upload ${docStats.pending.length || 'all'} required document${docStats.pending.length === 1 ? '' : 's'}`);
         if (lead?.coupon_status !== 'reserved') missing.push('Validate coupon');
+        // Other/Self Finance: the wallet must cover the document verification charge.
+        if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (â‚¹${walletGate.balance} is below the â‚¹${walletGate.charge} document verification charge)`);
         return { ok: missing.length === 0, missing };
-    }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, lead?.coupon_status]);
+    }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, lead?.coupon_status, walletGate]);
 
     // Surface dealer-uploaded additional documents inside the customer
     // verification table so admins/dealers see them alongside the standard
@@ -606,6 +625,7 @@ export default function KYCPage() {
                 } else {
                     // First validation — show success alert
                     setLead((prev: any) => prev ? { ...prev, coupon_code: data.coupon_code, coupon_status: 'reserved' } : prev);
+                    if (data.walletGate) setWalletGate(data.walletGate as WalletGate);
                     toast.success('Coupon validated', {
                         description: `"${data.coupon_code}" has been reserved for this lead.`,
                     });
@@ -657,6 +677,8 @@ export default function KYCPage() {
                 });
                 await loadPageData(true);
             } else {
+                // Other/Self Finance wallet short (402): show the recharge block with fresh numbers.
+                if (data.walletGate) setWalletGate(data.walletGate as WalletGate);
                 setApiError(data.message || data.error?.message || 'Submission failed');
             }
         } catch {
@@ -1201,6 +1223,38 @@ export default function KYCPage() {
                                         Change Coupon
                                     </button>
                                 </div>
+                                {/* 8 Dec 2026 â€” Other/Self Finance: the wallet pays for document verification. */}
+                                {walletGate?.applies && (
+                                    <div className={`flex items-start gap-3 p-4 rounded-xl border ${walletGate.ok ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
+                                        <Wallet className={`w-5 h-5 flex-shrink-0 ${walletGate.ok ? 'text-emerald-600' : 'text-red-600'}`} />
+                                        <div className="flex-1">
+                                            <p className={`text-sm font-bold ${walletGate.ok ? 'text-emerald-800' : 'text-red-800'}`}>
+                                                {walletGate.ok ? `â‚¹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
+                                            </p>
+                                            <p className={`text-xs mt-0.5 ${walletGate.ok ? 'text-emerald-700' : 'text-red-700'}`}>{walletGate.message}</p>
+                                            {!walletGate.ok && (
+                                                <div className="flex flex-wrap items-center gap-2 mt-3">
+                                                    <a
+                                                        href={walletGate.rechargeUrl}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="px-4 py-2 bg-[#0047AB] text-white rounded-xl text-xs font-bold hover:bg-[#003580] transition-all inline-flex items-center gap-1.5"
+                                                    >
+                                                        <Wallet className="w-3.5 h-3.5" /> Recharge wallet
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void loadWalletGate()}
+                                                        disabled={walletGateLoading}
+                                                        className="px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50 transition-all disabled:opacity-50 inline-flex items-center gap-1.5"
+                                                    >
+                                                        <RefreshCw className={`w-3.5 h-3.5 ${walletGateLoading ? 'animate-spin' : ''}`} /> Check balance again
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                                 {!submitGate.ok && (
                                     <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
                                         <p className="font-bold mb-1">Complete these steps before submitting:</p>

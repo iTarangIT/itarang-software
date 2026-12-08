@@ -7,6 +7,7 @@ import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
 import { isItarangActor } from "@/lib/leads/actForDealer";
 import { requireLeadWriter } from "@/lib/leads/actForDealerGuard";
 import { recordKycStep } from "@/lib/kyc/kycEventLog";
+import { kycSubmitWalletGate } from "@/lib/other-finance/kyc-submit-gate";
 
 const BASE_FEE = Number(process.env.FACILITATION_FEE_BASE_AMOUNT) || 1500;
 
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         }
 
         // Verify lead exists
-        const leadRows = await db.select({ id: leads.id, payment_method: leads.payment_method })
+        const leadRows = await db.select({ id: leads.id, dealer_id: leads.dealer_id, payment_method: leads.payment_method })
             .from(leads).where(eq(leads.id, leadId)).limit(1);
 
         if (!leadRows.length) {
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             return NextResponse.json({
                 valid: true,
                 success: true,
+                // 8 Dec 2026 â€” Other Finance: tell the dealer what the wallet will pay.
+                walletGate: await kycSubmitWalletGate(leadRows[0]),
                 coupon_code: HARDCODED_FREE_COUPON,
                 discount_type: 'percent',
                 discount_value: 100,
@@ -132,6 +135,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         return NextResponse.json({
             valid: true,
             success: true,
+            // 8 Dec 2026 â€” Other Finance: tell the dealer what the wallet will pay.
+            walletGate: await kycSubmitWalletGate(leadRows[0]),
             coupon_id: coupon.id,
             coupon_code: coupon.code,
             discount_type: coupon.discount_type,

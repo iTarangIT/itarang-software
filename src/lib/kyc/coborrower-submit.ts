@@ -23,7 +23,7 @@ import {
 } from "@/lib/db/schema";
 import { createWorkflowId, getOpenQueueEntryForLead } from "@/lib/kyc/admin-workflow";
 import {
-  getKycAutoApprovalSettings,
+  getKycAutoApprovalSettingsForLead,
   slaStampFor,
 } from "@/lib/kyc/auto-approval-settings";
 
@@ -139,7 +139,8 @@ export async function submitCoBorrowerVerification(
   // above, and this new submission earns it a fresh attempt with a fresh
   // window. The stamp is null while the feature is off, and then nothing about
   // the previous clock is touched.
-  const autoApproval = await getKycAutoApprovalSettings();
+  // 8 Dec 2026: scoped to the lead's finance kind ("Applies to").
+  const autoApproval = await getKycAutoApprovalSettingsForLead(leadId);
   const stamp = slaStampFor(now, autoApproval);
   const openEntry = await getOpenQueueEntryForLead(leadId);
 

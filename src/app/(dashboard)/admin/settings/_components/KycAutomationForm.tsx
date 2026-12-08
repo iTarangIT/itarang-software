@@ -10,6 +10,26 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+    DEFAULT_AUTO_APPROVAL_SCOPE,
+    FINANCE_KIND_LABELS,
+    scopeIsEmpty,
+    type AutoApprovalScope,
+} from "@/lib/kyc/auto-approval-scope";
+
+/** 8 Dec 2026 â€” the two finance kinds the automation can be limited to. */
+const SCOPE_OPTIONS: { key: keyof AutoApprovalScope; label: string; hint: string }[] = [
+    {
+        key: "itarangFinance",
+        label: FINANCE_KIND_LABELS.itarang_finance,
+        hint: "Files financed through iTarang's NBFC partners.",
+    },
+    {
+        key: "otherFinance",
+        label: FINANCE_KIND_LABELS.other_finance,
+        hint: "Files the dealer finances themself and iTarang only verifies.",
+    },
+];
 
 /** E-248 — the cards that can carry their own window. Order = the review screen. */
 const CARD_TYPES = ["aadhaar", "pan", "bank", "cibil", "rc"] as const;
@@ -25,6 +45,8 @@ const CARD_LABELS: Record<CardType, string> = {
 
 type Settings = {
     enabled: boolean;
+    /** Which finance the automation applies to â€” one, the other, or both. */
+    appliesTo: AutoApprovalScope;
     /** Whole minutes. See the note on units in lib/kyc/auto-approval-settings. */
     slaMinutes: number;
     /**
@@ -181,6 +203,10 @@ export function KycAutomationForm() {
 
     async function save() {
         if (!settings) return;
+        if (settings.enabled && scopeIsEmpty(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE)) {
+            toast.error("Tick iTarang Finance, Other/Self Finance or both â€” with neither ticked no file is ever auto-approved.");
+            return;
+        }
         const m = settings.slaMinutes;
         if (!Number.isInteger(m) || m < MIN_MINUTES || m > MAX_MINUTES) {
             toast.error("The review window must be between 1 minute and 7 days.");
@@ -210,7 +236,13 @@ export function KycAutomationForm() {
             if (!res.ok || !json.success) throw new Error(json?.error?.message ?? "Save failed");
             setDraft(null);
             qc.invalidateQueries({ queryKey: ["kyc-automation-settings"] });
-            toast.success(`Saved. Cases now auto-approve after ${formatWindow(m)}.`);
+            const scope = settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE;
+            const kinds = SCOPE_OPTIONS.filter((o) => scope[o.key]).map((o) => o.label);
+            toast.success(
+                settings.enabled
+                    ? `Saved. ${kinds.join(" and ")} cases now auto-approve after ${formatWindow(m)}.`
+                    : "Saved. KYC auto-approval is off.",
+            );
         } catch (err) {
             toast.error(err instanceof Error ? err.message : "Save failed");
         } finally {
@@ -251,6 +283,45 @@ export function KycAutomationForm() {
                         </span>
                     </span>
                 </label>
+
+                {settings.enabled && (
+                    <div className="mt-3 rounded-md border border-border bg-surface p-3">
+                        <span className="block text-sm font-medium text-ink">Applies to</span>
+                        <span className="mt-0.5 block text-xs text-ink-muted">
+                            Tick one or both. Only files of a ticked kind start the clock below;
+                            the rest wait for a human exactly as they do today. Changing this only
+                            affects files submitted from now on.
+                        </span>
+                        <div className="mt-2 flex flex-wrap gap-x-8 gap-y-2">
+                            {SCOPE_OPTIONS.map((o) => (
+                                <label key={o.key} className="flex cursor-pointer items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-1 h-4 w-4"
+                                        checked={(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE)[o.key]}
+                                        onChange={(e) =>
+                                            patch({
+                                                appliesTo: {
+                                                    ...(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE),
+                                                    [o.key]: e.target.checked,
+                                                },
+                                            })
+                                        }
+                                    />
+                                    <span>
+                                        <span className="block text-sm text-ink">{o.label}</span>
+                                        <span className="block text-xs text-ink-muted">{o.hint}</span>
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                        {scopeIsEmpty(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE) && (
+                            <p className="mt-2 text-xs font-medium text-red-700">
+                                Nothing ticked â€” the switch is on but no file will be auto-approved.
+                            </p>
+                        )}
+                    </div>
+                )}
 
                 {settings.enabled && (
                     <div className="mt-3 flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
