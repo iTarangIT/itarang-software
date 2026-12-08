@@ -345,10 +345,12 @@ export type ReportType = (typeof REPORT_TYPES)[number];
  * Their API stays for anything that still calls it; the older page lists them
  * only as links to the analysis that replaced them.
  */
-export const REPORTS_MOVED_TO_ANALYSES: Partial<Record<ReportType, "lead_sources" | "ai_score" | "meetings">> = {
+export const REPORTS_MOVED_TO_ANALYSES: Partial<Record<ReportType, "lead_sources" | "ai_score" | "meetings" | "daily_activity">> = {
     source_performance: "lead_sources",
     ai_score_accuracy: "ai_score",
     meetings_mtd: "meetings",
+    // 8 Dec 2026 — Kartik's date-wise activity report replaces the old one.
+    daily_activity: "daily_activity",
 };
 
 export const REPORT_LABELS: Record<ReportType, string> = {
