@@ -302,10 +302,11 @@ export async function ensureAdminKycQueueEntry(
   // settings read failed — every one of which means "do not touch the clock".
   const slaStamp = await (async () => {
     if (!opts.armSla) return null;
-    const { getKycAutoApprovalSettings, slaStampFor } = await import(
+    const { getKycAutoApprovalSettingsForLead, slaStampFor } = await import(
       "@/lib/kyc/auto-approval-settings"
     );
-    const settings = await getKycAutoApprovalSettings();
+    // 8 Dec 2026: scoped to the lead's finance kind ("Applies to").
+    const settings = await getKycAutoApprovalSettingsForLead(leadId);
     const stamp = slaStampFor(now, settings);
     return stamp.sla_due_at ? stamp : null;
   })();

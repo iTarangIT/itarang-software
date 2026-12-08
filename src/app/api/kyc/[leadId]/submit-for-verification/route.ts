@@ -20,7 +20,7 @@ import {
   requiredDocumentCount,
 } from "@/lib/kyc/admin-workflow";
 import {
-  getKycAutoApprovalSettings,
+  getKycAutoApprovalSettingsForLead,
   slaStampFor,
 } from "@/lib/kyc/auto-approval-settings";
 import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
@@ -172,8 +172,9 @@ export async function POST(
     // E-246 — start the auto-approval SLA clock. Resolved at submit rather than
     // read by the sweep at expiry, so the deadline a case was admitted under
     // cannot change retroactively. Null while the feature is off, and the sweep
-    // skips null, so enabling it never reaches back to older cases.
-    const autoApproval = await getKycAutoApprovalSettings();
+    // skips null, so enabling it never reaches back to older cases. 8 Dec 2026:
+    // also null when this file's finance kind is not ticked under "Applies to".
+    const autoApproval = await getKycAutoApprovalSettingsForLead(leadId);
 
     await db.transaction(async (tx) => {
       await tx.insert(adminVerificationQueue).values({

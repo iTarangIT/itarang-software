@@ -64,6 +64,7 @@ import {
     CARD_SLA_TYPES,
     formatSlaWindow,
     getKycAutoApprovalSettings,
+    getKycAutoApprovalSettingsForLead,
     slaStampFor,
     type CardSlaType,
     type KycAutoApprovalSettings,
@@ -119,6 +120,13 @@ function clockOf(now?: Date) {
     return now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
 }
 
+/**
+ * 8 Dec 2026 â€” the settings as they apply to this lead: `enabled` is false when
+ * the lead's finance kind (iTarang Finance / Other-Self Finance) is not ticked
+ * under "Applies to". Used by every admission path that only has a lead id.
+ */
+const settingsForLead = getKycAutoApprovalSettingsForLead;
+
 // ---------------------------------------------------------------------------
 // Consent
 // ---------------------------------------------------------------------------
@@ -147,7 +155,7 @@ export async function stampConsentAutoVerifyDeadline(
     consentId?: string,
 ): Promise<number> {
     try {
-        const settings = await getKycAutoApprovalSettings();
+        const settings = await settingsForLead(leadId);
         if (!settings.enabled || !settings.autoVerifyConsent) return 0;
 
         const due = new Date(Date.now() + settings.slaMinutes * 60_000);
@@ -191,7 +199,7 @@ export async function stampConsentAutoVerifyDeadline(
  */
 export async function restartKycClocksAfterDealerCheck(leadId: string): Promise<void> {
     try {
-        const settings = await getKycAutoApprovalSettings();
+        const settings = await settingsForLead(leadId);
         if (!settings.enabled) return;
         const now = new Date();
         const stamp = slaStampFor(now, settings);

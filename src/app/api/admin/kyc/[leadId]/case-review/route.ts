@@ -25,6 +25,7 @@ import {
 import {
   formatSlaWindow,
   getKycAutoApprovalSettings,
+  scopedToLead,
 } from "@/lib/kyc/auto-approval-settings";
 import { fetchAndStoreSignedConsent } from "@/lib/digio/fetch-signed-consent";
 import { syncConsentStatusFromDigio } from "@/lib/digio/sync-consent-status";
@@ -456,8 +457,11 @@ export async function GET(
         // absent countdown rather than silently showing nothing. Deliberately
         // only the fields the review screen renders — this is a read-only echo
         // of /admin/settings, not a second place to change it.
+        // 8 Dec 2026: `enabled` is reported as it applies to THIS file â€” false
+        // when its finance kind is not ticked under "Applies to", so the card
+        // explains the absent countdown instead of promising one.
         kycAutomation: {
-          enabled: automationSettings.enabled,
+          enabled: scopedToLead(automationSettings, lead.payment_method).enabled,
           slaMinutes: automationSettings.slaMinutes,
           slaWindowLabel: formatSlaWindow(automationSettings.slaMinutes),
           autoVerifyConsent: automationSettings.autoVerifyConsent,
