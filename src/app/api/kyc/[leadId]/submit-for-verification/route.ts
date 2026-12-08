@@ -238,6 +238,8 @@ export async function POST(
       const { noticeDealerCheckSubmitted } = await import("@/lib/leads/dealer-check-notify");
       await noticeDealerCheckSubmitted(leadId);
     }
+    // E-404 — an Other Finance file re-runs its checks on Submit (documents may have changed).
+    await (await import("@/lib/other-finance/hooks")).afterConsentOrSubmit(leadId, "document");
     return NextResponse.json({
       success: true,
       leadStatus: "pending_itarang_verification",

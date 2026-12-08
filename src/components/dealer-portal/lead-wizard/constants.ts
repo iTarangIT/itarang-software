@@ -50,11 +50,21 @@ export const INTEREST_LEVELS = [
     { value: 'cold', label: 'Cold', score: 30 },
 ] as const;
 
+// 7 Dec 2026 — 'finance' is iTarang Finance (NBFC loan). 'other_finance' is
+// the dealer-managed instalment plan (docs/other-finance-plan-v3.html): the
+// dealer lends and collects, iTarang verifies the customer and keeps the EMI
+// book. Offered only to dealers with Other Finance switched on
+// (GET /api/dealer/other-finance/eligibility) — see OTHER_FINANCE_PAYMENT_METHOD.
 export const PAYMENT_METHODS = [
-    { value: 'other_finance', label: 'iTarang Finance' },
+    { value: 'finance', label: 'iTarang Finance' },
     { value: 'cash', label: 'Cash' },
     { value: 'dealer_finance', label: 'Self Finance' },
 ] as const;
+
+export const OTHER_FINANCE_PAYMENT_METHOD = {
+    value: 'other_finance',
+    label: 'Other Finance (you finance, iTarang verifies)',
+} as const;
 
 export const VEHICLE_OWNERSHIP_OPTIONS = [
     { value: 'self', label: 'Self' },

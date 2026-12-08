@@ -8,6 +8,7 @@ import ActForDealerPanel from "@/components/kyc/ActForDealerPanel";
 import KycTimeline from "@/components/kyc/KycTimeline";
 import DealerPaymentChip from "@/components/loans/DealerPaymentChip";
 import PostSanctionDocsCard from "@/components/leads/PostSanctionDocsCard";
+import OtherFinancePanel from "@/components/other-finance/OtherFinancePanel";
 import { getSessionUser } from "@/lib/nbfc/tenant";
 import { isActForDealerRole } from "@/lib/leads/actForDealer";
 
@@ -40,6 +41,8 @@ export default async function CaseReviewPage({
       <PushToDealerPanel leadId={leadId} />
       {/* ID 183: Act for dealer (Admin / Sales Head) — renders nothing for others. */}
       <ActForDealerPanel leadId={leadId} />
+      {/* E-404 — Other Finance (dealer-managed instalments): verification, credit report, decision. Renders nothing otherwise. */}
+      <OtherFinancePanel leadId={leadId} className="mb-4" />
       {/* E-399 — post-sanction documents (after the NBFC sanctions). */}
       <PostSanctionDocsCard leadId={leadId} className="mb-4" />
       {/* KYC history: who did what on this file's KYC, and when. */}

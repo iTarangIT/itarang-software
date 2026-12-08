@@ -50,6 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         }
 
         await recordKycMilestone(writer.actor, `uploaded the signed consent${consentFor === 'borrower' ? ' (co-borrower)' : ''}`);
+        // E-404 — an Other Finance file moves to its checks once consent is in (no-op otherwise).
+        if (consentFor !== 'borrower') await (await import('@/lib/other-finance/hooks')).afterConsentOrSubmit(leadId, 'consent');
         return NextResponse.json({ success: true, fileUrl: result.fileUrl, signatureCheck: result.signature.verdict });
     } catch (error) {
         console.error('[Upload Signed Consent] Error:', error);

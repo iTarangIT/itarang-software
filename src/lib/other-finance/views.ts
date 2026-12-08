@@ -1,0 +1,223 @@
+/**
+ * Other Finance — read models shared by the dealer and Admin APIs: one file
+ * row with progress, the dealer home summary, the full file detail.
+ */
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { dealerWalletLedger, leads, otherFinanceInstallments, otherFinancePayments, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
+import { creditReportBlockers } from "./credit-report";
+import { getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
+import { hasFullAccess } from "./plan-rules";
+import { ageRows, progressOf, type AgedRow, type FileProgress, type InstallmentRow, type PaymentRow } from "./payments";
+import { accessState, type AccessState } from "./access-rules";
+import { effectivePrices, getDealerConfig, type EffectivePrices } from "./settings";
+import { getOrCreateDealerWallet, n, walletSummary, type WalletSummary } from "./wallet";
+
+export const STATUS_LABELS: Record<string, string> = {
+  checks_pending: "Checks pending",
+  waiting_wallet: "Waiting for recharge",
+  report_pending: "Credit report pending",
+  needs_decision: "With iTarang",
+  document_requested: "Document needed",
+  approved: "Approved — enter plan",
+  rejected: "Not approved",
+  active: "Active",
+  closed: "Completed",
+  cancelled: "Cancelled",
+};
+
+export interface FileRowView {
+  id: string;
+  file_no: string;
+  lead_id: string;
+  dealer_code: string;
+  status: string;
+  status_label: string;
+  channel: string;
+  customer: string;
+  phone: string | null;
+  city: string | null;
+  battery: string | null;
+  battery_serial: string | null;
+  plan: { price: number; down: number; loan: number; emi: number; months: number; rate: number; first_due: string | null } | null;
+  progress: FileProgress | null;
+  credit_score: number | null;
+  credit_report_status: string | null;
+  decision: string | null;
+  condition_text: string | null;
+  access_until: Date | null;
+  full_access: boolean;
+  created_at: Date;
+  updated_at: Date;
+  disbursed_at: Date | null;
+  results_ready_at: Date | null;
+  otp_verified: boolean;
+}
+
+function planOf(p: PlanRow): FileRowView["plan"] {
+  if (!p.selling_price || !p.tenure_months) return null;
+  return {
+    price: n(p.selling_price),
+    down: n(p.down_payment),
+    loan: n(p.loan_amount),
+    emi: n(p.emi),
+    months: p.tenure_months,
+    rate: n(p.interest_pct),
+    first_due: p.first_due_date ? String(p.first_due_date) : null,
+  };
+}
+
+/** Rows for a set of plans (dealer home, Admin tab). */
+export async function fileRows(plans: PlanRow[]): Promise<FileRowView[]> {
+  if (plans.length === 0) return [];
+  const ids = plans.map((p) => p.id);
+  const leadIds = [...new Set(plans.map((p) => p.lead_id))];
+  const [verifs, insts, leadRows] = await Promise.all([
+    db.select().from(otherFinanceVerifications).where(inArray(otherFinanceVerifications.plan_id, ids)),
+    db.select().from(otherFinanceInstallments).where(inArray(otherFinanceInstallments.plan_id, ids)).orderBy(asc(otherFinanceInstallments.seq)),
+    db.select({ id: leads.id, full_name: leads.full_name, owner_name: leads.owner_name, phone: leads.phone, mobile: leads.mobile, city: leads.city }).from(leads).where(inArray(leads.id, leadIds)),
+  ]);
+  const vByPlan = new Map(verifs.map((v) => [v.plan_id, v]));
+  const leadById = new Map(leadRows.map((l) => [l.id, l]));
+  const instByPlan = new Map<string, InstallmentRow[]>();
+  for (const i of insts) instByPlan.set(i.plan_id, [...(instByPlan.get(i.plan_id) ?? []), i]);
+  const overdueDays = new Map<string, number>();
+  for (const code of new Set(plans.map((p) => p.dealer_code))) overdueDays.set(code, (await effectivePrices(code)).overdue_days);
+
+  return plans.map((p) => {
+    const v = vByPlan.get(p.id);
+    const lead = leadById.get(p.lead_id);
+    const list = instByPlan.get(p.id) ?? [];
+    const progress = list.length ? progressOf(ageRows(list, overdueDays.get(p.dealer_code) ?? 15)) : null;
+    const cond = (p.condition as { text?: string } | null)?.text ?? null;
+    return {
+      id: p.id,
+      file_no: p.file_no,
+      lead_id: p.lead_id,
+      dealer_code: p.dealer_code,
+      status: p.status,
+      status_label: STATUS_LABELS[p.status] ?? p.status,
+      channel: p.channel,
+      customer: (lead?.full_name || lead?.owner_name || "Customer").trim(),
+      phone: lead?.phone || lead?.mobile || null,
+      city: lead?.city ?? null,
+      battery: p.battery_model ?? null,
+      battery_serial: p.battery_serial ?? null,
+      plan: planOf(p),
+      progress,
+      credit_score: v?.credit_score ?? null,
+      credit_report_status: v?.credit_report_status ?? null,
+      decision: v?.decision ?? null,
+      condition_text: cond,
+      access_until: p.access_until,
+      full_access: hasFullAccess(p),
+      created_at: p.created_at,
+      updated_at: p.updated_at,
+      disbursed_at: p.disbursed_at,
+      results_ready_at: v?.results_ready_at ?? null,
+      otp_verified: !!p.otp_verified_at,
+    };
+  });
+}
+
+export interface DealerSummary {
+  wallet: WalletSummary;
+  enabled: boolean;
+  tiles: { active: number; with_itarang: number; waiting_wallet: number; approved: number; due_week: number; due_week_amount: number; overdue: number; overdue_amount: number; collected_month: number };
+  files: FileRowView[];
+}
+
+export async function dealerSummary(dealerCode: string): Promise<DealerSummary> {
+  const [wallet, cfg, plans] = await Promise.all([
+    walletSummary(dealerCode),
+    getDealerConfig(dealerCode),
+    db.select().from(otherFinancePlans).where(eq(otherFinancePlans.dealer_code, dealerCode)).orderBy(desc(otherFinancePlans.updated_at)),
+  ]);
+  const files = await fileRows(plans);
+  const today = new Date();
+  const weekEnd = new Date(today); weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+  const weekIso = weekEnd.toISOString().slice(0, 10);
+  const monthKey = today.toISOString().slice(0, 7);
+  let due_week = 0, due_week_amount = 0, overdue = 0, overdue_amount = 0;
+  for (const f of files) {
+    if (!f.progress) continue;
+    if (f.progress.next_due && f.progress.next_due.due_date <= weekIso) { due_week += 1; due_week_amount += f.progress.next_due.remaining; }
+    if (f.progress.overdue_count > 0) { overdue += 1; overdue_amount += f.progress.overdue_amount; }
+  }
+  const activeIds = plans.filter((p) => ["active", "closed"].includes(p.status)).map((p) => p.id);
+  let collected_month = 0;
+  if (activeIds.length) {
+    const pays = await db
+      .select({ amount: otherFinancePayments.amount, paid_on: otherFinancePayments.paid_on, reversed_at: otherFinancePayments.reversed_at })
+      .from(otherFinancePayments)
+      .where(inArray(otherFinancePayments.plan_id, activeIds));
+    collected_month = pays.filter((p) => !p.reversed_at && String(p.paid_on).startsWith(monthKey)).reduce((s, p) => s + n(p.amount), 0);
+  }
+  return {
+    wallet,
+    enabled: cfg.enabled,
+    tiles: {
+      active: files.filter((f) => f.status === "active").length,
+      with_itarang: files.filter((f) => ["checks_pending", "report_pending", "needs_decision"].includes(f.status)).length,
+      waiting_wallet: files.filter((f) => f.status === "waiting_wallet").length,
+      approved: files.filter((f) => f.status === "approved").length,
+      due_week, due_week_amount, overdue, overdue_amount, collected_month,
+    },
+    files,
+  };
+}
+
+export interface FileDetail {
+  file: FileRowView;
+  plan: PlanRow;
+  verification: VerificationRow | null;
+  doc_results: DocResult[];
+  schedule: AgedRow[];
+  payments: PaymentRow[];
+  ledger: Array<typeof dealerWalletLedger.$inferSelect>;
+  prices: EffectivePrices;
+  wallet_balance: number;
+  blockers: Array<{ code: string; message: string }>;
+  condition: { text: string; min_down_pct?: number | null; max_tenure?: number | null; max_loan?: number | null } | null;
+  /** E-405 — access period state (read-only after 12 months) and the open device request, if any. */
+  access: AccessState;
+  open_device_request: { id: string; type: string; status: string; expires_at: Date; created_at: Date } | null;
+  immobilised: boolean;
+}
+
+export async function fileDetail(planId: string): Promise<FileDetail> {
+  const plan = await requirePlan(planId);
+  const [verification, [file], schedule, payments, ledger, prices, wallet] = await Promise.all([
+    getVerification(planId),
+    fileRows([plan]),
+    db.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, planId)).orderBy(asc(otherFinanceInstallments.seq)),
+    db.select().from(otherFinancePayments).where(eq(otherFinancePayments.plan_id, planId)).orderBy(desc(otherFinancePayments.recorded_at)),
+    db.select().from(dealerWalletLedger).where(and(eq(dealerWalletLedger.plan_id, planId))).orderBy(desc(dealerWalletLedger.created_at)),
+    effectivePrices(plan.dealer_code),
+    getOrCreateDealerWallet(plan.dealer_code),
+  ]);
+  const openReq = ["active", "closed"].includes(plan.status)
+    ? await import("./device-requests").then((m) => m.openRequestFor(planId)).catch(() => null)
+    : null;
+  let blockers: Array<{ code: string; message: string }> = [];
+  if (verification && !["approved", "rejected", "active", "closed", "cancelled"].includes(plan.status)) {
+    const { isConsentCompleted } = await import("@/lib/kyc/admin-workflow");
+    blockers = creditReportBlockers(plan, verification, prices, n(wallet.balance), await isConsentCompleted(plan.lead_id));
+  }
+  return {
+    file,
+    plan,
+    verification,
+    doc_results: ((verification?.doc_results as DocResult[] | null) ?? []),
+    schedule: ageRows(schedule, prices.overdue_days),
+    payments,
+    ledger,
+    prices,
+    wallet_balance: n(wallet.balance),
+    blockers,
+    condition: (plan.condition as FileDetail["condition"]) ?? null,
+    access: accessState(plan),
+    open_device_request: openReq ? { id: openReq.id, type: openReq.type, status: openReq.status, expires_at: openReq.expires_at, created_at: openReq.created_at } : null,
+    immobilised: !!(plan.immobilised_at && (!plan.mobilised_at || plan.immobilised_at > plan.mobilised_at)),
+  };
+}

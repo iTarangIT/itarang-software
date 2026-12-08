@@ -1,0 +1,191 @@
+/**
+ * Other Finance — the credit report (doc §3). Wraps the existing bureau pull
+ * (`executeCibilScore`, provider-routed Equifax/CIBIL) with the three controls:
+ *   1. per-dealer "Automatic credit report" switch (auto | manual)
+ *   2. Admin / Sales Head "Run credit report" button (manual mode, re-runs)
+ *   3. the wallet: the report NEVER runs when the balance is short
+ * Charged on SUCCESS only, once per file: a failed / no-history pull costs
+ * nothing, and a re-run or an ask-document re-check is free (doc §4.4).
+ */
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
+import { OfError } from "./errors";
+import { finishToDecision, getVerification, requirePlan, type PlanRow, type VerificationRow } from "./files";
+import { effectivePrices, getDealerConfig, type DealerConfigRow, type EffectivePrices } from "./settings";
+import { InsufficientFundsError, getOrCreateDealerWallet, n, postDealerCharge } from "./wallet";
+
+export interface RunArgs {
+  /** users.id of the person pressing the button; null for the automatic run. */
+  by: string | null;
+  byName?: string | null;
+  mode: "auto" | "manual";
+  /** Needed for a second run inside `report_rerun_days`. */
+  reason?: string | null;
+}
+
+export type RunResult =
+  | { ok: true; score: number | null; verificationId: string | null; charged: number }
+  | { ok: false; error: string; code: string };
+
+export interface Blocker {
+  code: "status" | "consent" | "wallet" | "rerun_window" | "running";
+  message: string;
+}
+
+/** Why the "Run credit report" button is disabled (empty = may run). Pure once the inputs are loaded. */
+export function creditReportBlockers(
+  plan: PlanRow,
+  v: VerificationRow,
+  prices: EffectivePrices,
+  walletBalance: number,
+  consentDone: boolean,
+  now: Date = new Date(),
+): Blocker[] {
+  const out: Blocker[] = [];
+  if (["approved", "rejected", "active", "closed", "cancelled"].includes(plan.status)) {
+    out.push({ code: "status", message: "The file is already decided." });
+  }
+  if (!consentDone) out.push({ code: "consent", message: "Customer consent is not complete." });
+  if (v.credit_report_status === "running") out.push({ code: "running", message: "A report is running right now." });
+  if (!plan.processing_charge_ledger_id && walletBalance < prices.processing_charge) {
+    out.push({ code: "wallet", message: `Dealer wallet ₹${Math.round(walletBalance)} is below the ₹${prices.processing_charge} processing charge.` });
+  }
+  // Only a successful pull starts the re-run window — a failed / errored pull may be retried freely.
+  if (v.credit_report_status === "done" && v.credit_report_run_at && v.credit_report_runs > 0) {
+    const days = (now.getTime() - new Date(v.credit_report_run_at).getTime()) / 86_400_000;
+    if (days < prices.report_rerun_days) {
+      out.push({ code: "rerun_window", message: `Pulled ${Math.floor(days)} day(s) ago — a reason is needed to pull again within ${prices.report_rerun_days} days.` });
+    }
+  }
+  return out;
+}
+
+export async function runCreditReport(planId: string, args: RunArgs): Promise<RunResult> {
+  const plan = await requirePlan(planId);
+  const v = await getVerification(planId);
+  if (!v) return { ok: false, error: "Verification row missing", code: "no_verification" };
+  const cfg: DealerConfigRow = await getDealerConfig(plan.dealer_code);
+  const prices = await effectivePrices(plan.dealer_code, cfg);
+  const wallet = await getOrCreateDealerWallet(plan.dealer_code);
+  const { isConsentCompleted } = await import("@/lib/kyc/admin-workflow");
+  const consentDone = await isConsentCompleted(plan.lead_id);
+
+  const blockers = creditReportBlockers(plan, v, prices, n(wallet.balance), consentDone).filter(
+    (b) => !(b.code === "rerun_window" && args.reason?.trim()),
+  );
+  if (blockers.length) {
+    const b = blockers[0];
+    return { ok: false, error: b.message, code: b.code };
+  }
+
+  const now = new Date();
+  await db
+    .update(otherFinanceVerifications)
+    .set({ credit_report_status: "running", credit_report_error: null, updated_at: now })
+    .where(eq(otherFinanceVerifications.plan_id, planId));
+
+  let score: number | null = null;
+  let verificationId: string | null = null;
+  let errorText: string | null = null;
+  try {
+    const { executeCibilScore } = await import("@/lib/kyc/cibil-verification");
+    const r = await executeCibilScore(plan.lead_id, { applicant: "primary" });
+    if (r.success) {
+      const d = (r.data ?? {}) as Record<string, unknown>;
+      score = typeof d.score === "number" ? d.score : Number(d.score) || null;
+      verificationId = typeof d.verificationId === "string" ? d.verificationId : null;
+    } else {
+      errorText = r.error?.message || "The bureau did not return a score";
+    }
+  } catch (err) {
+    errorText = err instanceof Error ? err.message : String(err);
+  }
+
+  if (errorText) {
+    await db
+      .update(otherFinanceVerifications)
+      .set({
+        credit_report_status: "failed",
+        credit_report_error: errorText.slice(0, 500),
+        credit_report_runs: v.credit_report_runs + 1,
+        credit_report_run_at: now,
+        credit_report_run_by: args.by,
+        updated_at: now,
+      })
+      .where(eq(otherFinanceVerifications.plan_id, planId));
+    // Leave it where Admin can press the button again (not charged).
+    if (plan.status !== "report_pending" && plan.status !== "needs_decision") {
+      await db.update(otherFinancePlans).set({ status: "report_pending", updated_at: now }).where(eq(otherFinancePlans.id, planId));
+    }
+    await logStep(plan, args, `Credit report failed — ${errorText}`);
+    return { ok: false, error: errorText, code: "provider_failed" };
+  }
+
+  // Success → charge once (the first successful pull on this file).
+  let charged = 0;
+  if (!plan.processing_charge_ledger_id && prices.processing_charge > 0) {
+    try {
+      const line = await postDealerCharge({
+        dealerCode: plan.dealer_code,
+        chargeType: "processing",
+        amount: prices.processing_charge,
+        description: `Processing charge · ${plan.file_no} · credit report + checks`,
+        planId: plan.id,
+        leadId: plan.lead_id,
+        postedBy: args.by,
+      });
+      if (line) {
+        charged = prices.processing_charge;
+        await db
+          .update(otherFinancePlans)
+          .set({ processing_charge_ledger_id: line.id, processing_charge_amount: String(prices.processing_charge), updated_at: now })
+          .where(eq(otherFinancePlans.id, planId));
+      }
+    } catch (err) {
+      // Raced with another debit — the report ran, so keep the result but say so.
+      if (err instanceof InsufficientFundsError) {
+        console.warn("[other-finance] report ran but the wallet could not be charged:", plan.id);
+      } else throw err;
+    }
+  }
+
+  await db
+    .update(otherFinanceVerifications)
+    .set({
+      credit_report_status: "done",
+      credit_score: score,
+      credit_verification_id: verificationId,
+      credit_report_runs: v.credit_report_runs + 1,
+      credit_report_run_at: now,
+      credit_report_run_by: args.by,
+      credit_report_error: null,
+      updated_at: now,
+    })
+    .where(eq(otherFinanceVerifications.plan_id, planId));
+
+  await logStep(plan, args, score != null ? `Credit report pulled — score ${score}` : "Credit report pulled — no score returned");
+
+  const fresh = await requirePlan(planId);
+  const freshV = (await getVerification(planId))!;
+  if (["checks_pending", "waiting_wallet", "report_pending"].includes(fresh.status)) {
+    await finishToDecision(fresh, freshV, cfg, prices);
+  }
+  return { ok: true, score, verificationId, charged };
+}
+
+async function logStep(plan: PlanRow, args: RunArgs, line: string) {
+  try {
+    const { recordKycEvent } = await import("@/lib/kyc/kycEventLog");
+    await recordKycEvent({
+      leadId: plan.lead_id,
+      action: `Other Finance · ${line}`,
+      actor: { id: args.by, name: args.byName ?? (args.by ? null : "System"), role: args.by ? null : "system", type: args.by ? "itarang" : "system" },
+      detail: { plan_id: plan.id, file_no: plan.file_no, mode: args.mode },
+    });
+  } catch (err) {
+    console.warn("[other-finance] KYC history line failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+export { OfError };

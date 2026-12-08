@@ -48,6 +48,13 @@ export const LEAD_ACTIONS = {
   /** E-298: dealer confirms the loan payment reached them / did not. */
   pay_ok: "pay_ok:",
   pay_no: "pay_no:",
+  /** E-404 Other Finance: enter the plan for an approved file / later / recharge the wallet. */
+  ofp_plan: "ofp_plan:",
+  ofp_later: "ofp_later:",
+  ofp_rchg: "ofp_rchg:",
+  /** E-405 Other Finance Phase 2 — record an EMI / request switch-on after a switch-off. */
+  ofp_emi: "ofp_emi:",
+  ofp_devon: "ofp_devon:",
 } as const;
 
 export type LeadActionKey = keyof typeof LEAD_ACTIONS;

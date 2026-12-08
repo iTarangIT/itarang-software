@@ -48,6 +48,7 @@ import {
   Coins,
   Truck,
   BookOpen,
+  HandCoins,
   Handshake,
   FolderOpen,
   Wallet,
@@ -659,6 +660,13 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
           icon: Bell,
           href: "/admin/settings/file-action-alerts",
         },
+        {
+          // E-404 — Other Finance prices and rules (processing / disbursal charge, N days…).
+          id: "sh-other-finance-settings",
+          label: "Other Finance settings",
+          icon: HandCoins,
+          href: "/admin/settings/other-finance",
+        },
         dealerValidationDigestItem("sh"),
         kycReviewDigestItem("sh"),
         scrapBuybackDigestItem("sh"),
@@ -700,6 +708,13 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
           label: "Dealer checks",
           icon: UserCheck,
           href: "/admin/dealer-checks",
+        },
+        {
+          // E-404 — Other Finance: dealer wallets, switches, EMI book.
+          id: "other-finance-admin",
+          label: "Other Finance",
+          icon: HandCoins,
+          href: "/admin/other-finance",
         },
       ],
     },
@@ -1880,6 +1895,13 @@ const roleNavigation: Record<string, any[]> = {
           icon: Bell,
           href: "/admin/settings/file-action-alerts",
         },
+        {
+          // E-404 — Other Finance prices and rules.
+          id: "admin-other-finance-settings",
+          label: "Other Finance settings",
+          icon: HandCoins,
+          href: "/admin/settings/other-finance",
+        },
         dealerValidationDigestItem("admin"),
         kycReviewDigestItem("admin"),
         scrapBuybackDigestItem("admin"),
@@ -1946,6 +1968,13 @@ const roleNavigation: Record<string, any[]> = {
           label: "Dealer checks",
           icon: UserCheck,
           href: "/admin/dealer-checks",
+        },
+        {
+          // E-404 — Other Finance: dealer wallets, switches, EMI book.
+          id: "other-finance-admin",
+          label: "Other Finance",
+          icon: HandCoins,
+          href: "/admin/other-finance",
         },
       ],
     },
@@ -2605,6 +2634,39 @@ const roleNavigation: Record<string, any[]> = {
           label: "Loan processing",
           icon: Landmark,
           href: "/dealer-portal/loans",
+        },
+        {
+          // E-404 (7 Dec 2026) — Other Finance: the dealer finances the customer,
+          // iTarang verifies and keeps the EMI book. Dealer home (wallet + files).
+          id: "other-finance",
+          label: "Other Finance",
+          icon: HandCoins,
+          href: "/dealer-portal/other-finance",
+        },
+        {
+          id: "other-finance-collections",
+          label: "Collections due",
+          icon: CalendarCheck,
+          href: "/dealer-portal/other-finance/collections",
+        },
+        {
+          id: "other-finance-wallet",
+          label: "Wallet & statement",
+          icon: Wallet,
+          href: "/dealer-portal/other-finance/wallet",
+        },
+        {
+          // E-405 Phase 2 — telemetry + EMI side by side for every financed battery.
+          id: "other-finance-batteries",
+          label: "Battery Monitoring",
+          icon: Battery,
+          href: "/dealer-portal/other-finance/batteries",
+        },
+        {
+          id: "other-finance-device-requests",
+          label: "Device requests",
+          icon: Radar,
+          href: "/dealer-portal/other-finance/device-requests",
         },
         {
           id: "loan-mgmt",

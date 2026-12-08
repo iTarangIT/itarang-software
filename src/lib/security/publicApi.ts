@@ -60,6 +60,7 @@ export const PUBLIC_API_RULES: readonly PublicApiRule[] = [
   // ── machines: their own key or token
   { pattern: /^\/api\/bot\//, why: "bot API — Bearer BOT_API_KEY (withBotAuth)" },
   { pattern: /^\/api\/iot\/ingest$/, why: "IoT ingestion — device token" },
+  { pattern: /^\/api\/iot\/other-finance\/ack$/, why: "Other Finance device ACK — Bearer CRON_SECRET or OTHER_FINANCE_IOT_ACK_TOKEN, checked in the route" },
   { pattern: /^\/api\/admin\/sales-invoices\/drive\/scan$/, why: "scanner — device token, or a signed-in role" },
   { pattern: /^\/api\/operations\/ingest\//, why: "host metrics ingestion — bearer" },
   { pattern: /^\/api\/internal\/security-events$/, why: "middleware → app, x-internal-secret" },
