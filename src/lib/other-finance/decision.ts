@@ -9,7 +9,7 @@ import { otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { OfError, conflict } from "./errors";
 import { getVerification, requirePlan } from "./files";
 import { notifyDecision } from "./notify";
-import { normalizeCondition, type PlanCondition } from "./decision-rules";
+import { normalizeCondition, type Decision, type PlanCondition } from "./decision-rules";
 
 export * from "./decision-rules";
 

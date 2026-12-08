@@ -46,6 +46,8 @@ function check(cond: boolean, name: string, detail = "") {
   else fail(name, detail);
 }
 
+export {};
+
 async function main() {
   const dealerWaPhone = (process.argv[2] || "").replace(/\D/g, "");
   const withLead = process.argv.includes("--with-lead");

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 
 let _razorpay: Razorpay | null = null;
 
-function getRazorpay(): Razorpay {
+export function getRazorpay(): Razorpay {
     if (!_razorpay) {
         _razorpay = new Razorpay({
             key_id: process.env.RAZORPAY_KEY_ID!,

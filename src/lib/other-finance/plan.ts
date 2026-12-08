@@ -16,7 +16,8 @@ import { leadSummary, requirePlan, type PlanRow } from "./files";
 import { notifyLowBalance, notifyPlanActive } from "./notify";
 import * as otp from "./otp";
 import { accessUntil, buildSchedule, defaultFirstDue } from "./schedule";
-import { previewPlan, type PlanInput, type PlanPreview } from "./plan-rules";
+import { previewPlan, type PaymentMode, type PlanInput, type PlanPreview } from "./plan-rules";
+import { type PlanCondition } from "./decision-rules";
 
 export * from "./plan-rules";
 import { effectivePrices } from "./settings";
