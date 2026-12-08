@@ -2,6 +2,8 @@
 // Mirrors drizzle/E-404_other_finance.sql, which is the source of truth. Own
 // file, re-exported from schema.ts (same split as schema-linkedin.ts).
 // Design: docs/other-finance-plan-v3.html.
+// E-405 (Phase 2 + 3) adds device requests, customer messages, statements,
+// alert notices and the auto-recharge / access / reminder columns below.
 import {
   pgTable,
   text,
@@ -27,6 +29,16 @@ export const dealerWallets = pgTable(
     balance: numeric("balance", { precision: 14, scale: 2 }).default("0").notNull(),
     currency: varchar({ length: 8 }).default("INR").notNull(),
     provider_name: varchar("provider_name", { length: 40 }),
+    // E-405 — auto-recharge mandate (mirrors nbfc_wallets.auto_nach_*).
+    auto_recharge_enabled: boolean("auto_recharge_enabled").default(false).notNull(),
+    auto_recharge_threshold: numeric("auto_recharge_threshold", { precision: 14, scale: 2 }),
+    auto_recharge_amount: numeric("auto_recharge_amount", { precision: 14, scale: 2 }),
+    auto_recharge_mandate_ref: varchar("auto_recharge_mandate_ref", { length: 120 }),
+    auto_recharge_customer_id: varchar("auto_recharge_customer_id", { length: 64 }),
+    auto_recharge_token_id: varchar("auto_recharge_token_id", { length: 64 }),
+    auto_recharge_order_id: varchar("auto_recharge_order_id", { length: 64 }),
+    auto_recharge_status: varchar("auto_recharge_status", { length: 24 }).default("none").notNull(), // none | pending | registered | failed
+    auto_recharge_last_fired_at: timestamp("auto_recharge_last_fired_at", { withTimezone: true }),
     created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -93,6 +105,9 @@ export const otherFinanceDealerConfigs = pgTable("other_finance_dealer_configs",
   access_months: integer("access_months"),
   min_credit_score: integer("min_credit_score"),
   required_docs: jsonb("required_docs"),
+  // E-405 — { sms, whatsapp, kinds } and the battery alert switches.
+  reminder_settings: jsonb("reminder_settings"),
+  alert_prefs: jsonb("alert_prefs"),
   updated_by: uuid("updated_by"),
   created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -132,6 +147,14 @@ export const otherFinancePlans = pgTable(
     refund_ledger_id: uuid("refund_ledger_id"),
     condition: jsonb("condition"),
     battery_snapshot: jsonb("battery_snapshot"),
+    // E-405 — device link, access-period notices, renewal, last confirmed device state.
+    device_id: varchar("device_id", { length: 100 }),
+    access_warned_at: timestamp("access_warned_at", { withTimezone: true }),
+    access_ended_notified_at: timestamp("access_ended_notified_at", { withTimezone: true }),
+    renewed_count: integer("renewed_count").default(0).notNull(),
+    renewal_ledger_id: uuid("renewal_ledger_id"),
+    immobilised_at: timestamp("immobilised_at", { withTimezone: true }),
+    mobilised_at: timestamp("mobilised_at", { withTimezone: true }),
     created_by: uuid("created_by"),
     created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -220,5 +243,117 @@ export const otherFinancePayments = pgTable(
   },
   (t) => ({
     planIdx: index("other_finance_payments_plan_idx").on(t.plan_id, t.recorded_at),
+  }),
+);
+
+// ── E-405 Phase 2 — device requests (doc §6.1, §7.6, §9.4) ───────────────────
+
+export const otherFinanceDeviceRequests = pgTable(
+  "other_finance_device_requests",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    plan_id: uuid("plan_id").notNull(),
+    lead_id: varchar("lead_id", { length: 50 }).notNull(),
+    dealer_code: varchar("dealer_code", { length: 50 }).notNull(),
+    battery_serial: varchar("battery_serial", { length: 120 }),
+    device_id: varchar("device_id", { length: 100 }),
+    type: varchar({ length: 8 }).notNull(), // off | on
+    reason: varchar({ length: 24 }).notNull(), // emis_overdue | unreachable | moved_out_of_city | payment_received | other
+    note: text("note"),
+    evidence: jsonb("evidence"),
+    told_customer: boolean("told_customer").default(false).notNull(),
+    notice_text: text("notice_text"),
+    // raised | approved | rejected | expired | cancelled | notice_sent | command_sent | acked | failed
+    status: varchar({ length: 16 }).default("raised").notNull(),
+    raised_by: uuid("raised_by"),
+    raised_via: varchar("raised_via", { length: 10 }).default("web").notNull(),
+    expires_at: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decided_by: uuid("decided_by"),
+    decided_at: timestamp("decided_at", { withTimezone: true }),
+    decision_reason: text("decision_reason"),
+    notice_sent_at: timestamp("notice_sent_at", { withTimezone: true }),
+    notice_channels: jsonb("notice_channels"),
+    command_sent_at: timestamp("command_sent_at", { withTimezone: true }),
+    command_ref: varchar("command_ref", { length: 128 }),
+    command_adapter: varchar("command_adapter", { length: 40 }),
+    acked_at: timestamp("acked_at", { withTimezone: true }),
+    failed_reason: text("failed_reason"),
+    created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    planIdx: index("other_finance_device_requests_plan_idx").on(t.plan_id, t.created_at),
+    dealerIdx: index("other_finance_device_requests_dealer_idx").on(t.dealer_code, t.status),
+    openIdx: index("other_finance_device_requests_open_idx").on(t.status, t.expires_at),
+  }),
+);
+
+// ── E-405 Phase 3 — customer messages (reminders, plan summary, device notice) ─
+
+export const otherFinanceCustomerMessages = pgTable(
+  "other_finance_customer_messages",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    plan_id: uuid("plan_id").notNull(),
+    lead_id: varchar("lead_id", { length: 50 }).notNull(),
+    dealer_code: varchar("dealer_code", { length: 50 }).notNull(),
+    installment_id: uuid("installment_id"),
+    kind: varchar({ length: 24 }).notNull(),
+    channel: varchar({ length: 10 }).notNull(), // sms | whatsapp
+    dedupe_key: varchar("dedupe_key", { length: 160 }).notNull(),
+    phone: varchar({ length: 20 }),
+    body: text("body"),
+    status: varchar({ length: 10 }).notNull(), // sent | failed | skipped
+    error: text("error"),
+    provider_id: varchar("provider_id", { length: 120 }),
+    created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    dedupeUnique: uniqueIndex("other_finance_customer_messages_dedupe_unique").on(t.dedupe_key),
+    planIdx: index("other_finance_customer_messages_plan_idx").on(t.plan_id, t.created_at),
+  }),
+);
+
+// ── E-405 Phase 3 — monthly statements with GST ──────────────────────────────
+
+export const otherFinanceStatements = pgTable(
+  "other_finance_statements",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    dealer_code: varchar("dealer_code", { length: 50 }).notNull(),
+    month: varchar({ length: 7 }).notNull(),
+    lines: jsonb("lines").notNull(),
+    charges: numeric("charges", { precision: 14, scale: 2 }).default("0").notNull(),
+    gst_pct: numeric("gst_pct", { precision: 5, scale: 2 }).default("0").notNull(),
+    gst_amount: numeric("gst_amount", { precision: 14, scale: 2 }).default("0").notNull(),
+    total: numeric("total", { precision: 14, scale: 2 }).default("0").notNull(),
+    recharges: numeric("recharges", { precision: 14, scale: 2 }).default("0").notNull(),
+    opening_balance: numeric("opening_balance", { precision: 14, scale: 2 }),
+    closing_balance: numeric("closing_balance", { precision: 14, scale: 2 }),
+    pdf_key: text("pdf_key"),
+    generated_at: timestamp("generated_at", { withTimezone: true }).defaultNow().notNull(),
+    generated_by: uuid("generated_by"),
+  },
+  (t) => ({
+    dealerMonthUnique: uniqueIndex("other_finance_statements_dealer_month_unique").on(t.dealer_code, t.month),
+  }),
+);
+
+// ── E-405 — alert / warning notices already sent (dedupe) ────────────────────
+
+export const otherFinanceAlertNotices = pgTable(
+  "other_finance_alert_notices",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    plan_id: uuid("plan_id").notNull(),
+    dealer_code: varchar("dealer_code", { length: 50 }).notNull(),
+    kind: varchar({ length: 40 }).notNull(),
+    dedupe_key: varchar("dedupe_key", { length: 160 }).notNull(),
+    payload: jsonb("payload"),
+    created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    dedupeUnique: uniqueIndex("other_finance_alert_notices_dedupe_unique").on(t.dedupe_key),
+    planIdx: index("other_finance_alert_notices_plan_idx").on(t.plan_id, t.created_at),
   }),
 );

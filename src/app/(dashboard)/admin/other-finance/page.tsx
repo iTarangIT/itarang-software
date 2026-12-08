@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpen, Landmark, Plus, Search, Settings, Wallet, X } from "lucide-react";
+import { BookOpen, IndianRupee, Landmark, Plus, PowerOff, Search, Settings, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, Btn, dmy, Empty, inputCls, inr, Skeleton, Switch, Tile } from "@/components/other-finance/admin-ui";
 
@@ -83,6 +83,8 @@ export default function OtherFinanceWalletsPage() {
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           <Link href="/admin/other-finance/emi-book" className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50"><BookOpen className="h-4 w-4" /> EMI book</Link>
+          <Link href="/admin/other-finance/device-requests" className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50"><PowerOff className="h-4 w-4" /> Device requests</Link>
+          <Link href="/admin/other-finance/revenue" className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50"><IndianRupee className="h-4 w-4" /> Revenue</Link>
           <Link href="/admin/settings/other-finance" className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50"><Settings className="h-4 w-4" /> Settings</Link>
           <Btn onClick={() => { setPicker(true); setPq(""); setPicks(null); }}><Plus className="h-4 w-4" /> Enable a dealer</Btn>
         </div>

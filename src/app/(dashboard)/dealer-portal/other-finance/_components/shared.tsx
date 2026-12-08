@@ -193,8 +193,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
     );
 }
 
-export function Btn({ children, onClick, href, variant = 'primary', loading, disabled, type = 'button', className = '', size = 'md' }: {
-    children: ReactNode; onClick?: () => void; href?: string; variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'white'; loading?: boolean; disabled?: boolean; type?: 'button' | 'submit'; className?: string; size?: 'sm' | 'md';
+export function Btn({ children, onClick, href, variant = 'primary', loading, disabled, type = 'button', className = '', size = 'md', title }: {
+    children: ReactNode; onClick?: () => void; href?: string; variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'white'; loading?: boolean; disabled?: boolean; type?: 'button' | 'submit'; className?: string; size?: 'sm' | 'md'; title?: string;
 }) {
     const base = `inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${size === 'sm' ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-sm'}`;
     const v = {
@@ -205,9 +205,9 @@ export function Btn({ children, onClick, href, variant = 'primary', loading, dis
         white: 'bg-white text-[#0047AB] hover:bg-blue-50 shadow-sm',
     }[variant];
     const cls = `${base} ${v} ${className}`;
-    if (href) return <Link href={href} className={cls}>{children}</Link>;
+    if (href) return <Link href={href} className={cls} title={title}>{children}</Link>;
     return (
-        <button type={type} onClick={onClick} disabled={disabled || loading} className={cls}>
+        <button type={type} onClick={onClick} disabled={disabled || loading} className={cls} title={title}>
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}{children}
         </button>
     );
@@ -249,5 +249,5 @@ export type FileRowView = {
     credit_score: number | null; credit_report_status: string | null; decision: string | null; condition_text: string | null;
     access_until: string | null; full_access: boolean; created_at: string; updated_at: string; disbursed_at: string | null; results_ready_at: string | null; otp_verified: boolean;
 };
-export type Prices = { processing_charge: number; disbursal_charge: number; access_months: number; overdue_days: number; low_balance_files: number; min_credit_score: number; refund_days_after_dispatch: number; recharge_min: number; report_rerun_days: number; per_file: number; overridden?: string[] };
+export type Prices = { processing_charge: number; disbursal_charge: number; access_months: number; overdue_days: number; low_balance_files: number; min_credit_score: number; refund_days_after_dispatch: number; recharge_min: number; report_rerun_days: number; per_file: number; overridden?: string[]; gst_pct?: number; renewal_charge?: number; device_request_expiry_hours?: number; notice_helpline?: string; low_charge_pct?: number };
 export type WalletSummary = { dealer_code: string; balance: number; prices: Prices; files_left: number; low: boolean; blocked: boolean; last_recharge: { amount: number; at: string } | null };

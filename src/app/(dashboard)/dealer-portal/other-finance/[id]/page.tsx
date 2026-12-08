@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, BatteryCharging, CheckCircle2, Clock, FileCheck2, Landmark, MessageSquare, PartyPopper, Pencil, Phone, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, BatteryCharging, CheckCircle2, Clock, FileCheck2, Landmark, MessageSquare, PartyPopper, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { AgedChip, api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance, type FileRowView, type Prices } from '../_components/shared';
 import RecordPaymentModal from '../_components/RecordPaymentModal';
+import BatteryTab from '../_components/BatteryTab';
 
 type PlanRow = {
     id: string; file_no: string; lead_id: string; dealer_code: string; status: string; channel: string;
@@ -23,6 +24,8 @@ type Detail = {
     file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
     schedule: Aged[]; payments: Payment[]; ledger: Ledger[]; prices: Prices; wallet_balance: number; blockers: Array<{ code: string; message: string }>;
     condition: PlanRow['condition']; options: { tenures: readonly number[]; modes: readonly string[]; mode_labels: Record<string, string> };
+    access: { state: 'not_started' | 'active' | 'ending_soon' | 'ended'; until: string | null; days_left: number | null; read_only: boolean; renewable: boolean; label: string };
+    open_device_request: { id: string; type: string; status: string; expires_at: string } | null; immobilised: boolean;
 };
 type Battery = { serial: string; model: string | null; type: string | null; price: number | null; voltage_v: number | null; capacity_ah: number | null; warranty_months: number | null };
 type Preview = { loan: number; schedule: { emi: number; rows: Array<{ seq: number; due_date: string; amount: number; interest_part: number; principal_part: number; balance_after: number }>; total_payable: number; total_interest: number }; violations: string[] };
@@ -44,8 +47,18 @@ export default function OtherFinanceFilePage() {
     const tab: Tab = tabPick ?? (status && [...PRE_DECISION, 'rejected'].includes(status) ? 'verification' : 'plan');
     const [rec, setRec] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
+    const [renewing, setRenewing] = useState(false);
     // Clock sampled once per load — the lint rule (react-hooks/purity) forbids Date.now() in render.
     const [now] = useState(() => Date.now());
+
+    const renew = async () => {
+        setRenewing(true);
+        try {
+            const r = await api<{ access_until: string; charged: number }>(`/api/dealer/other-finance/files/${id}/renew`, { method: 'POST' });
+            toast.success(`Access renewed until ${fmtDate(r.access_until)}${r.charged ? ` · ${money(r.charged)} taken from the wallet` : ''}`);
+            reload();
+        } catch (e) { toast.error(e instanceof OfApiError ? e.message : 'Could not renew'); } finally { setRenewing(false); }
+    };
 
     if (loading && !data) return <PageSkeleton />;
     if (error && !data) return <ErrorBox error={error} retry={reload} />;
@@ -54,6 +67,7 @@ export default function OtherFinanceFilePage() {
     const refundOpen = plan.status === 'active' && !!plan.disbursed_at && now - new Date(plan.disbursed_at).getTime() <= data.prices.refund_days_after_dispatch * 86400000;
     const canStop = [...PRE_DECISION, 'approved'].includes(plan.status) || refundOpen;
     const progress = file.progress;
+    const batteryOn = ['active', 'closed'].includes(plan.status) && !!plan.disbursed_at;
 
     return (
         <div className="space-y-6">
@@ -64,7 +78,8 @@ export default function OtherFinanceFilePage() {
                         <div className="flex flex-wrap items-center gap-2">
                             <h1 className="text-2xl font-bold text-gray-900">{file.customer}</h1>
                             <StatusChip status={plan.status} label={file.status_label} />
-                            {plan.status === 'active' && plan.access_until && <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${file.full_access ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>{file.full_access ? 'Access till' : 'Read-only since'} {fmtDate(plan.access_until)}</span>}
+                            {plan.status === 'active' && plan.access_until && <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${data.access.state === 'ended' ? 'bg-gray-100 text-gray-600' : data.access.state === 'ending_soon' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{data.access.label}</span>}
+                            {data.immobilised && <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700"><PowerOff className="h-3 w-3" /> Battery switched off</span>}
                         </div>
                         <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
                             <span className="font-mono text-xs">{plan.file_no}</span>
@@ -76,10 +91,20 @@ export default function OtherFinanceFilePage() {
                     <div className="flex flex-wrap gap-2">
                         <Btn href={`/dealer-portal/leads/${plan.lead_id}/kyc`} variant="secondary" size="sm"><FileCheck2 className="h-4 w-4" /> Customer KYC</Btn>
                         {plan.status === 'active' && file.full_access && <Btn size="sm" onClick={() => setRec(true)}><Receipt className="h-4 w-4" /> Record payment</Btn>}
+                        {data.access.renewable && <Btn size="sm" variant={data.access.state === 'ended' ? 'primary' : 'secondary'} loading={renewing} onClick={renew}><RefreshCw className="h-4 w-4" /> Renew access{data.prices.renewal_charge ? ` · ${money(data.prices.renewal_charge)}` : ''}</Btn>}
                         {canStop && <Btn size="sm" variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setCancelOpen(true)}>Stop this file</Btn>}
                     </div>
                 </div>
             </div>
+
+            {(data.access.state === 'ending_soon' || data.access.state === 'ended') && (
+                <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-sm ${data.access.state === 'ended' ? 'border-gray-200 bg-gray-50 text-gray-700' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+                    <Clock className="h-4 w-4 shrink-0" />
+                    <span className="font-semibold">{data.access.state === 'ended' ? 'Access period ended' : `Access period ends in ${data.access.days_left} day${data.access.days_left === 1 ? '' : 's'}`}</span>
+                    <span>{data.access.state === 'ended' ? 'Battery view and switch-off requests are off; EMI recording continues.' : 'After that the battery view and switch-off requests stop; EMI recording continues.'}</span>
+                    {data.access.renewable && <Btn size="sm" className="ml-auto" loading={renewing} onClick={renew}>Renew {data.prices.access_months} months{data.prices.renewal_charge ? ` · ${money(data.prices.renewal_charge)}` : ' · free'}</Btn>}
+                </div>
+            )}
 
             {plan.selling_price && plan.tenure_months && (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -92,9 +117,9 @@ export default function OtherFinanceFilePage() {
 
             <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
                 {TABS.map((t) => (
-                    <button key={t} disabled={t === 'battery'} onClick={() => setTab(t)}
-                        className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed ${tab === t ? 'border-[#0047AB] text-[#0047AB]' : t === 'battery' ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
-                        {TAB_LABEL[t]}{t === 'battery' && <span className="ml-1.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-400">Phase 2</span>}
+                    <button key={t} disabled={t === 'battery' && !batteryOn} onClick={() => setTab(t)} title={t === 'battery' && !batteryOn ? 'Available once the battery is dispatched' : undefined}
+                        className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed ${tab === t ? 'border-[#0047AB] text-[#0047AB]' : t === 'battery' && !batteryOn ? 'border-transparent text-gray-300' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
+                        {TAB_LABEL[t]}{t === 'battery' && data.open_device_request && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">request</span>}{t === 'battery' && data.immobilised && <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">off</span>}
                         {t === 'payments' && data.payments.length > 0 && <span className="ml-1.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">{data.payments.filter((p) => !p.reversed_at).length}</span>}
                     </button>
                 ))}
@@ -104,6 +129,7 @@ export default function OtherFinanceFilePage() {
             {tab === 'verification' && <VerificationTab d={data} reload={reload} />}
             {tab === 'payments' && <PaymentsTab d={data} reload={reload} onRecord={() => setRec(true)} />}
             {tab === 'history' && <HistoryTab d={data} />}
+            {tab === 'battery' && batteryOn && <BatteryTab planId={plan.id} fileNo={plan.file_no} onChanged={reload} />}
 
             <RecordPaymentModal open={rec} onClose={() => setRec(false)} planId={plan.id} fileNo={plan.file_no} customer={file.customer} suggestedAmount={progress?.next_due?.remaining ?? null} onRecorded={reload} />
             <CancelModal open={cancelOpen} onClose={() => setCancelOpen(false)} d={data} reload={reload} />

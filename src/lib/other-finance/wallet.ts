@@ -81,6 +81,9 @@ export async function canCover(dealerCode: string, amount: number): Promise<{ ok
   return { ok: amount <= 0 || balance >= amount, balance };
 }
 
+/** E-405 adds `renewal` (access period renewed from the wallet). */
+export type ChargeType = "processing" | "disbursal" | "renewal";
+
 interface LineBase {
   dealerCode: string;
   description: string;
@@ -103,7 +106,7 @@ async function postLine(
   tx: WalletTx,
   args: LineBase & {
     kind: "charge" | "refund" | "topup" | "manual_credit" | "reversal" | "adjustment";
-    chargeType?: "processing" | "disbursal" | null;
+    chargeType?: ChargeType | null;
     /** Signed: < 0 debit, > 0 credit. */
     amount: number;
     providerEventId?: string | null;
@@ -143,7 +146,7 @@ const inTx = <T>(tx: WalletTx | undefined, fn: (t: WalletTx) => Promise<T>): Pro
 
 /** Debit one of the two per-file charges. Throws InsufficientFundsError when short. */
 export function postDealerCharge(
-  args: LineBase & { chargeType: "processing" | "disbursal"; amount: number },
+  args: LineBase & { chargeType: ChargeType; amount: number },
 ) {
   if (args.amount <= 0) return Promise.resolve(null);
   return inTx(args.tx, (t) =>
@@ -152,7 +155,7 @@ export function postDealerCharge(
 }
 
 /** Credit a charge back (file stopped inside the refund window, wrong debit). */
-export function postDealerRefund(args: LineBase & { chargeType?: "processing" | "disbursal" | null; amount: number }) {
+export function postDealerRefund(args: LineBase & { chargeType?: ChargeType | null; amount: number }) {
   return inTx(args.tx, (t) => postLine(t, { ...args, kind: "refund", amount: Math.abs(args.amount) }));
 }
 

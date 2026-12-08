@@ -45,6 +45,11 @@ export const PUT = ofRoute(async (req: Request, ctx: { params: Promise<{ code: s
       access_months: nullableNum(1, 60),
       min_credit_score: nullableNum(300, 900),
       required_docs: z.array(z.string().trim().min(1).max(60)).max(20).optional().nullable(),
+      reminder_settings: z
+        .object({ sms: z.boolean(), whatsapp: z.boolean(), kinds: z.array(z.enum(["due_3d", "due_today", "overdue_1", "overdue_3", "overdue_7", "received"])).max(6) })
+        .optional()
+        .nullable(),
+      alert_prefs: z.object({ offline: z.boolean(), out_of_city: z.boolean(), deep_discharge: z.boolean(), over_temp: z.boolean(), health: z.boolean() }).optional().nullable(),
     })
     .parse(await readJson(req));
   await setDealerConfig(code, patch, admin.id);

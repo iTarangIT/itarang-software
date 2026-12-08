@@ -23,6 +23,17 @@ export interface OtherFinancePrices {
   recharge_min: number;
   /** A second report on the same file inside this window needs a reason. */
   report_rerun_days: number;
+  // ── E-405 Phase 2 / 3 ──
+  /** GST % applied on the monthly statement of charges (Finance to confirm; 18 placeholder). */
+  gst_pct: number;
+  /** ₹ charged from the wallet to renew a file's access for another access period. 0 = renewal is free. */
+  renewal_charge: number;
+  /** Hours a device request stays with the Sales Head before it expires. */
+  device_request_expiry_hours: number;
+  /** Helpline printed in the customer notice before a switch-off. */
+  notice_helpline: string;
+  /** Battery SOC % below which the optional "please charge" line is offered. */
+  low_charge_pct: number;
 }
 
 export const DEFAULT_OTHER_FINANCE_PRICES: OtherFinancePrices = {
@@ -35,6 +46,11 @@ export const DEFAULT_OTHER_FINANCE_PRICES: OtherFinancePrices = {
   refund_days_after_dispatch: 7,
   recharge_min: 500,
   report_rerun_days: 30,
+  gst_pct: 18,
+  renewal_charge: 0,
+  device_request_expiry_hours: 24,
+  notice_helpline: "8796278200",
+  low_charge_pct: 15,
 };
 
 const num = (v: unknown, fallback: number, min = 0): number => {
@@ -57,6 +73,11 @@ export function normalizeOtherFinancePrices(
     refund_days_after_dispatch: Math.round(num(r.refund_days_after_dispatch, base.refund_days_after_dispatch, 0)),
     recharge_min: Math.round(num(r.recharge_min, base.recharge_min, 1)),
     report_rerun_days: Math.round(num(r.report_rerun_days, base.report_rerun_days, 0)),
+    gst_pct: num(r.gst_pct, base.gst_pct, 0),
+    renewal_charge: num(r.renewal_charge, base.renewal_charge, 0),
+    device_request_expiry_hours: Math.round(num(r.device_request_expiry_hours, base.device_request_expiry_hours, 1)),
+    notice_helpline: typeof r.notice_helpline === "string" && r.notice_helpline.trim() ? r.notice_helpline.trim().slice(0, 40) : base.notice_helpline,
+    low_charge_pct: Math.round(num(r.low_charge_pct, base.low_charge_pct, 0)),
   };
 }
 
@@ -79,7 +100,8 @@ export interface EffectivePrices extends OtherFinancePrices {
 
 export function mergePrices(global: OtherFinancePrices, dealer: DealerPriceOverrides | null | undefined): EffectivePrices {
   const overridden: Array<keyof OtherFinancePrices> = [];
-  const pick = (key: keyof OtherFinancePrices, v: string | number | null | undefined) => {
+  type NumericKey = "processing_charge" | "disbursal_charge" | "access_months" | "overdue_days" | "min_credit_score";
+  const pick = (key: NumericKey, v: string | number | null | undefined): number => {
     if (v === null || v === undefined || v === "") return global[key];
     const n = Number(v);
     if (!Number.isFinite(n)) return global[key];

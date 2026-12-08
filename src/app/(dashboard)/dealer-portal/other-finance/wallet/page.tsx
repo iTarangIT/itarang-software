@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { ArrowDownLeft, ArrowUpRight, BadgeIndianRupee, Download, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { api, Btn, Card, EmptyState, ErrorBox, fmtDateTime, inputCls, KIND_LABELS, money, OfApiError, PageSkeleton, Pills, useOtherFinance, type Prices, type WalletSummary } from '../_components/shared';
+import { AutoRechargeCard, StatementsCard } from '../_components/WalletExtras';
 
 type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; plan_id: string | null; lead_id: string | null; provider_event_id: string | null; reason: string | null; created_at: string };
 type Data = { wallet: WalletSummary; prices: Prices; ledger: Ledger[]; month: string | null };
@@ -112,6 +113,12 @@ export default function WalletPage() {
             </div>
 
             {/* Ledger */}
+            {/* Phase 3 — auto-recharge + monthly statement */}
+            <div className="grid gap-6 lg:grid-cols-2">
+                <AutoRechargeCard rechargeMin={data.prices.recharge_min} />
+                <StatementsCard />
+            </div>
+
             <Card>
                 <div className="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <h2 className="text-base font-bold text-gray-900">Statement</h2>

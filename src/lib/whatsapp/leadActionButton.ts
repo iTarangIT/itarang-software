@@ -52,6 +52,9 @@ export const LEAD_ACTIONS = {
   ofp_plan: "ofp_plan:",
   ofp_later: "ofp_later:",
   ofp_rchg: "ofp_rchg:",
+  /** E-405 Other Finance Phase 2 — record an EMI / request switch-on after a switch-off. */
+  ofp_emi: "ofp_emi:",
+  ofp_devon: "ofp_devon:",
 } as const;
 
 export type LeadActionKey = keyof typeof LEAD_ACTIONS;
