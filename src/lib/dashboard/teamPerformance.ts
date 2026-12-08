@@ -175,9 +175,10 @@ async function onboardedAndLost(f: { from: string; to: string; state?: string | 
     return out;
 }
 
-type TeamMember = { id: string; name: string | null; role: string; manager: string | null; manager_id: string | null; manager_role: string | null };
+export type TeamMember = { id: string; name: string | null; role: string; manager: string | null; manager_id: string | null; manager_role: string | null };
 
-async function salesTeam(): Promise<TeamMember[]> {
+/** Every active ASM / sales manager / ISR with their current manager. Shared with Reports › Analyses (8 Dec reports). */
+export async function salesTeam(): Promise<TeamMember[]> {
     return (await db.execute(sql`
         SELECT u.id::text AS id, u.name, LOWER(u.role) AS role, m.name AS manager, m.id::text AS manager_id, LOWER(m.role) AS manager_role
           FROM users u

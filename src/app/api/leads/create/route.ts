@@ -652,7 +652,8 @@ export const POST = withErrorHandler(async (req: Request) => {
         if (age < 18) return errorResponse('Age must be at least 18', 400);
 
         if (!data.product_category_id) return errorResponse('Product category required', 400);
-        if (!data.primary_product_id) return errorResponse('Primary product required', 400);
+        // The product itself is optional here since 8 Dec 2026 — it is chosen
+        // on Step 4 / 5 with the cart.
         if (!data.interest_level) return errorResponse('Interest level required', 400);
 
         const isVehicle = ['2W', '3W', '4W'].includes(data.product_category_id || '');

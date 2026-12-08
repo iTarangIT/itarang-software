@@ -1,8 +1,10 @@
 "use client";
 
-// Reports › Analyses — three look-back analyses, each driving a recurring
-// decision. Numbers come from /api/reports/analyses/[id]; every analysis
-// carries its own self-checks, shown as Holds / Breaks.
+// Reports › Analyses — the look-back analyses, each driving a recurring
+// decision, plus (8 Dec 2026) the two plain sales-team reports Kartik asked
+// for: Daily activity and Target achievement. Numbers come from
+// /api/reports/analyses/[id]; every analysis carries its own self-checks,
+// shown as Holds / Breaks.
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -27,8 +29,12 @@ import {
     type LeadSourcesResult,
     type MeetingsResult,
     type GridResult,
+    type ReportTable,
+    type TablesResult,
+    type ActivityGroup,
     gridCell,
     isGridAnalysis,
+    isTableAnalysis,
 } from "@/lib/reports/analysesShared";
 import { BTN_OUTLINE, C, CARD, CheckPill, ErrorLine, Loading, PANEL, PILL, RuleLine, SELECT, Segmented, TH, getJson, Bar } from "./ui";
 
@@ -74,6 +80,10 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
     const [source, setSource] = useState("");
     const [manager, setManager] = useState("");
     const [city, setCity] = useState("");
+    // 8 Dec reports: one person, rows by date or by date and person, the target month.
+    const [person, setPerson] = useState("");
+    const [group2, setGroup2] = useState<ActivityGroup>("date");
+    const [month, setMonth] = useState("");
 
     const meta = ANALYSES.find((a) => a.id === an)!;
 
@@ -86,6 +96,9 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
         setSource("");
         setManager("");
         setCity("");
+        setPerson("");
+        setGroup2("date");
+        setMonth("");
     };
     const pick = (id: AnalysisId) => {
         setAn(id);
@@ -102,7 +115,8 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
         !!(from || to) ||
         (an === "lead_sources" && !!(team || state.trim())) ||
         (an === "ai_score" && !!(team || source)) ||
-        (an === "meetings" && !!(manager || city));
+        (an === "meetings" && !!(manager || city)) ||
+        (isTableAnalysis(an) && !!(team || person || month || group2 !== "date"));
 
     const qs = useMemo(() => {
         const p = new URLSearchParams();
@@ -118,13 +132,23 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
         } else if (an === "meetings") {
             if (manager) p.set("manager", manager);
             if (city) p.set("city", city);
+        } else if (isTableAnalysis(an)) {
+            if (team) p.set("team", team);
+            if (person) p.set("person", person);
+            if (an === "daily_activity" && group2 !== "date") p.set("group", group2);
+            if (an === "target_achievement") {
+                // The month picker, not the date range.
+                p.delete("from");
+                p.delete("to");
+                if (month) p.set("month", month);
+            }
         }
         return p.toString();
-    }, [an, from, to, group, team, state, source, manager, city]);
+    }, [an, from, to, group, team, state, source, manager, city, person, group2, month]);
 
     const q = useQuery({
         queryKey: ["reports-analysis", an, qs],
-        queryFn: () => getJson<LeadSourcesResult | AiScoreResult | MeetingsResult | GridResult>(`/api/reports/analyses/${an}?${qs}`),
+        queryFn: () => getJson<LeadSourcesResult | AiScoreResult | MeetingsResult | GridResult | TablesResult>(`/api/reports/analyses/${an}?${qs}`),
         // Keep the last answer for the SAME analysis on screen while a filter
         // change loads, so the filter controls never vanish mid-click.
         placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === an ? prev : undefined),
@@ -151,10 +175,16 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
     // AI score counts by the date a lead closed; the Leads download has no such
     // date, so its button opens the dataset rather than claiming the same rows.
     const dlLabel = an === "ai_score" ? "Open the Leads download" : meta.dlLabel;
+    // The two reports download themselves (one sheet per table) rather than a dataset.
+    const onDownloadClick = () => {
+        if (meta.dataset === "report") window.location.assign(`/api/reports/analyses/${an}?${qs}${qs ? "&" : ""}format=xlsx`);
+        else onDownload(download());
+    };
+    const tables = data && "kind" in data && data.kind === "tables" ? data : null;
 
     return (
         <div className="flex flex-col gap-5">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                 {ANALYSES.map((a) => {
                     const on = a.id === an;
                     return (
@@ -193,7 +223,7 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
                         <span className={`text-[14px] ${C.text}`}>{meta.decides}</span>
                         <span className={`text-[12.5px] ${C.muted}`}>Who sees it: {meta.who}</span>
                     </div>
-                    <button type="button" className={BTN_OUTLINE} disabled={!period} onClick={() => onDownload(download())}>
+                    <button type="button" className={BTN_OUTLINE} disabled={!period} onClick={onDownloadClick}>
                         <Download className="h-4 w-4" aria-hidden />
                         {dlLabel}
                     </button>
@@ -201,24 +231,51 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
 
                 {/* Controls */}
                 <div className="flex flex-wrap items-center gap-2.5">
-                    <span className={PILL}>
-                        <span className={C.muted}>{meta.periodLabel}</span>
-                        <input
-                            type="date"
-                            aria-label="From"
-                            value={from || period?.from || ""}
-                            onChange={(e) => setFrom(e.target.value)}
-                            className="bg-transparent font-semibold focus:outline-none"
-                        />
-                        <span className={C.muted}>–</span>
-                        <input
-                            type="date"
-                            aria-label="To"
-                            value={to || period?.to || ""}
-                            onChange={(e) => setTo(e.target.value)}
-                            className="bg-transparent font-semibold focus:outline-none"
-                        />
-                    </span>
+                    {an === "target_achievement" ? (
+                        <span className={PILL}>
+                            <span className={C.muted}>{meta.periodLabel}</span>
+                            <input
+                                type="month"
+                                aria-label="Target month"
+                                value={month || tables?.target_month || ""}
+                                onChange={(e) => setMonth(e.target.value)}
+                                className="bg-transparent font-semibold focus:outline-none"
+                            />
+                        </span>
+                    ) : (
+                        <span className={PILL}>
+                            <span className={C.muted}>{meta.periodLabel}</span>
+                            <input
+                                type="date"
+                                aria-label="From"
+                                value={from || period?.from || ""}
+                                onChange={(e) => setFrom(e.target.value)}
+                                className="bg-transparent font-semibold focus:outline-none"
+                            />
+                            <span className={C.muted}>–</span>
+                            <input
+                                type="date"
+                                aria-label="To"
+                                value={to || period?.to || ""}
+                                onChange={(e) => setTo(e.target.value)}
+                                className="bg-transparent font-semibold focus:outline-none"
+                            />
+                        </span>
+                    )}
+                    {an === "daily_activity" && (
+                        <span className={`flex items-center gap-2 text-[13px] ${C.muted}`}>
+                            Rows
+                            <Segmented<ActivityGroup>
+                                ariaLabel="Rows"
+                                value={group2}
+                                onChange={setGroup2}
+                                options={[
+                                    { value: "date", label: "By date" },
+                                    { value: "person", label: "By date and person" },
+                                ]}
+                            />
+                        </span>
+                    )}
 
                     {an === "lead_sources" && (
                         <>
@@ -266,6 +323,17 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
                             className={`${SELECT} w-36`}
                         />
                     )}
+                    {isTableAnalysis(an) && (
+                        <select aria-label="Person" value={person} onChange={(e) => setPerson(e.target.value)} className={SELECT}>
+                            <option value="">Person: Everyone</option>
+                            {(tables?.people ?? []).map((p) => (
+                                <option key={p.id} value={p.id}>
+                                    Person: {p.name}
+                                    {p.inactive ? " (not on the team now)" : ""}
+                                </option>
+                            ))}
+                        </select>
+                    )}
                     {an === "ai_score" && (
                         <select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className={SELECT}>
                             <option value="">Source: All</option>
@@ -308,12 +376,13 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
                     )}
                     {period && (
                         <span className={`text-[12.5px] ${C.muted}`}>
-                            {periodLabel(period)} · IST{from || to ? "" : " · default period"}
+                            {periodLabel(period)} · IST{from || to || month ? "" : " · default period"}
+                            {tables ? ` · targets for ${tables.target_month} (${tables.working_days.elapsed} of ${tables.working_days.total} working days)` : ""}
                             {q.isFetching && !q.isLoading ? " · updating…" : ""}
                         </span>
                     )}
                 </div>
-                {team && an !== "meetings" && (
+                {team && an !== "meetings" && !isTableAnalysis(an) && (
                     <span className={`-mt-2 text-[12px] ${C.muted}`}>
                         With a team picked, only leads someone on that team holds (or held when it closed) are counted; leads nobody has held are left out.
                     </span>
@@ -334,6 +403,7 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
                         {an === "ai_score" && !("group" in data) && !("managers" in data) && !("kind" in data) && <AiTable data={data} />}
                         {an === "meetings" && "managers" in data && <MeetingsTable data={data} />}
                         {isGridAnalysis(an) && "kind" in data && data.kind === "grid" && <GridTable data={data} />}
+                        {isTableAnalysis(an) && "kind" in data && data.kind === "tables" && <TablesView data={data} />}
                     </>
                 )}
 
@@ -380,10 +450,11 @@ export function AnalysesTab({ onDownload }: { onDownload: (params: Record<string
 
 // ──────────────────────────────── Tables ────────────────────────────────────
 
-/** A22–A24: one plain table — columns and rows from the server, a total row last. */
-function GridTable({ data }: { data: GridResult }) {
+/** A22–A24 and the 8 Dec reports: one plain table — columns and rows from the server, a total row last. */
+function GridTable({ data, empty }: { data: Pick<GridResult, "columns" | "rows" | "total">; empty?: string }) {
     const rows = data.total ? [...data.rows, data.total] : data.rows;
     const cols = data.columns;
+    if (data.rows.length === 0 && empty) return <div className={`px-3 py-6 text-[13px] ${C.muted}`}>{empty}</div>;
     return (
         <div className="overflow-x-auto">
             <table className="min-w-[640px] w-full text-[14px] tabular-nums">
@@ -411,6 +482,23 @@ function GridTable({ data }: { data: GridResult }) {
                     })}
                 </tbody>
             </table>
+        </div>
+    );
+}
+
+/** The 8 Dec reports: each table under its own heading, with its note. */
+function TablesView({ data }: { data: TablesResult }) {
+    return (
+        <div className="flex flex-col gap-6">
+            {data.tables.map((t: ReportTable) => (
+                <section key={t.key} className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-0.5">
+                        <h3 className={`m-0 text-[16px] font-bold ${C.ink}`}>{t.title}</h3>
+                        {t.note && <span className={`text-[12.5px] leading-[1.5] ${C.muted}`}>{t.note}</span>}
+                    </div>
+                    <GridTable data={t} empty={t.empty} />
+                </section>
+            ))}
         </div>
     );
 }
