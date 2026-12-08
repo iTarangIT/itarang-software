@@ -137,6 +137,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             );
         }
 
+        // 8 Dec 2026 â€” Other/Self Finance: the wallet must cover the document
+        // verification (processing) charge before the coupon is spent.
+        {
+            const { kycSubmitWalletGate } = await import('@/lib/other-finance/kyc-submit-gate');
+            const walletGate = await kycSubmitWalletGate({ id: lead[0].id, dealer_id: lead[0].dealer_id, payment_method: lead[0].payment_method ?? null });
+            if (walletGate.applies && !walletGate.ok) {
+                return NextResponse.json(
+                    { success: false, error: { message: walletGate.message, code: 'wallet_short' }, walletGate },
+                    { status: 402 },
+                );
+            }
+        }
+
         const now = new Date();
 
         // Resolve the coupon attached to this lead (either passed in the body or already reserved on the lead)
