@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessUntil, addMonths, ageInstallment, buildSchedule } from "../schedule";
+import { accessUntil, addMonths, ageInstallment, buildSchedule, solveRatePct } from "../schedule";
 
 describe("buildSchedule — doc §5 worked example", () => {
   it("₹90,000 / 18 % / 12 → EMI 8,251, last 8,254 (rounding), principal adds up", () => {
@@ -61,5 +61,17 @@ describe("ageInstallment", () => {
     expect(ageInstallment({ ...base, amount_paid: 8251, status: "paid", paid_at: "2027-01-05", due_date: "2027-01-05" }, today).status).toBe("paid");
     expect(ageInstallment({ ...base, amount_paid: 8251, status: "paid", paid_at: "2027-01-09", due_date: "2027-01-05" }, today).status).toBe("paid_late");
     expect(ageInstallment({ ...base, due_date: "2026-12-05" }, today, 15, true).status).toBe("missed");
+  });
+});
+
+describe("solveRatePct", () => {
+  it("recovers the rate that produced an EMI", () => {
+    const emi = buildSchedule({ loan: 51920, ratePct: 18, months: 12, firstDue: "2027-01-08" }).emi;
+    const r = solveRatePct(51920, emi, 12)!;
+    expect(Math.abs(r - 18)).toBeLessThan(0.2);
+  });
+  it("is 0 when the EMI only covers principal, null on bad input", () => {
+    expect(solveRatePct(12000, 1000, 12)).toBe(0);
+    expect(solveRatePct(0, 1000, 12)).toBeNull();
   });
 });

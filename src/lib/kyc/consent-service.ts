@@ -773,7 +773,7 @@ function hashOtp(otp: string): string {
 // MSG91_CONSENT_OTP_TEMPLATE_ID if the template is replaced.
 const DEFAULT_CONSENT_SMS_TEMPLATE_ID = "6aedb442ef85891fce0e8c15";
 
-function consentSmsTemplateId(): string {
+export function consentSmsTemplateId(): string {
   return process.env.MSG91_CONSENT_OTP_TEMPLATE_ID?.trim() || DEFAULT_CONSENT_SMS_TEMPLATE_ID;
 }
 

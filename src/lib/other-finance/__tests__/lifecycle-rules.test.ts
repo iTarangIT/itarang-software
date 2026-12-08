@@ -32,7 +32,7 @@ describe("previewPlan — the approval condition is a floor", () => {
   it("min down 30 % passes at 25 % fails; max tenure; max loan", () => {
     expect(previewPlan(input, { text: "", min_down_pct: 25 }).violations).toEqual([]);
     expect(previewPlan(input, { text: "", min_down_pct: 30 }).violations).toHaveLength(1);
-    expect(previewPlan(input, { text: "", max_tenure: 9 }).violations[0]).toMatch(/9 months or less/);
+    expect(previewPlan(input, { text: "", max_tenure: 9 }).violations[0]).toMatch(/within 9 months/);
     expect(previewPlan(input, { text: "", max_loan: 80_000 }).violations[0]).toMatch(/80,000 or less/);
   });
   it("refuses a down payment at or above the price", () => {

@@ -301,6 +301,17 @@ export async function confirmDispatch(opts: {
   // --- Post-commit. Every send below is best-effort: the sale is committed and
   // must not be undone by a messaging failure. -----------------------------
 
+  // Other/Self Finance: the dispatched sale becomes the file's live EMI plan
+  // (Collections, Payments, Battery Monitoring). Never blocks the dispatch.
+  if (String(lead.payment_method ?? "").trim().toLowerCase() === "other_finance") {
+    try {
+      const { adoptDispatchedSale } = await import("@/lib/other-finance/adopt-dispatch");
+      await adoptDispatchedSale(leadId);
+    } catch (err) {
+      console.error("[confirm-dispatch] Other/Self Finance adopt failed:", err);
+    }
+  }
+
   notifyDispatchConfirmed({
     leadId,
     warrantyId: result.warrantyId,

@@ -51,6 +51,20 @@ export async function GET(
 
     const kycStatus = String(lead.kyc_status || "");
 
+    // 9 Dec — Other/Self Finance has nothing to do with the NBFCs: no sanction,
+    // no lender dispatch OTP. The dealer's own plan → customer OTP → dispatch
+    // all happen at Step 4, so Step 5 sends the dealer back there.
+    if (String(lead.payment_method || "").toLowerCase() === "other_finance") {
+      return NextResponse.json({
+        success: true,
+        data: {
+          allowed: false,
+          redirectTo: `/dealer-portal/leads/${leadId}/product-selection`,
+          reason: "Other/Self Finance is your own plan — choose it, confirm it with the customer and dispatch at Step 4.",
+        },
+      });
+    }
+
     // Cash sales complete at Step 4 — no Step 5.
     if (kycStatus === "sold" && String(lead.payment_method || "").toLowerCase() === "cash") {
       return NextResponse.json({
