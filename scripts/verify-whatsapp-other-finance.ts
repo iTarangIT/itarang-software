@@ -137,6 +137,38 @@ async function main() {
   check(/Instalment files|No Other Finance files/.test(bodies(out)), "instalment files answers", bodies(out).split("\n")[0]);
   await send("menu", "text");
 
+  console.log("5b. Battery Monitoring + Device requests (Phase 2)");
+  out = await send("menu_other_finance");
+  const ofMenu2 = last(out);
+  check(!!ofMenu2.rows?.some((r) => (r as { id: string }).id === "of_batt") && !!ofMenu2.rows?.some((r) => (r as { id: string }).id === "of_devreq"), "menu has Battery Monitoring + Device requests rows", `${ofMenu2.rows?.length} rows`);
+  out = await send("of_batt");
+  check(/Battery Monitoring|No batteries to monitor/.test(bodies(out)), "battery monitoring answers", bodies(out).split("\n")[0]);
+  const battList = out.find((s) => s.rows?.some((r) => (r as { id: string }).id.startsWith("ofb_")));
+  if (battList) {
+    const first = (battList.rows as Array<{ id: string }>).find((r) => r.id.startsWith("ofb_"))!;
+    out = await send(first.id);
+    const b = bodies(out);
+    check(/Charge:.*Health:/.test(b) && /Last seen:/.test(b) && /Power:/.test(b), "battery card shows charge · health · last seen · power", b.split("\n")[0]);
+    check(/EMI:/.test(b), "battery card shows the EMI line");
+    const devBtn = last(out).buttons?.find((x) => /^ofdoff_|^ofdon_/.test((x as { id: string }).id)) as { id: string; title: string } | undefined;
+    if (devBtn) {
+      out = await send(devBtn.id);
+      const b2 = bodies(out);
+      check(/Request switch-(off|on)/.test(b2) || /⚠️/.test(b2), "switch request asks for a reason (or explains why not)", b2.split("\n")[0]);
+      if (/Request switch-off/.test(b2)) {
+        out = await send("dr_emis_overdue");
+        check(/have you asked/.test(bodies(out)), "switch-off asks the told-customer question");
+        out = await send("dev_no");
+        check(/Nothing was sent/.test(bodies(out)), "“Not yet” sends nothing");
+      }
+    } else console.log("  (no switch button on this battery — not overdue / no device; skipped)");
+  }
+  await send("menu", "text");
+  await send("menu_other_finance");
+  out = await send("of_devreq");
+  check(/Device requests|No device requests/.test(bodies(out)), "device requests answers", bodies(out).split("\n")[0]);
+  await send("menu", "text");
+
   if (withLead) {
     console.log("6. New Lead → Other Finance gate");
     const custMobile = `98${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;

@@ -2656,6 +2656,19 @@ const roleNavigation: Record<string, any[]> = {
           href: "/dealer-portal/other-finance/wallet",
         },
         {
+          // E-405 Phase 2 — telemetry + EMI side by side for every financed battery.
+          id: "other-finance-batteries",
+          label: "Battery Monitoring",
+          icon: Battery,
+          href: "/dealer-portal/other-finance/batteries",
+        },
+        {
+          id: "other-finance-device-requests",
+          label: "Device requests",
+          icon: Radar,
+          href: "/dealer-portal/other-finance/device-requests",
+        },
+        {
           id: "loan-mgmt",
           label: "Loan management",
           icon: CreditCard,

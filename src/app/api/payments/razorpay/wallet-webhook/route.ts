@@ -77,6 +77,17 @@ export async function POST(req: NextRequest) {
       const tokenEntity = asObj(asObj(payload.token).entity);
       const orderEntity = asObj(asObj(payload.order).entity);
       const notes = { ...asObj(orderEntity.notes), ...asObj(tokenEntity.notes) };
+      // E-405 Other Finance: a DEALER wallet auto-recharge mandate (matched by order / customer id).
+      if (asStr(notes.itarang_purpose) === "dealer_wallet_auto_recharge") {
+        const { mandateWebhook } = await import("@/lib/other-finance/auto-recharge");
+        const matched = await mandateWebhook({
+          orderId: asStr(orderEntity.id) ?? asStr(tokenEntity.order_id) ?? null,
+          customerId: asStr(tokenEntity.customer_id) ?? asStr(orderEntity.customer_id) ?? null,
+          tokenId: asStr(tokenEntity.id) ?? null,
+          status: mandateStatus === "registered" ? "registered" : "failed",
+        });
+        return NextResponse.json({ status: matched ? "ok" : "ignored", mandate: mandateStatus, wallet: "dealer" });
+      }
       // Only act on wallet auto-recharge mandates (not borrower E-NACH ones).
       if (asStr(notes.itarang_purpose) !== "wallet_auto_recharge") {
         return NextResponse.json({ status: "ignored", reason: "not a wallet mandate" });

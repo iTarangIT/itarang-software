@@ -6,9 +6,9 @@
  *   bell + email  → emit() (dealer logins of the file, Admin / Sales Head)
  *   WhatsApp      → pushToLeadDealer() — the DEALER's chat only, never the customer
  */
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { leads } from "@/lib/db/schema";
+import { leads, otherFinancePlans as otherFinancePlansRef } from "@/lib/db/schema";
 import { rupees } from "./rules";
 import { leadActionId } from "@/lib/whatsapp/leadActionButton";
 
@@ -293,4 +293,140 @@ export async function notifyDueDigest(
     });
     await dealerWhatsApp(anchor, `📅 *Other Finance — today*\n\n${lines.join("\n")}\n\n${names.join("\n")}\n\nTap *Record EMI* when a customer pays.`, "collections due today");
   }
+}
+
+// ── E-405 Phase 2 / 3 ────────────────────────────────────────────────────────
+
+type DeviceReqLike = { id: string; type: string; status: string; reason: string; expires_at: Date; battery_serial: string | null; decision_reason?: string | null; failed_reason?: string | null };
+const REASON_WORDS: Record<string, string> = { emis_overdue: "EMIs overdue", unreachable: "customer unreachable", moved_out_of_city: "battery moved out of city", payment_received: "payment received", other: "other" };
+const deviceQueueHref = "/admin/other-finance/device-requests";
+const fmtD = (d: Date | string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+/** Dealer raised a switch-off / switch-on request → Sales Head queue (bell · email · act-links); dealer bell. */
+export async function notifyDeviceRequestRaised(
+  req: DeviceReqLike,
+  plan: PlanLike,
+  ctx: { customer: string; dealer: string; evidence: { overdue_days: number; outstanding: number; oldest_due: { due_date: string; remaining: number } | null } },
+) {
+  const what = req.type === "off" ? "Switch-off" : "Switch-on";
+  const ev = req.type === "off" ? `EMI overdue ${ctx.evidence.overdue_days} d · outstanding ${rupees(ctx.evidence.outstanding)}` : "payment recorded";
+  try {
+    const { emit, toLeadDealer, toAdmins } = await import("@/lib/notifications/emit");
+    await emit({
+      type: "other_finance.device_request",
+      title: `${what} request · ${ctx.customer} · ${req.battery_serial ?? plan.file_no}`,
+      message: `${ctx.dealer} asks to switch ${req.type} battery ${req.battery_serial ?? ""} (${REASON_WORDS[req.reason] ?? req.reason}; ${ev}). Expires ${fmtD(req.expires_at)}.`,
+      leadId: plan.lead_id,
+      stage: "Other Finance",
+      email: true,
+      to: [
+        toLeadDealer(plan.lead_id, { href: "/dealer-portal/other-finance/device-requests", title: `${what} request sent to the Sales Head`, message: `We will message you the result. It expires in 24 h if not actioned.`, email: false }),
+        toAdmins({
+          href: deviceQueueHref,
+          actions: [
+            { label: "Approve + notify", endpoint: `/api/admin/other-finance/device-requests/${req.id}/decision`, method: "POST", body: { approve: true }, confirm: `Send the customer notice and the ${req.type} command for ${req.battery_serial ?? plan.file_no}?`, variant: "primary", successLabel: "Approved" },
+            { label: "Open queue", endpoint: deviceQueueHref, opensHref: true, variant: "neutral" },
+          ],
+        }),
+      ],
+      data: { feature: "other_finance", request_id: req.id, type: req.type },
+    });
+  } catch (err) {
+    console.warn("[other-finance/notify] device request bell failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Sales Head decided (and, if approved, the notice + command went). Dealer: bell + WhatsApp per step. */
+export async function notifyDeviceRequestDecided(req: DeviceReqLike, plan: PlanLike, o: { approved: boolean; byName: string | null; adapterMessage?: string }) {
+  const { customer } = await leadBits(plan.lead_id);
+  const who = o.byName ? ` by ${o.byName}` : " by the Sales Head";
+  const serial = req.battery_serial ?? plan.file_no;
+  if (!o.approved) {
+    await bell({ type: "other_finance.device_decided", title: `Switch-${req.type} request rejected`, message: `${customer} · ${serial}: ${req.decision_reason ?? "no reason given"}.`, leadId: plan.lead_id, dealerHref: "/dealer-portal/other-finance/device-requests", email: true, data: { request_id: req.id } });
+    await dealerWhatsApp(plan.lead_id, `❌ *Switch-${req.type} request rejected*${who} — ${customer} · ${serial}.\nReason: ${req.decision_reason ?? "—"}`, "device request");
+    return;
+  }
+  const step =
+    req.status === "acked" ? (req.type === "off" ? "Battery switched off. Customer informed." : "Battery switched on. Customer informed.")
+    : req.status === "command_sent" ? "Customer notified · command sent · awaiting device confirmation."
+    : req.status === "failed" ? `Customer notified · command failed: ${req.failed_reason ?? o.adapterMessage ?? "unknown"}`
+    : "Customer notified.";
+  await bell({ type: "other_finance.device_decided", title: `Switch-${req.type} approved${who}`, message: `${customer} · ${serial} — ${step}`, leadId: plan.lead_id, dealerHref: "/dealer-portal/other-finance/device-requests", email: true, admins: true, adminHref: deviceQueueHref, data: { request_id: req.id, status: req.status } });
+  const buttons = req.type === "off" && req.status !== "failed"
+    ? [{ id: leadActionId("ofp_emi", plan.lead_id), title: "Record EMI" }, { id: leadActionId("ofp_devon", plan.lead_id), title: "Request switch-on" }]
+    : undefined;
+  await dealerWhatsApp(plan.lead_id, `🔌 *Switch-${req.type} approved*${who} — ${customer} · ${serial}.\n${step}${req.type === "off" && req.status !== "failed" ? "\n\nWhen the customer pays, tap *Record EMI*, then *Request switch-on*." : ""}`, "device request", buttons);
+}
+
+/** Device ACK / failure after the command (adapter callback or Admin mark). */
+export async function notifyDeviceRequestProgress(req: DeviceReqLike, plan: PlanLike, outcome: "acked" | "failed") {
+  const { customer } = await leadBits(plan.lead_id);
+  const serial = req.battery_serial ?? plan.file_no;
+  const msg = outcome === "acked" ? `Battery ${serial} switched ${req.type} (device confirmed). Customer informed.` : `Battery ${serial} switch-${req.type} FAILED: ${req.failed_reason ?? "device error"}.`;
+  await bell({ type: "other_finance.device_ack", title: outcome === "acked" ? `Battery switched ${req.type}` : `Switch-${req.type} failed`, message: `${customer} · ${msg}`, leadId: plan.lead_id, dealerHref: "/dealer-portal/other-finance/device-requests", admins: true, adminHref: deviceQueueHref, email: outcome === "failed", data: { request_id: req.id } });
+  await dealerWhatsApp(plan.lead_id, `${outcome === "acked" ? "✅" : "⚠️"} *${customer}* — ${msg}`, "device request");
+}
+
+export async function notifyDeviceRequestExpired(req: DeviceReqLike, plan: PlanLike) {
+  const { customer } = await leadBits(plan.lead_id);
+  await bell({ type: "other_finance.device_expired", title: `Switch-${req.type} request expired`, message: `${customer} · ${req.battery_serial ?? plan.file_no}: nobody actioned it in time. Raise it again if still needed.`, leadId: plan.lead_id, dealerHref: "/dealer-portal/other-finance/device-requests", admins: true, adminHref: deviceQueueHref, data: { request_id: req.id } });
+  await dealerWhatsApp(plan.lead_id, `⌛ *Switch-${req.type} request expired* — ${customer}. Nobody actioned it within 24 h; raise it again if still needed.`, "device request");
+}
+
+/** Access period ends in ≤ 30 days (doc §11). */
+export async function notifyAccessEnding(plan: PlanLike & { access_until: Date | null }, access: { days_left: number | null; until: Date | null }) {
+  const { customer } = await leadBits(plan.lead_id);
+  const when = access.until ? fmtD(access.until) : "soon";
+  await bell({ type: "other_finance.access_ending", title: `Access ends ${when} · ${plan.file_no}`, message: `${customer}'s file loses battery monitoring and device requests on ${when}. Renew from the file page to keep them.`, leadId: plan.lead_id, dealerHref: dealerHref(plan.id), email: true, data: { days_left: access.days_left } });
+  await dealerWhatsApp(plan.lead_id, `⏳ *Access ends ${when}* — ${customer} (${plan.file_no}). Battery monitoring and switch-off requests stop then; EMI recording continues. Renew from the file page to keep them.`, "access period");
+}
+
+export async function notifyAccessEnded(plan: PlanLike) {
+  const { customer } = await leadBits(plan.lead_id);
+  await bell({ type: "other_finance.access_ended", title: `Access period ended · ${plan.file_no}`, message: `${customer}'s file is read-only for battery features. EMI recording continues. Renew to restore monitoring.`, leadId: plan.lead_id, dealerHref: dealerHref(plan.id), email: true, admins: true, adminHref: "/admin/other-finance/emi-book" });
+  await dealerWhatsApp(plan.lead_id, `🔒 *Access period ended* — ${customer} (${plan.file_no}). Battery view and switch-off requests are off; EMI recording continues. Renew from the file page.`, "access period");
+}
+
+export async function notifyAccessRenewed(plan: PlanLike, p: { until: Date; charged: number }) {
+  const { customer } = await leadBits(plan.lead_id);
+  await bell({ type: "other_finance.access_renewed", title: `Access renewed until ${fmtD(p.until)}`, message: `${customer} (${plan.file_no})${p.charged ? ` · ${rupees(p.charged)} taken from the wallet` : " · no charge"}.`, leadId: plan.lead_id, dealerHref: dealerHref(plan.id), admins: true, adminHref: "/admin/other-finance", data: { charged: p.charged } });
+}
+
+/** Battery alert for a file (offline > 48 h, out of city, …) — once per alert kind per day. */
+export async function notifyBatteryAlert(plan: PlanLike, p: { customer: string; serial: string; alerts: string[]; overdue_days: number }) {
+  const list = p.alerts.join(" · ");
+  await bell({
+    type: "other_finance.battery_alert",
+    title: `Battery alert · ${p.customer}`,
+    message: `${p.serial}: ${list}${p.overdue_days > 0 ? ` · EMI overdue ${p.overdue_days} d` : ""}`,
+    leadId: plan.lead_id,
+    dealerHref: "/dealer-portal/other-finance/batteries",
+    admins: p.overdue_days > 0,
+    adminHref: "/admin/other-finance/emi-book",
+    data: { alerts: p.alerts, overdue_days: p.overdue_days },
+  });
+  await dealerWhatsApp(plan.lead_id, `🔋 *${p.customer}* · ${p.serial}\n${list}${p.overdue_days > 0 ? `\nEMI overdue ${p.overdue_days} days — you may request a switch-off from Battery Monitoring.` : ""}`, "battery alert");
+}
+
+/** Monthly statement generated (Phase 3). Anchored on the dealer's newest file. */
+export async function notifyStatementReady(dealerCode: string, month: string, label: string, total: number) {
+  const [p] = await db.select({ lead_id: otherFinancePlansRef.lead_id }).from(otherFinancePlansRef).where(eq(otherFinancePlansRef.dealer_code, dealerCode)).orderBy(desc(otherFinancePlansRef.created_at)).limit(1);
+  if (!p) return;
+  await bell({ type: "other_finance.statement", title: `Statement ready · ${label}`, message: `Your Other Finance wallet statement for ${label} is ready (${rupees(total)} incl. GST).`, leadId: p.lead_id, dealerHref: `/dealer-portal/other-finance/wallet?month=${month}`, email: true, data: { dealer_code: dealerCode, month } });
+}
+
+/** Auto-recharge fired (Phase 3). */
+export async function notifyAutoRecharge(dealerCode: string, amount: number, ok: boolean) {
+  const [p] = await db.select({ lead_id: otherFinancePlansRef.lead_id }).from(otherFinancePlansRef).where(eq(otherFinancePlansRef.dealer_code, dealerCode)).orderBy(desc(otherFinancePlansRef.created_at)).limit(1);
+  if (!p) return;
+  await bell({
+    type: "other_finance.auto_recharge",
+    title: ok ? `Auto-recharge of ${rupees(amount)} started` : "Auto-recharge failed",
+    message: ok ? "Your wallet fell below its threshold; the mandate debit is on its way and will be credited when the bank confirms." : "The mandate debit was refused. Check the mandate under Wallet › Auto-recharge or recharge by hand.",
+    leadId: p.lead_id,
+    dealerHref: "/dealer-portal/other-finance/wallet",
+    email: true,
+    data: { dealer_code: dealerCode, amount },
+  });
+  await dealerWhatsApp(p.lead_id, ok ? `🔁 *Auto-recharge ${rupees(amount)} started* — your wallet fell below its threshold. It is credited when the bank confirms.` : `⚠️ *Auto-recharge failed* — the mandate debit was refused. Recharge by hand from *Other Finance → Wallet*.`, "wallet");
 }

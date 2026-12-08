@@ -47,6 +47,11 @@ export const DC_OF_PLAN_RATE = "DC_OF_PLAN_RATE";
 export const DC_OF_PLAN_SUMMARY = "DC_OF_PLAN_SUMMARY";
 export const DC_OF_PLAN_OTP = "DC_OF_PLAN_OTP";
 export const DC_OF_PLAN_DP = "DC_OF_PLAN_DP";
+/** E-405 Phase 2 — Battery Monitoring + device requests. */
+export const DC_OF_BATT = "DC_OF_BATT";
+export const DC_OF_DEV_REASON = "DC_OF_DEV_REASON";
+export const DC_OF_DEV_CONFIRM = "DC_OF_DEV_CONFIRM";
+export const DC_OF_DEV_LIST = "DC_OF_DEV_LIST";
 
 /** Per-session Other Finance scratch (ctx.of). */
 export interface OfCtx {
@@ -67,6 +72,9 @@ export interface OfCtx {
   dpAmount?: number;
   /** Recharge */
   rechargeLinkId?: string;
+  /** Device request */
+  devType?: "off" | "on";
+  devReason?: string;
 }
 
 type CtxWithOf = Ctx & { of?: OfCtx };
@@ -76,6 +84,8 @@ const MENU_ROWS: ListRow[] = [
   { id: "of_record", title: "✍️ Record EMI", description: "A customer paid an instalment" },
   { id: "of_wallet", title: "💰 Wallet", description: "Balance, files left, recharge" },
   { id: "of_files", title: "📁 Instalment files", description: "Every Other Finance file" },
+  { id: "of_batt", title: "🔋 Battery Monitoring", description: "Charge, health, last seen, EMI" },
+  { id: "of_devreq", title: "🔌 Device requests", description: "Switch-off / on by request" },
   { id: "of_back", title: "⬅️ Back", description: "Main menu" },
 ];
 
@@ -220,7 +230,7 @@ export async function showOtherFinanceMenu(session: SessionRow, dealer: ActiveDe
     session,
     `💳 *Other Finance*\n\n💰 Wallet: *${rupees(wallet.balance)}* — ${wallet.files_left} file${wallet.files_left === 1 ? "" : "s"} left${wallet.low ? " ⚠️ low" : ""}${dueLine}${odLine}\n\nPlease tap an option.`,
     "Open",
-    isSalesperson(dealer) ? MENU_ROWS.filter((r) => r.id === "of_collect" || r.id === "of_files" || r.id === "of_back") : MENU_ROWS,
+    isSalesperson(dealer) ? MENU_ROWS.filter((r) => ["of_collect", "of_files", "of_batt", "of_devreq", "of_back"].includes(r.id)) : MENU_ROWS,
   );
 }
 
@@ -237,6 +247,10 @@ async function onMenu(session: SessionRow, event: InboundEvent, dealer: ActiveDe
       return await showWallet(session, dealer);
     case "of_files":
       return await showFiles(session, dealer);
+    case "of_batt":
+      return await showBatteries(session, dealer);
+    case "of_devreq":
+      return await showDeviceRequests(session, dealer);
     case "of_back":
       return await backToMain(session, dealer);
     default:
@@ -244,6 +258,8 @@ async function onMenu(session: SessionRow, event: InboundEvent, dealer: ActiveDe
       if (/collect|due/i.test(id)) return await showCollections(session, dealer);
       if (/record|emi|paid/i.test(id)) return isSalesperson(dealer) ? await denySalesperson(session, dealer) : await startRecordEmi(session, dealer);
       if (/wallet|recharge|balance/i.test(id)) return isSalesperson(dealer) ? await denySalesperson(session, dealer) : await showWallet(session, dealer);
+      if (/batter|monitor/i.test(id)) return await showBatteries(session, dealer);
+      if (/device|switch/i.test(id)) return await showDeviceRequests(session, dealer);
       if (/file/i.test(id)) return await showFiles(session, dealer);
       return await showOtherFinanceMenu(session, dealer);
   }
@@ -850,6 +866,208 @@ async function onPlanDp(session: SessionRow, event: InboundEvent, dealer: Active
   await showOtherFinanceMenu(session, dealer);
 }
 
+
+// ── Phase 2: Battery Monitoring + device requests ────────────────────────────
+
+const DEV_REASON_ROWS: Record<"off" | "on", ListRow[]> = {
+  off: [
+    { id: "dr_emis_overdue", title: "EMIs overdue" },
+    { id: "dr_unreachable", title: "Customer unreachable" },
+    { id: "dr_moved_out_of_city", title: "Moved out of city" },
+    { id: "dr_other", title: "Other" },
+  ],
+  on: [
+    { id: "dr_payment_received", title: "Payment received" },
+    { id: "dr_other", title: "Other" },
+  ],
+};
+const RISK_EMOJI: Record<string, string> = { critical: "🔴", warning: "🟠", info: "🔵", ok: "🟢" };
+
+async function showBatteries(session: SessionRow, dealer: ActiveDealer): Promise<void> {
+  const { batteryMonitoring } = await import("@/lib/other-finance/battery");
+  const view = await batteryMonitoring(dealer.dealerCode);
+  if (view.rows.length === 0) {
+    await reply(session, "🔋 No batteries to monitor yet — dispatched Other Finance files appear here for their access period.");
+    return await showOtherFinanceMenu(session, dealer);
+  }
+  await setOf(session, null);
+  await setSession(session.id, { current_state: DC_OF_BATT });
+  const t = view.tiles;
+  const head = `🔋 *Battery Monitoring* (${t.total})\n${t.critical ? `🔴 Critical: *${t.critical}*  ` : ""}${t.warning ? `🟠 Warning: *${t.warning}*  ` : ""}${t.switched_off ? `🔌 Off: *${t.switched_off}*` : ""}`.trim();
+  const rows: ListRow[] = view.rows.slice(0, 10).map((r) => ({
+    id: `ofb_${r.plan_id}`,
+    title: `${RISK_EMOJI[r.risk] ?? ""} ${r.customer}`.slice(0, 24),
+    description: `${r.battery.soc_pct != null ? `${Math.round(r.battery.soc_pct)}%` : "—"} · ${r.battery.freshness_cell} · ${r.emi_label}`.slice(0, 72),
+  }));
+  await replyList(session, `${head}\n\nTap a battery to see it.`, "Batteries", rows);
+}
+
+async function showBattery(session: SessionRow, dealer: ActiveDealer, planId: string): Promise<void> {
+  const { requirePlan, assertPlanDealer } = await import("@/lib/other-finance/files");
+  const { batterySnapshot } = await import("@/lib/other-finance/battery");
+  const { deviceContext, eligibilityOf } = await import("@/lib/other-finance/device-requests");
+  const { accessState } = await import("@/lib/other-finance/access-rules");
+  const plan = await requirePlan(planId);
+  assertPlanDealer(plan, dealer.dealerCode);
+  const access = accessState(plan);
+  const c = await deviceContext(plan.id);
+  if (access.read_only) {
+    await reply(session, `🔒 *${c.customer}* — access period ended ${access.until ? fmtDate(access.until) : ""}. Battery view is off; EMI recording continues. Renew from the web file page.`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    return;
+  }
+  const b = await batterySnapshot(plan, { full: false, logOpen: { userId: dealer.uploaderId, role: "dealer_whatsapp" } });
+  const lines = [
+    `🔋 *${c.customer}* — ${b.serial ?? plan.file_no}${b.model ? ` (${b.model})` : ""}`,
+    `Charge: *${b.soc_pct != null ? `${Math.round(b.soc_pct)}%` : "—"}* · Health: *${b.soh_pct != null ? `${Math.round(b.soh_pct)}%` : "—"}*${b.temp_c != null ? ` · ${Math.round(b.temp_c)} °C` : ""}`,
+    `Last seen: ${b.freshness_cell}${b.has_device ? "" : " (no IoT device linked)"}`,
+    b.position_visible && b.location ? `📍 https://maps.google.com/?q=${b.location.lat},${b.location.lng}` : b.position_visible ? "📍 No GPS fix" : "📍 Position hidden (registered to another dealer)",
+    `Power: *${b.immobiliser.state === "off" ? "Switched off" : "On"}*`,
+    b.alerts.length ? `⚠️ ${b.alerts.map((a) => a.label).join(" · ")}` : "✅ No alerts",
+    `EMI: ${c.overdue_days > 0 ? `🔴 overdue ${c.overdue_days} d` : "on time"} · outstanding ${rupees(c.outstanding)}`,
+    c.open_request ? `🔌 Switch-${c.open_request.type} request: ${c.open_request.status === "raised" ? "with Sales Head" : c.open_request.status}` : null,
+  ].filter(Boolean);
+  const buttons: ReplyButton[] = [];
+  if (!isSalesperson(dealer)) {
+    if (eligibilityOf("off", c).allowed) buttons.push({ id: `ofdoff_${plan.id}`, title: "Request switch-off" });
+    else if (eligibilityOf("on", c).allowed) buttons.push({ id: `ofdon_${plan.id}`, title: "Request switch-on" });
+    if (plan.status === "active") buttons.push({ id: `ofemi_${plan.id}`, title: "Record EMI" });
+  }
+  buttons.push({ id: "of_batt", title: "Batteries" });
+  await setOf(session, { planId: plan.id, fileNo: plan.file_no, customer: c.customer });
+  await setSession(session.id, { current_state: DC_OF_BATT });
+  await reply(session, lines.join("\n"), buttons.slice(0, 3));
+}
+
+async function onBatteries(session: SessionRow, event: InboundEvent, dealer: ActiveDealer): Promise<void> {
+  const id = txt(event);
+  if (isMenuWord(id)) return await backToMain(session, dealer);
+  if (id === "of_batt") return await showBatteries(session, dealer);
+  if (id === "of_menu") return await showOtherFinanceMenu(session, dealer);
+  let m = /^ofb_(.+)$/.exec(id);
+  if (m) return await showBattery(session, dealer, m[1]);
+  m = /^ofemi_(.+)$/.exec(id);
+  if (m) return isSalesperson(dealer) ? await denySalesperson(session, dealer) : await startEmiAmount(session, dealer, m[1]);
+  m = /^ofdoff_(.+)$/.exec(id);
+  if (m) return await startDeviceRequest(session, dealer, m[1], "off");
+  m = /^ofdon_(.+)$/.exec(id);
+  if (m) return await startDeviceRequest(session, dealer, m[1], "on");
+  await showBatteries(session, dealer);
+}
+
+async function startDeviceRequest(session: SessionRow, dealer: ActiveDealer, planId: string, type: "off" | "on"): Promise<void> {
+  if (isSalesperson(dealer)) return await denySalesperson(session, dealer);
+  const { requirePlan, assertPlanDealer } = await import("@/lib/other-finance/files");
+  const { deviceContext, eligibilityOf } = await import("@/lib/other-finance/device-requests");
+  const plan = await requirePlan(planId);
+  assertPlanDealer(plan, dealer.dealerCode);
+  const c = await deviceContext(plan.id);
+  const e = eligibilityOf(type, c);
+  if (!e.allowed) {
+    await reply(session, `⚠️ ${e.reasons.join(" ")}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await setSession(session.id, { current_state: DC_OF_BATT });
+    return;
+  }
+  await setOf(session, { planId: plan.id, fileNo: plan.file_no, customer: c.customer, devType: type, devReason: undefined });
+  await setSession(session.id, { current_state: DC_OF_DEV_REASON });
+  const ev = type === "off" ? `EMI overdue *${c.overdue_days} d* · outstanding *${rupees(c.outstanding)}*${c.last_payment ? ` · last paid ${rupees(c.last_payment.amount)} on ${fmtDate(c.last_payment.paid_on)}` : ""}` : `Battery is switched off${c.last_payment ? ` · last paid ${rupees(c.last_payment.amount)} on ${fmtDate(c.last_payment.paid_on)}` : ""}`;
+  await replyList(session, `🔌 *Request switch-${type}* — ${c.customer}\n${ev}\n\nThe Sales Head decides; the customer is told first. Why?`, "Reason", DEV_REASON_ROWS[type]);
+}
+
+async function onDeviceReason(session: SessionRow, event: InboundEvent, dealer: ActiveDealer): Promise<void> {
+  const id = txt(event);
+  if (isMenuWord(id)) return await backToMain(session, dealer);
+  const of = await ofCtx(session);
+  if (!of.planId || !of.devType) return await showBatteries(session, dealer);
+  const m = /^dr_(.+)$/.exec(id);
+  const allowed = DEV_REASON_ROWS[of.devType].map((r) => r.id.slice(3));
+  if (!m || !allowed.includes(m[1])) {
+    await replyList(session, "Please tap a reason from the list.", "Reason", DEV_REASON_ROWS[of.devType]);
+    return;
+  }
+  await setOf(session, { devReason: m[1] });
+  if (of.devType === "on") return await submitDeviceRequest(session, dealer, true);
+  await setSession(session.id, { current_state: DC_OF_DEV_CONFIRM });
+  await reply(
+    session,
+    `Before we send this to the Sales Head: have you asked *${of.customer}* to pay and told them the battery may be switched off?\n\nOn approval the customer gets this notice first:\n_"…has requested a switch-off. Pay ${dealer.dealerName ?? "the dealer"} today to keep the battery running."_`,
+    [{ id: "dev_yes", title: "Yes, I told them" }, { id: "dev_no", title: "Not yet" }],
+  );
+}
+
+async function onDeviceConfirm(session: SessionRow, event: InboundEvent, dealer: ActiveDealer): Promise<void> {
+  const id = txt(event);
+  if (isMenuWord(id)) return await backToMain(session, dealer);
+  if (id === "dev_yes" || /^(yes|y|haan|ha|ok)$/i.test(id)) return await submitDeviceRequest(session, dealer, true);
+  if (id === "dev_no" || /^(no|n|nahi)$/i.test(id)) {
+    await setOf(session, { devType: undefined, devReason: undefined });
+    await reply(session, "Please call the customer first — a switch-off request needs the customer told. Nothing was sent.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    await setSession(session.id, { current_state: DC_OF_BATT });
+    return;
+  }
+  await reply(session, "Please tap *Yes, I told them* or *Not yet*.", [{ id: "dev_yes", title: "Yes, I told them" }, { id: "dev_no", title: "Not yet" }]);
+}
+
+async function submitDeviceRequest(session: SessionRow, dealer: ActiveDealer, told: boolean): Promise<void> {
+  const of = await ofCtx(session);
+  if (!of.planId || !of.devType || !of.devReason) return await showBatteries(session, dealer);
+  try {
+    const { raiseRequest } = await import("@/lib/other-finance/device-requests");
+    const { expiryLabel } = await import("@/lib/other-finance/device-rules");
+    const { request } = await raiseRequest(of.planId, {
+      dealerCode: dealer.dealerCode,
+      type: of.devType,
+      reason: of.devReason as "emis_overdue",
+      toldCustomer: told,
+      by: dealer.uploaderId,
+      via: "whatsapp",
+    });
+    await setOf(session, { devType: undefined, devReason: undefined });
+    await reply(session, `✅ *Switch-${request.type} request sent* to the Sales Head for ${of.customer}. We'll message you the result. ${expiryLabel(request.expires_at)}.`, [{ id: "of_devreq", title: "Device requests" }, { id: "of_menu", title: "Other Finance" }]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not send the request.";
+    await reply(session, `⚠️ ${msg}`, [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+  }
+  await setSession(session.id, { current_state: DC_OF_DEV_LIST });
+}
+
+async function showDeviceRequests(session: SessionRow, dealer: ActiveDealer): Promise<void> {
+  const { listForDealer } = await import("@/lib/other-finance/device-requests");
+  const { STATUS_LABEL } = await import("@/lib/other-finance/device-rules");
+  const rows = await listForDealer(dealer.dealerCode, { limit: 8 });
+  await setSession(session.id, { current_state: DC_OF_DEV_LIST });
+  if (rows.length === 0) {
+    await reply(session, "🔌 No device requests yet. Open *Battery Monitoring*, pick a battery and tap *Request switch-off* when an EMI is overdue.", [{ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" }]);
+    return;
+  }
+  const lines = rows.map((r) => `• ${r.type === "off" ? "🔌" : "🔋"} *${r.customer}* — switch-${r.type} · ${STATUS_LABEL[r.status as keyof typeof STATUS_LABEL] ?? r.status}${r.status === "raised" ? ` (${fmtDate(r.expires_at)})` : ""}`);
+  const open = rows.find((r) => r.status === "raised");
+  const buttons: ReplyButton[] = [];
+  if (open && !isSalesperson(dealer)) buttons.push({ id: `ofdc_${open.id}`, title: "Cancel latest" });
+  buttons.push({ id: "of_batt", title: "Batteries" }, { id: "of_menu", title: "Other Finance" });
+  await reply(session, `🔌 *Device requests*\n\n${lines.join("\n")}`, buttons.slice(0, 3));
+}
+
+async function onDeviceList(session: SessionRow, event: InboundEvent, dealer: ActiveDealer): Promise<void> {
+  const id = txt(event);
+  if (isMenuWord(id)) return await backToMain(session, dealer);
+  if (id === "of_batt") return await showBatteries(session, dealer);
+  if (id === "of_menu") return await showOtherFinanceMenu(session, dealer);
+  if (id === "of_devreq") return await showDeviceRequests(session, dealer);
+  const m = /^ofdc_(.+)$/.exec(id);
+  if (m) {
+    if (isSalesperson(dealer)) return await denySalesperson(session, dealer);
+    try {
+      const { cancelRequest } = await import("@/lib/other-finance/device-requests");
+      await cancelRequest(m[1], dealer.dealerCode);
+      await reply(session, "Request cancelled.");
+    } catch (err) {
+      await reply(session, `⚠️ ${err instanceof Error ? err.message : "Could not cancel."}`);
+    }
+    return await showDeviceRequests(session, dealer);
+  }
+  await showDeviceRequests(session, dealer);
+}
+
 // ── Registration ─────────────────────────────────────────────────────────────
 
 registerLeadState(DC_OF_MENU, onMenu, { rerenderOnGreeting: false });
@@ -870,6 +1088,10 @@ registerLeadState(DC_OF_PLAN_RATE, onPlanRate);
 registerLeadState(DC_OF_PLAN_SUMMARY, onPlanSummary);
 registerLeadState(DC_OF_PLAN_OTP, onPlanOtp);
 registerLeadState(DC_OF_PLAN_DP, onPlanDp);
+registerLeadState(DC_OF_BATT, onBatteries);
+registerLeadState(DC_OF_DEV_REASON, onDeviceReason);
+registerLeadState(DC_OF_DEV_CONFIRM, onDeviceConfirm);
+registerLeadState(DC_OF_DEV_LIST, onDeviceList);
 
 // Pushed buttons (notify.ts): enter the plan / later / recharge.
 registerLeadAction("ofp_plan", async (session, _event, dealer, leadId) => {
@@ -890,4 +1112,18 @@ registerLeadAction("ofp_rchg", async (session, _event, dealer) => {
   if (isSalesperson(dealer)) return await denySalesperson(session, dealer);
   await setSession(session.id, { current_state: DC_OF_RCHG_AMT });
   await replyList(session, "💳 *Recharge the wallet*\n\nHow much would you like to add?", "Amount", RECHARGE_ROWS);
+});
+// E-405 Phase 2 — pushed after an approved switch-off: "Record EMI" / "Request switch-on".
+registerLeadAction("ofp_emi", async (session, _event, dealer, leadId) => {
+  if (isSalesperson(dealer)) return await denySalesperson(session, dealer);
+  const { getPlanByLead } = await import("@/lib/other-finance/files");
+  const plan = await getPlanByLead(leadId);
+  if (!plan) return await reply(session, "That file is no longer open.");
+  await startEmiAmount(session, dealer, plan.id);
+});
+registerLeadAction("ofp_devon", async (session, _event, dealer, leadId) => {
+  const { getPlanByLead } = await import("@/lib/other-finance/files");
+  const plan = await getPlanByLead(leadId);
+  if (!plan) return await reply(session, "That file is no longer open.");
+  await startDeviceRequest(session, dealer, plan.id, "on");
 });

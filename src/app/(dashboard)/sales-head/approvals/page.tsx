@@ -34,12 +34,20 @@ export default async function SalesHeadApprovalsPage() {
                     <h1 className="text-3xl font-black text-gray-900">Level 1 Approvals</h1>
                     <p className="text-sm text-gray-500 mt-1 uppercase tracking-widest font-bold">Sales Head - Deal & Order Approvals</p>
                 </div>
-                <Link
-                    href="/sales-head/approvals/nbfc"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-bold hover:bg-amber-100"
-                >
-                    NBFC immobilisation requests <ArrowRight className="w-4 h-4" />
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                    <Link
+                        href="/admin/other-finance/device-requests"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold hover:bg-rose-100"
+                    >
+                        Dealer battery switch-off requests <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <Link
+                        href="/sales-head/approvals/nbfc"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-bold hover:bg-amber-100"
+                    >
+                        NBFC immobilisation requests <ArrowRight className="w-4 h-4" />
+                    </Link>
+                </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">

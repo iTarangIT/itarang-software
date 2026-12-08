@@ -54,3 +54,109 @@ export async function sendEmiReminderToCustomer(plan: PlanRow, inst: { seq: numb
     return "failed";
   }
 }
+
+// ── E-405 — generic customer notice + log (device notices, reminders) ────────
+
+import { otherFinanceCustomerMessages } from "@/lib/db/schema";
+
+export type CustomerChannelResult = "sent" | "failed" | "skipped";
+export interface NoticeChannels { sms: CustomerChannelResult; whatsapp: CustomerChannelResult }
+
+/** Append one row per channel; the unique dedupe key makes a retried send a no-op. */
+export async function logCustomerMessage(row: {
+  plan: Pick<PlanRow, "id" | "lead_id" | "dealer_code">;
+  installmentId?: string | null;
+  kind: string;
+  channel: "sms" | "whatsapp";
+  dedupeKey: string;
+  phone: string | null;
+  body: string;
+  status: CustomerChannelResult;
+  error?: string | null;
+  providerId?: string | null;
+}): Promise<boolean> {
+  const inserted = await db
+    .insert(otherFinanceCustomerMessages)
+    .values({
+      plan_id: row.plan.id,
+      lead_id: row.plan.lead_id,
+      dealer_code: row.plan.dealer_code,
+      installment_id: row.installmentId ?? null,
+      kind: row.kind,
+      channel: row.channel,
+      dedupe_key: row.dedupeKey,
+      phone: row.phone,
+      body: row.body,
+      status: row.status,
+      error: row.error ?? null,
+      provider_id: row.providerId ?? null,
+    })
+    .onConflictDoNothing({ target: otherFinanceCustomerMessages.dedupe_key })
+    .returning({ id: otherFinanceCustomerMessages.id });
+  return inserted.length > 0;
+}
+
+/** Has this exact (anchor, kind, channel) already gone out? */
+export async function alreadySent(dedupeKey: string): Promise<boolean> {
+  const [r] = await db.select({ id: otherFinanceCustomerMessages.id }).from(otherFinanceCustomerMessages).where(eq(otherFinanceCustomerMessages.dedupe_key, dedupeKey)).limit(1);
+  return !!r;
+}
+
+/**
+ * Plain-text notice to the CUSTOMER on WhatsApp (their lead chat, template
+ * nudge when the window is closed) and SMS (MSG91 Flow when
+ * OTHER_FINANCE_NOTICE_SMS_FLOW_ID is set — variables: text, dealer).
+ * Best-effort; both channels are logged with their outcome.
+ */
+export async function sendCustomerNotice(
+  plan: PlanRow,
+  n: { kind: string; body: string; dedupeKey: string; installmentId?: string | null; channels?: { sms?: boolean; whatsapp?: boolean } },
+): Promise<NoticeChannels> {
+  const want = { sms: n.channels?.sms ?? true, whatsapp: n.channels?.whatsapp ?? true };
+  const { phone, name } = await customerPhone(plan.lead_id);
+  const out: NoticeChannels = { sms: "skipped", whatsapp: "skipped" };
+  if (want.whatsapp) {
+    const key = `${n.dedupeKey}|whatsapp`;
+    if (!(await alreadySent(key))) {
+      let status: CustomerChannelResult = "skipped";
+      let error: string | null = null;
+      try {
+        const { pushToLeadCustomer } = await import("@/lib/whatsapp/lead-push");
+        const r = await pushToLeadCustomer(plan.lead_id, { prompt: { kind: "text", body: n.body }, nudge: { template: "lead_action", params: [name, plan.file_no, "a message about your battery"] } });
+        status = r === "none" ? "skipped" : "sent";
+        if (r === "none") error = "no WhatsApp chat / phone";
+      } catch (err) {
+        status = "failed";
+        error = err instanceof Error ? err.message : String(err);
+      }
+      await logCustomerMessage({ plan, installmentId: n.installmentId, kind: n.kind, channel: "whatsapp", dedupeKey: key, phone, body: n.body, status, error });
+      out.whatsapp = status;
+    }
+  }
+  if (want.sms) {
+    const key = `${n.dedupeKey}|sms`;
+    if (!(await alreadySent(key))) {
+      const flow = process.env.OTHER_FINANCE_NOTICE_SMS_FLOW_ID?.trim();
+      let status: CustomerChannelResult = "skipped";
+      let error: string | null = null;
+      let providerId: string | null = null;
+      if (flow && phone) {
+        try {
+          const { sendMsg91Flow } = await import("@/lib/msg91");
+          const r = await sendMsg91Flow({ mobile_number: phone, template_id: flow, variables: { text: n.body, dealer: plan.dealer_code } });
+          status = r.success ? "sent" : r.skipped ? "skipped" : "failed";
+          error = r.error ?? null;
+          providerId = r.messageId ?? null;
+        } catch (err) {
+          status = "failed";
+          error = err instanceof Error ? err.message : String(err);
+        }
+      } else error = !phone ? "no phone" : "no DLT flow id (OTHER_FINANCE_NOTICE_SMS_FLOW_ID)";
+      await logCustomerMessage({ plan, installmentId: n.installmentId, kind: n.kind, channel: "sms", dedupeKey: key, phone, body: n.body, status, error, providerId });
+      out.sms = status;
+    }
+  }
+  return out;
+}
+
+export { customerPhone };

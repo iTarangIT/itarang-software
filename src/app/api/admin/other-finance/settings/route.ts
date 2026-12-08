@@ -23,6 +23,12 @@ export const PUT = ofRoute(async (req: Request) => {
       refund_days_after_dispatch: z.coerce.number().int().min(0).max(90).optional(),
       recharge_min: z.coerce.number().int().min(1).max(100000).optional(),
       report_rerun_days: z.coerce.number().int().min(0).max(365).optional(),
+      // E-405
+      gst_pct: z.coerce.number().min(0).max(28).optional(),
+      renewal_charge: z.coerce.number().min(0).max(5000).optional(),
+      device_request_expiry_hours: z.coerce.number().int().min(1).max(168).optional(),
+      notice_helpline: z.string().trim().max(40).optional(),
+      low_charge_pct: z.coerce.number().int().min(0).max(100).optional(),
     })
     .parse(await readJson(req));
   return ok({ prices: await setOtherFinancePrices(patch) });

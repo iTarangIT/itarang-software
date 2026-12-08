@@ -108,6 +108,7 @@ export async function recordPayment(planId: string, args: RecordArgs) {
   });
 
   void notifyPaymentRecorded(plan, { amount, summary: result.alloc.summary, channel: args.channel });
+  void import("./reminders").then((m) => m.sendReceivedForPayment(plan, result.payment.id)).catch(() => undefined);
   const { closeIfPaid } = await import("./lifecycle");
   const closed = await closeIfPaid(planId);
   return { payment: result.payment, allocation: result.alloc, closed };

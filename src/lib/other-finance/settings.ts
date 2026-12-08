@@ -73,6 +73,8 @@ export async function getDealerConfig(dealerCode: string): Promise<DealerConfigR
     access_months: null,
     min_credit_score: null,
     required_docs: null,
+    reminder_settings: null,
+    alert_prefs: null,
     updated_by: null,
     created_at: now,
     updated_at: now,
@@ -90,6 +92,23 @@ export interface DealerConfigPatch {
   access_months?: number | null;
   min_credit_score?: number | null;
   required_docs?: string[] | null;
+  /** E-405 — reminder channels + kinds; null = defaults (SMS on, WhatsApp on, every kind). */
+  reminder_settings?: ReminderSettings | null;
+  /** E-405 — which battery alerts reach the dealer; null = defaults (offline + out of city on). */
+  alert_prefs?: AlertPrefs | null;
+}
+
+export interface ReminderSettings { sms: boolean; whatsapp: boolean; kinds: string[] }
+export interface AlertPrefs { offline: boolean; out_of_city: boolean; deep_discharge: boolean; over_temp: boolean; health: boolean }
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = { sms: true, whatsapp: true, kinds: ["due_3d", "due_today", "overdue_1", "overdue_3", "overdue_7", "received"] };
+export const DEFAULT_ALERT_PREFS: AlertPrefs = { offline: true, out_of_city: true, deep_discharge: false, over_temp: false, health: false };
+export function reminderSettingsOf(cfg: { reminder_settings?: unknown } | null | undefined): ReminderSettings {
+  const r = (cfg?.reminder_settings ?? {}) as Partial<ReminderSettings>;
+  return { sms: r.sms ?? DEFAULT_REMINDER_SETTINGS.sms, whatsapp: r.whatsapp ?? DEFAULT_REMINDER_SETTINGS.whatsapp, kinds: Array.isArray(r.kinds) ? r.kinds.filter((k) => typeof k === "string") : DEFAULT_REMINDER_SETTINGS.kinds };
+}
+export function alertPrefsOf(cfg: { alert_prefs?: unknown } | null | undefined): AlertPrefs {
+  const r = (cfg?.alert_prefs ?? {}) as Partial<AlertPrefs>;
+  return { ...DEFAULT_ALERT_PREFS, ...Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === "boolean")) } as AlertPrefs;
 }
 
 export async function setDealerConfig(
@@ -113,6 +132,8 @@ export async function setDealerConfig(
     access_months: toInt(patch.access_months),
     min_credit_score: toInt(patch.min_credit_score),
     required_docs: patch.required_docs === undefined ? undefined : patch.required_docs,
+    reminder_settings: patch.reminder_settings === undefined ? undefined : patch.reminder_settings,
+    alert_prefs: patch.alert_prefs === undefined ? undefined : patch.alert_prefs,
     updated_by: updatedBy,
     updated_at: now,
   };

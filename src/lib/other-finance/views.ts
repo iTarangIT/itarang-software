@@ -9,6 +9,7 @@ import { creditReportBlockers } from "./credit-report";
 import { getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
 import { hasFullAccess } from "./plan-rules";
 import { ageRows, progressOf, type AgedRow, type FileProgress, type InstallmentRow, type PaymentRow } from "./payments";
+import { accessState, type AccessState } from "./access-rules";
 import { effectivePrices, getDealerConfig, type EffectivePrices } from "./settings";
 import { getOrCreateDealerWallet, n, walletSummary, type WalletSummary } from "./wallet";
 
@@ -178,6 +179,10 @@ export interface FileDetail {
   wallet_balance: number;
   blockers: Array<{ code: string; message: string }>;
   condition: { text: string; min_down_pct?: number | null; max_tenure?: number | null; max_loan?: number | null } | null;
+  /** E-405 — access period state (read-only after 12 months) and the open device request, if any. */
+  access: AccessState;
+  open_device_request: { id: string; type: string; status: string; expires_at: Date; created_at: Date } | null;
+  immobilised: boolean;
 }
 
 export async function fileDetail(planId: string): Promise<FileDetail> {
@@ -191,6 +196,9 @@ export async function fileDetail(planId: string): Promise<FileDetail> {
     effectivePrices(plan.dealer_code),
     getOrCreateDealerWallet(plan.dealer_code),
   ]);
+  const openReq = ["active", "closed"].includes(plan.status)
+    ? await import("./device-requests").then((m) => m.openRequestFor(planId)).catch(() => null)
+    : null;
   let blockers: Array<{ code: string; message: string }> = [];
   if (verification && !["approved", "rejected", "active", "closed", "cancelled"].includes(plan.status)) {
     const { isConsentCompleted } = await import("@/lib/kyc/admin-workflow");
@@ -208,5 +216,8 @@ export async function fileDetail(planId: string): Promise<FileDetail> {
     wallet_balance: n(wallet.balance),
     blockers,
     condition: (plan.condition as FileDetail["condition"]) ?? null,
+    access: accessState(plan),
+    open_device_request: openReq ? { id: openReq.id, type: openReq.type, status: openReq.status, expires_at: openReq.expires_at, created_at: openReq.created_at } : null,
+    immobilised: !!(plan.immobilised_at && (!plan.mobilised_at || plan.immobilised_at > plan.mobilised_at)),
   };
 }

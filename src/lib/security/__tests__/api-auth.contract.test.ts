@@ -33,6 +33,7 @@ const SESSION_CHECK = new RegExp(
   [
     String.raw`\brequire[A-Z]\w*\s*\(`, // requireRole, requireAuth, requireLeadAccess, requireNbfcAccess, …
     String.raw`\bguardApi\s*\(`,
+    String.raw`\b(dealerCaller|adminCaller)\s*\(`, // Other Finance: src/lib/other-finance/api.ts — both call requireRole
     String.raw`\bgetSessionUser\s*\(`,
     String.raw`\bresolve\w*Actor\s*\(`,
     String.raw`\bgetAuthenticatedAppUser\s*\(`,
