@@ -12,7 +12,7 @@ import { AlertTriangle, CheckCircle2, Clock, FileText, Landmark, RefreshCw, Rota
 import { toast } from "sonner";
 import { api, Btn, dmy, dmyt, Field, inputCls, inr, ScoreRing, StatusChip } from "./admin-ui";
 
-type DocResult = { doc_type: string; label: string; status: "ok" | "missing" | "skipped" | "failed" | "pending"; reason?: string | null };
+type DocResult = { doc_type: string; label: string; status: "verified" | "ok" | "missing" | "skipped" | "failed" | "pending"; reason?: string | null };
 type Blocker = { code: string; message: string };
 type Aged = {
   id: string; seq: number; due_date: string; amount: string; amount_paid: string; status: string; paid_at: string | null;
@@ -43,8 +43,10 @@ type Detail = {
 const DECIDABLE = new Set(["needs_decision", "report_pending", "document_requested", "checks_pending", "waiting_wallet"]);
 const DECISION_LABEL: Record<string, string> = { approved: "Approved", approved_with_condition: "Approved with a condition", ask_document: "Document requested", rejected: "Rejected" };
 
+const DOC_STATUS_LABEL: Record<string, string> = { verified: "verified", ok: "received", missing: "missing", skipped: "skipped", failed: "failed", pending: "received — verification pending" };
+
 const docIcon = (s: DocResult["status"]) =>
-  s === "ok" ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : s === "skipped" ? <Clock className="h-4 w-4 text-gray-400" /> : s === "pending" ? <Clock className="h-4 w-4 text-blue-500" /> : <XCircle className="h-4 w-4 text-red-500" />;
+  s === "verified" || s === "ok" ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : s === "skipped" ? <Clock className="h-4 w-4 text-gray-400" /> : s === "pending" ? <Clock className="h-4 w-4 text-blue-500" /> : <XCircle className="h-4 w-4 text-red-500" />;
 
 export default function OtherFinancePanel({ leadId, className = "" }: { leadId: string; className?: string }) {
   const [planId, setPlanId] = useState<string | null | undefined>(undefined);
@@ -160,6 +162,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
               {v?.credit_report_error && <p className="mt-1 rounded-lg bg-red-50 px-2 py-1 text-red-700">{v.credit_report_error}</p>}
               <p className="mt-1 text-gray-400">Minimum score {d.prices.min_credit_score} · processing charge {inr(d.prices.processing_charge)} on a successful pull</p>
               {v?.results_ready_at && <p className="text-gray-400">Results ready {dmyt(v.results_ready_at)}</p>}
+              {v?.credit_report_status === "done" && <a href={`/api/admin/other-finance/files/${planId}/credit-report`} className="mt-1 inline-block font-semibold text-blue-700 hover:underline">Download credit report (PDF)</a>}
             </div>
           </div>
 
@@ -169,7 +172,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
               <li key={doc.doc_type} className="flex items-start gap-2 text-xs">
                 {docIcon(doc.status)}
                 <span className="font-semibold text-gray-800">{doc.label}</span>
-                <span className="text-gray-400">{doc.status}{doc.reason ? ` — ${doc.reason}` : ""}</span>
+                <span className={doc.status === "verified" ? "text-emerald-700" : doc.status === "ok" ? "text-emerald-600" : doc.status === "missing" || doc.status === "failed" ? "text-red-600" : "text-gray-400"}>{DOC_STATUS_LABEL[doc.status] ?? doc.status}{doc.reason ? ` — ${doc.reason}` : ""}</span>
               </li>
             ))}
           </ul>
@@ -222,7 +225,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
               {v.decision_reason && <p className="mt-2 text-xs text-gray-700"><strong>Reason:</strong> {v.decision_reason}</p>}
             </div>
           ) : (
-            <p className="text-xs text-gray-400">{d.plan.status === "needs_decision" ? "Results are in — your call." : "No decision yet."}</p>
+            <p className="text-xs text-gray-400">{d.plan.status === "needs_decision" ? "Results are in — a document or the score needs a human look. Clean files approve automatically." : "No decision yet."}</p>
           )}
 
           {DECIDABLE.has(d.plan.status) && (
