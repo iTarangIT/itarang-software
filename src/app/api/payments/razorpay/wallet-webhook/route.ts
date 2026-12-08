@@ -114,6 +114,53 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: "ok", mandate: mandateStatus });
     }
 
+    // ── E-404 Other Finance: a DEALER wallet recharge (Checkout order or payment
+    // link carrying notes.itarang_purpose = "dealer_wallet"). Verified here,
+    // credited idempotently on the payment id, then every file of that dealer
+    // that was waiting on the wallet moves on.
+    if (eventName === "payment.captured" || eventName === "payment_link.paid" || eventName === "order.paid") {
+      const payload = asObj((event as Json).payload);
+      const paymentEntity = asObj(asObj(payload.payment).entity);
+      const linkEntity = asObj(asObj(payload.payment_link).entity);
+      const orderEntity = asObj(asObj(payload.order).entity);
+      const notes = { ...asObj(orderEntity.notes), ...asObj(linkEntity.notes), ...asObj(paymentEntity.notes) };
+      if (asStr(notes.itarang_purpose) === "dealer_wallet") {
+        try {
+          if (!verifyWebhookSignature(body, signature)) {
+            return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+          }
+        } catch {
+          return NextResponse.json({ error: "Signature verification failed" }, { status: 401 });
+        }
+        const dealerCode = asStr(notes.itarang_dealer_code);
+        const paymentId = asStr(paymentEntity.id);
+        const amountPaise = Number(paymentEntity.amount ?? linkEntity.amount_paid ?? orderEntity.amount_paid ?? 0);
+        const status = asStr(paymentEntity.status) ?? asStr(linkEntity.status) ?? eventName;
+        if (!dealerCode || !paymentId || !(amountPaise > 0)) {
+          return NextResponse.json({ status: "ignored", reason: "dealer wallet event without dealer / payment / amount" });
+        }
+        const { creditDealerInflow } = await import("@/lib/other-finance/wallet");
+        const credit = await creditDealerInflow({
+          dealerCode,
+          providerName: "razorpay",
+          providerEventId: paymentId,
+          amount: amountPaise / 100,
+          rawStatus: status,
+          raw: event,
+          description: `Wallet recharge ₹${(amountPaise / 100).toLocaleString("en-IN")} (Razorpay ${paymentId})`,
+        });
+        let advanced = 0;
+        if (credit.credited) {
+          const { advanceWaitingFiles } = await import("@/lib/other-finance/files");
+          const moved = await advanceWaitingFiles(dealerCode);
+          advanced = moved.length;
+          const { notifyRechargeReceived } = await import("@/lib/other-finance/notify");
+          void notifyRechargeReceived(dealerCode, amountPaise / 100, credit.balance_after, moved.find((m) => m.plan)?.plan.lead_id ?? null);
+        }
+        return NextResponse.json({ status: "ok", wallet: "dealer", credited: credit.credited, idempotent: credit.idempotent, advanced });
+      }
+    }
+
     // ── Inflow (top-up) events: delegate parsing to the funds provider ──────────
     const provider = await getWalletFundsProvider();
     const headers: Record<string, string> = { "x-razorpay-signature": signature };

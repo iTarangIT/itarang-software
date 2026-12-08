@@ -715,6 +715,10 @@ export async function middleware(request: NextRequest) {
     // with the Sales Head and the CEO.
     "/admin/dealer-verification": [...DEALER_VALIDATION_PAGE_ROLES],
     "/admin/kyc-review": ["admin", "sales_head", "business_head", "ceo"],
+    // E-404 Other Finance (7 Dec 2026): dealer wallets, per-dealer switches, EMI
+    // book and the price settings. Same people as the KYC-review decision.
+    "/admin/other-finance": ["admin", "sales_head", "ceo"],
+    "/admin/settings/other-finance": ["admin", "sales_head", "ceo"],
     // NBFC onboarding (BRD §6.0): sales_head submits, CEO approves. Admin and
     // business_head also need read access for support and oversight. The
     // /api/admin/nbfc/* routes still gate writes per role; this just allows

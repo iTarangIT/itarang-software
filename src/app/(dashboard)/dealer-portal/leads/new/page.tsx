@@ -14,7 +14,7 @@ import {
     DigilockerKycButton,
 } from '@/components/dealer-portal/lead-wizard/shared';
 import {
-    INTEREST_LEVELS, PAYMENT_METHODS, VEHICLE_OWNERSHIP_OPTIONS,
+    INTEREST_LEVELS, PAYMENT_METHODS, OTHER_FINANCE_PAYMENT_METHOD, VEHICLE_OWNERSHIP_OPTIONS,
     VEHICLE_CATEGORIES, isFinanceMethod, isCashMethod,
 } from '@/components/dealer-portal/lead-wizard/constants';
 import ProductSelector, {
@@ -47,7 +47,7 @@ const emptyFormData = {
     vehicle_owner_name: '',
     vehicle_owner_phone: '',
     interest_level: 'hot',
-    payment_method: 'other_finance',
+    payment_method: 'finance',
     asset_model: '',
     asset_model_label: '',
     is_vehicle_category: false,
@@ -111,6 +111,18 @@ function NewLeadWizardContent() {
 
     const [leadId, setLeadId] = useState<string | null>(null);
     const [referenceId, setReferenceId] = useState<string | null>(null);
+    // E-404 (7 Dec 2026) — "Other Finance" (the dealer finances the customer,
+    // iTarang verifies) is offered only to dealers iTarang has switched on.
+    const [otherFinanceEnabled, setOtherFinanceEnabled] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        fetch('/api/dealer/other-finance/eligibility', { cache: 'no-store' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(j => { if (alive) setOtherFinanceEnabled(Boolean(j?.data?.enabled)); })
+            .catch(() => { /* not enabled / not set up — keep the three usual options */ });
+        return () => { alive = false; };
+    }, []);
+    const paymentMethods = otherFinanceEnabled ? [...PAYMENT_METHODS, OTHER_FINANCE_PAYMENT_METHOD] : PAYMENT_METHODS;
     const [loading, setLoading] = useState(false);
     const [savingDraft, setSavingDraft] = useState(false);
     const [initLoading, setInitLoading] = useState(true);
@@ -1090,15 +1102,15 @@ function NewLeadWizardContent() {
                                     onChange={e => updateField('payment_method', e.target.value)}
                                     className="w-full h-11 px-4 pr-10 bg-white border-2 border-[#EBEBEB] rounded-xl outline-none appearance-none text-sm font-medium text-gray-900 focus:border-[#1D4ED8] transition-all"
                                 >
-                                    {PAYMENT_METHODS.map(pm => (
+                                    {paymentMethods.map(pm => (
                                         <option key={pm.value} value={pm.value}>{pm.label}</option>
                                     ))}
                                 </select>
                                 <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
                             </div>
 
-                            <div className="flex items-center gap-6 px-1">
-                                {PAYMENT_METHODS.map(pm => (
+                            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-1">
+                                {paymentMethods.map(pm => (
                                     <label key={pm.value} className="flex items-center gap-2 cursor-pointer">
                                         <input
                                             type="radio"

@@ -3391,6 +3391,8 @@ const DEALER_MENU_ROWS: ListRow[] = [
   // are working (and take one over), and a who-did-what timeline per lead.
   { id: "menu_team_leads", title: "🗂 Team Leads", description: "Leads your salespersons are working" },
   { id: "menu_history", title: "🕘 History", description: "Who did what on a lead" },
+  // E-404 — Other Finance: wallet, collections due, Record EMI, instalment files.
+  { id: "menu_other_finance", title: "💳 Other Finance", description: "Wallet, EMIs due, record a payment" },
   { id: "menu_help", title: "❓ Help", description: "Support & how it works" },
 ];
 
@@ -3559,7 +3561,7 @@ async function dispatchConsoleTurn(
   }
 }
 
-async function showDealerMenu(
+export async function showDealerMenu(
   session: SessionRow,
   dealer: ActiveDealer,
 ): Promise<void> {
@@ -3695,6 +3697,11 @@ async function onMenuChoice(
       if (isSalesperson(dealer)) return await showDealerMenu(session, dealer);
       const { showHistoryList } = await import("./history-flow");
       return await showHistoryList(session, dealer);
+    }
+    case "menu_other_finance": {
+      // E-404 — a salesperson sees collections + files only (no money steps).
+      const { showOtherFinanceMenu } = await import("./other-finance-flow");
+      return await showOtherFinanceMenu(session, dealer);
     }
     case "menu_help":
       await reply(session, consoleHelpText(dealer));
@@ -4244,6 +4251,16 @@ async function onLeadPayment(
   if (!paymentMethod) {
     await reply(session, paymentRetryPrompt(dealer), paymentButtons(dealer));
     return;
+  }
+  // E-404 — Other Finance (dealer-managed instalments) must be switched on for
+  // this dealer; the gate also tells them what the file will cost from the wallet.
+  if (paymentMethod === "other_finance") {
+    const { otherFinanceGate } = await import("./other-finance-flow");
+    const gate = await otherFinanceGate(session, dealer);
+    if (!gate.ok) {
+      await reply(session, paymentRetryPrompt(dealer), paymentButtons(dealer));
+      return;
+    }
   }
 
   const fresh = await loadSession(session.id);
@@ -6205,6 +6222,18 @@ async function finalizeLead(session: SessionRow): Promise<void> {
     await noticeDealerCheckSubmitted(lead.leadId);
   }
 
+  // E-404 — Other Finance: the file opens / moves on now that consent is in.
+  let otherFinanceLine: string | null = null;
+  if (lead.leadId && lead.paymentMethod === "other_finance") {
+    const dealerForOf =
+      (await resolveActiveDealer(await loadApplication(session.application_id)).catch(() => null)) ??
+      (await resolveCustomerFlowDealer(session).catch(() => null));
+    if (dealerForOf) {
+      const { afterLeadSubmitted } = await import("./other-finance-flow");
+      otherFinanceLine = await afterLeadSubmitted(dealerForOf, lead.leadId);
+    }
+  }
+
   const fresh = await loadSession(session.id);
   if (((fresh.context as Ctx)?.flow) === "customer") {
     return await finishCustomerFlow(
@@ -6223,6 +6252,7 @@ async function finalizeLead(session: SessionRow): Promise<void> {
     session,
     "🎉 *Lead submitted to iTarang for KYC review!*\n\n" +
       "The customer's documents, extracted details and signed consent have all been sent for verification.\n\n" +
+      (otherFinanceLine ? otherFinanceLine + "\n\n" : "") +
       "Send *menu* to create another lead.",
   );
 }
