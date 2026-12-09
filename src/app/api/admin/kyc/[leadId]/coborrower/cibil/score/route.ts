@@ -24,7 +24,27 @@ export async function POST(
 
     const { leadId } = await params;
 
+    // 9 Dec 2026 — Other/Self Finance: the dealer's wallet pays for the
+    // co-borrower's checks like the customer's — the report does not run while
+    // the wallet is short, and the first successful pull is charged once.
+    const { coBorrowerWalletGate, chargeCoBorrowerOnce } = await import("@/lib/other-finance/coborrower-charge");
+    const wallet = await coBorrowerWalletGate(leadId);
+    if (!wallet.ok) {
+      return NextResponse.json(
+        { success: false, error: { message: `Dealer wallet ₹${Math.round(wallet.balance)} is below the ₹${wallet.charge} co-borrower processing charge — the dealer must recharge before the co-borrower credit report can run.` } },
+        { status: 402 },
+      );
+    }
+
     const result = await executeCibilScore(leadId, { applicant: "co_borrower" });
+    let charged = 0;
+    if (result.success && wallet.applies) {
+      try {
+        charged = await chargeCoBorrowerOnce(leadId, appUser.id ?? null);
+      } catch (e) {
+        console.error("[Co-Borrower CIBIL Score] wallet charge failed:", e);
+      }
+    }
     // ID 201: the check, who ran it and its outcome in the file's KYC history.
     await recordStaffKycStep(leadId, appUser, "CIBIL score pulled (co-borrower)", { result });
 
@@ -32,6 +52,7 @@ export async function POST(
       {
         success: result.success,
         ...(result.data ? { data: result.data } : {}),
+        ...(charged ? { walletCharged: charged } : {}),
         ...(result.error ? { error: result.error } : {}),
       },
       result.status ? { status: result.status } : undefined,

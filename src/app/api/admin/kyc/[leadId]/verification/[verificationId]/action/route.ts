@@ -142,8 +142,13 @@ export async function POST(
       console.error("[Verification Card Action] Audit insert failed:", auditErr);
     }
 
-    // Update lead kyc_status when docs are requested
-    if (action === "request_more_docs") {
+    // Update lead kyc_status when docs are requested.
+    // 9 Dec 2026 — not for an optional Other/Self Finance co-borrower: asking for
+    // a co-borrower document must not pull the customer's file back.
+    const optionalCoBorrowerCard =
+      verification.applicant === "co_borrower" &&
+      (await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1))[0]?.pm === "other_finance";
+    if (action === "request_more_docs" && !optionalCoBorrowerCard) {
       await db
         .update(leads)
         .set({ kyc_status: "docs_requested", updated_at: now })

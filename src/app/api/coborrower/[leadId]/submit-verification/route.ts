@@ -22,6 +22,14 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ le
     if (!writer.ok) return writer.response;
     try {
         const { leadId } = await params;
+        // 9 Dec 2026 — Other/Self Finance: the dealer's wallet must cover the
+        // co-borrower's document verification (charged when iTarang's
+        // co-borrower credit report succeeds), like the customer's.
+        const { coBorrowerWalletGate } = await import("@/lib/other-finance/coborrower-charge");
+        const wallet = await coBorrowerWalletGate(leadId);
+        if (!wallet.ok) {
+            return NextResponse.json({ success: false, error: { message: wallet.message, code: "wallet_low" }, walletGate: wallet }, { status: 402 });
+        }
         const result = await submitCoBorrowerVerification(leadId);
         await recordKycMilestone(writer.actor, 'submitted the co-borrower KYC for verification');
         return NextResponse.json({ success: true, ...result });

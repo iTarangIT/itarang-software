@@ -106,9 +106,10 @@ export async function fileDocuments(leadId: string): Promise<{ documents: FileDo
       .where(eq(consentRecords.lead_id, leadId))
       .catch(() => []),
     db
-      .select({ type: kycVerifications.verification_type, status: kycVerifications.status, admin_action: kycVerifications.admin_action, failed_reason: kycVerifications.failed_reason, match_score: kycVerifications.match_score, completed_at: kycVerifications.completed_at, updated_at: kycVerifications.updated_at })
+      // 9 Dec 2026 — the optional co-borrower's checks too: the dealer sees every result iTarang runs.
+      .select({ type: kycVerifications.verification_type, applicant: kycVerifications.applicant, status: kycVerifications.status, admin_action: kycVerifications.admin_action, failed_reason: kycVerifications.failed_reason, match_score: kycVerifications.match_score, completed_at: kycVerifications.completed_at, updated_at: kycVerifications.updated_at })
       .from(kycVerifications)
-      .where(and(eq(kycVerifications.lead_id, leadId), sql`coalesce(${kycVerifications.applicant}, 'primary') = 'primary'`))
+      .where(and(eq(kycVerifications.lead_id, leadId), sql`coalesce(${kycVerifications.applicant}, 'primary') in ('primary', 'co_borrower')`))
       .orderBy(desc(kycVerifications.updated_at))
       .catch(() => []),
   ]);
@@ -152,8 +153,15 @@ export async function fileDocuments(leadId: string): Promise<{ documents: FileDo
   const cards: VerificationCardView[] = [];
   const seenCard = new Set<string>();
   for (const r of cardRows) {
-    const label = CARD_LABELS[r.type];
-    if (!label || seenCard.has(label)) continue;
+    const co = r.applicant === "co_borrower";
+    // Legacy co-borrower rows carry a coborrower_ prefix on the type.
+    const baseType = co && r.type.startsWith("coborrower_") ? r.type.slice("coborrower_".length) : r.type;
+    const base = CARD_LABELS[baseType];
+    if (!base) continue;
+    // An "initiating" co-borrower placeholder (written on submit) is not a check yet.
+    if (co && (r.status ?? "").toLowerCase() === "initiating" && !r.admin_action) continue;
+    const label = co ? `${base} (co-borrower)` : base;
+    if (seenCard.has(label)) continue;
     seenCard.add(label);
     const action = (r.admin_action ?? "").toLowerCase();
     const st = (r.status ?? "").toLowerCase();
@@ -164,13 +172,15 @@ export async function fileDocuments(leadId: string): Promise<{ documents: FileDo
       status === "failed"
         ? r.failed_reason ?? "Did not pass"
         : score != null && !isNaN(score)
-          ? r.type === "cibil"
+          ? baseType === "cibil"
             ? `Score ${Math.round(score)}`
             : `Match ${Math.round(score)}%`
           : null;
-    cards.push({ type: r.type, label, status, detail, at: r.completed_at ?? r.updated_at ?? null });
+    cards.push({ type: co ? `co_borrower_${baseType}` : baseType, label, status, detail, at: r.completed_at ?? r.updated_at ?? null });
   }
-  cards.sort((a, b) => CARD_ORDER.indexOf(a.type) - CARD_ORDER.indexOf(b.type));
+  // Customer cards first, then the co-borrower's, each in the usual order.
+  const rank = (t: string) => (t.startsWith("co_borrower_") ? 100 + CARD_ORDER.indexOf(t.slice("co_borrower_".length)) : CARD_ORDER.indexOf(t));
+  cards.sort((a, b) => rank(a.type) - rank(b.type));
   return { documents, cards };
 }
 
