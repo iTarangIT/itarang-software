@@ -24,7 +24,12 @@ import { enachMandates } from "@/lib/db/schema";
 import { resolveActor } from "@/lib/nbfc/dual-approval/auth";
 import { hierarchyBlock } from "@/lib/nbfc/approval-hierarchy-http";
 import { getWinningAssignment } from "@/lib/nbfc/enach";
-import { fetchPayment, verifyPaymentSignature } from "@/lib/razorpay";
+import { fetchCustomerToken, fetchPayment, verifyPaymentSignature } from "@/lib/razorpay";
+import {
+  nextMandateStatus,
+  outcomeFromTokenStatus,
+  razorpayFailureReason,
+} from "@/lib/nbfc/enach-razorpay";
 import { notifyEnachEvent } from "@/lib/notifications/events";
 import { tenantDisplayName } from "@/lib/notifications/emit";
 
@@ -126,6 +131,65 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
     const failed = payment?.status === "failed";
     const now = new Date();
 
+    // The customer's approval is not the bank's: read the token's mandate
+    // status. Only a bank-confirmed token is `registered`; "initiated" (or an
+    // unreadable token) keeps the mandate in_progress for the webhook to settle.
+    const customerId = row.razorpay_customer_id ?? asStr(payment?.customer_id);
+    const token =
+      !failed && customerId && tokenId
+        ? await fetchCustomerToken(customerId, tokenId).catch(() => null)
+        : null;
+    const tokenOutcome = failed ? "failed" : outcomeFromTokenStatus(token?.recurring_details?.status) ?? "authorised";
+    const nextStatus = nextMandateStatus(row.status, tokenOutcome);
+
+    if (!failed && nextStatus !== "registered") {
+      if (nextStatus === "failed") {
+        const reason = razorpayFailureReason(payment, token, "Mandate rejected by the bank");
+        await db
+          .update(enachMandates)
+          .set({
+            status: "failed",
+            provider_name: "razorpay",
+            provider_raw_status: `token.${asStr(token?.recurring_details?.status) ?? "rejected"}`,
+            provider_raw_payload: { payment, token } as Record<string, unknown>,
+            razorpay_token_id: tokenId ?? row.razorpay_token_id,
+            razorpay_order_id,
+            failure_reason: reason,
+            updated_at: now,
+          })
+          .where(eq(enachMandates.id, row.id));
+        await notifyEnachEvent({
+          leadId,
+          event: "failed",
+          nbfcName: await tenantDisplayName(actor.tenant_id),
+          tenantId: actor.tenant_id,
+          reason,
+        });
+        return NextResponse.json({ ok: true, mandate_id: row.id, status: "failed" });
+      }
+      // Approved by the customer, waiting for the bank to confirm the token.
+      await db
+        .update(enachMandates)
+        .set({
+          status: "in_progress",
+          provider_name: "razorpay",
+          provider_raw_status: `token.${asStr(token?.recurring_details?.status) ?? "initiated"}`,
+          provider_raw_payload: { payment, token } as Record<string, unknown>,
+          registration_method: "razorpay",
+          razorpay_token_id: tokenId ?? row.razorpay_token_id,
+          razorpay_order_id,
+          bank_name: asStr(payment?.bank) ?? row.bank_name,
+          updated_at: now,
+        })
+        .where(eq(enachMandates.id, row.id));
+      return NextResponse.json({
+        ok: true,
+        mandate_id: row.id,
+        status: "in_progress",
+        message: "Customer approved — waiting for the bank to confirm the mandate.",
+      });
+    }
+
     if (failed) {
       await db
         .update(enachMandates)
@@ -136,7 +200,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
           provider_raw_payload: (payment ?? {}) as Record<string, unknown>,
           registration_method: "razorpay",
           razorpay_order_id,
-          failure_reason: asStr(payment?.error_description) ?? "Razorpay authorisation failed",
+          failure_reason: razorpayFailureReason(payment, null, "Razorpay authorisation failed"),
           updated_at: now,
         })
         .where(eq(enachMandates.id, row.id));
