@@ -54,7 +54,7 @@ const bodySchema = z.object({
   note: z.string().max(1000).optional(),
   /** R-13 — kg per battery for lines that have none yet. */
   line_weights: z
-    .array(z.object({ line_id: z.string().uuid(), unit_weight_kg: z.number().positive().max(5000) }))
+    .array(z.object({ line_id: z.string().uuid(), unit_weight_kg: z.number().positive().max(9_999_999.999) }))
     .optional(),
 });
 
