@@ -68,3 +68,30 @@ switches the doorbell off again.
 - `fi.submitted` now reaches the dealer (it was NBFC ⇄ admin only) and has a WhatsApp body.
 - `agreement.signed` now also fires from the manual-record route and the DigiO poll, not only the webhook. The hook dedupes a webhook and a poll reporting the same signature within ten minutes.
 - Every stage push is also written to `lead_flow_events` (action `notify`), so the dealer's *History* card shows it.
+
+## FI agent link template (`fi_visit_link`)
+
+Sends the single-use Field Investigation form link to the NBFC's FI agent
+(`src/lib/nbfc/fi-whatsapp.ts`, used by `dispatchFiLink` when the channel is WhatsApp).
+It goes from the same Meta number as every other iTarang WhatsApp message (not Gupshup).
+An agent has almost never messaged our number, so this template is what actually reaches them.
+
+Submit in Meta WhatsApp Manager:
+
+- name **`itarang_fi_visit_link`**, category **Utility**, language **English (`en`)**
+- body:
+  `Hello {{1}}, you have a field verification visit for {{2}}. Open this link on your phone at the customer's address: {{3}} The link expires on {{4}} IST. - iTarang`
+- samples: {{1}} `Akhilesh`, {{2}} `Ramesh Kumar`, {{3}} `https://crm.itarang.com/fi/abc123`, {{4}} `11 Dec, 12:00 pm`
+
+| Param | Value |
+|---|---|
+| {{1}} | FI agent's name |
+| {{2}} | Customer's name |
+| {{3}} | The field-form link |
+| {{4}} | Link expiry (IST) |
+
+Once approved, add `fi_visit_link` to `WA_TEMPLATES_APPROVED` (live settings AND `PROD_ENV_FILE_B64`).
+
+Until then the send falls back to `lead_action` (link carried in {{3}}) if that one is approved,
+and otherwise to plain text, which only lands if the agent messaged us in the last 24 hours;
+the FI panel then shows an amber warning telling the coordinator to also use Email / Copy link.

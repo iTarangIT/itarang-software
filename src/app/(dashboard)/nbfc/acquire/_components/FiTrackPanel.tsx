@@ -189,6 +189,7 @@ export default function FiTrackPanel({ leadId }: { leadId: string }) {
   const [data, setData] = useState<Resp | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [agentId, setAgentId] = useState("");
   const [channel, setChannel] = useState<Channel>("email");
   const [showReview, setShowReview] = useState(false);
@@ -209,14 +210,16 @@ export default function FiTrackPanel({ leadId }: { leadId: string }) {
   async function act(body: Record<string, unknown>) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const res = await fetch(`/api/nbfc/fi/${leadId}/action`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; warning?: string };
       if (!res.ok || j.ok === false) throw new Error(j.error ?? `HTTP ${res.status}`);
+      if (j.warning) setNotice(j.warning);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -322,6 +325,9 @@ export default function FiTrackPanel({ leadId }: { leadId: string }) {
       <div className="space-y-3 px-4 pb-4">
         {error && (
           <p className="rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700 ring-1 ring-rose-100">{error}</p>
+        )}
+        {notice && !error && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800 ring-1 ring-amber-100">{notice}</p>
         )}
 
         {/* First load — skeleton so the panel appears instantly. */}
