@@ -6,7 +6,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dealerWalletLedger, leads, otherFinanceInstallments, otherFinancePayments, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { creditReportBlockers } from "./credit-report";
-import { PRE_DECISION_STATUSES, computeDocResults, getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
+import { computeDocResults, getVerification, requirePlan, type DocResult, type PlanRow, type VerificationRow } from "./files";
 import { fileDocuments, forViewer, type FileDocument, type VerificationCardView } from "./file-documents";
 import { hasFullAccess } from "./plan-rules";
 import type { FileUser } from "@/lib/storage/fileAuthz";
@@ -208,11 +208,11 @@ export async function fileDetail(planId: string, viewer: FileUser | null = null)
       const { advanceFile } = await import("./files");
       await advanceFile(planId, { trigger: "poll" });
       plan = await requirePlan(planId);
-    } else if ((PRE_DECISION_STATUSES as readonly string[]).includes(plan.status) || plan.status === "approved") {
-      // 9 Dec 2026: after the results are shared the dealer keeps seeing checks
-      // iTarang runs later (until dispatch) — not the snapshot.
-      liveDocs = await computeDocResults(plan.lead_id, await getDealerConfig(plan.dealer_code));
     }
+    // 9 Dec 2026: the Documents card always shows what is on the lead now —
+    // every status, not the snapshot saved when the credit report ran (which
+    // read "missing" for documents uploaded a moment later).
+    liveDocs = await computeDocResults(plan.lead_id, await getDealerConfig(plan.dealer_code));
   } catch (err) {
     console.warn("[other-finance] live document check failed:", err instanceof Error ? err.message : err);
   }
