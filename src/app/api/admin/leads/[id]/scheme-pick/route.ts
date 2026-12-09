@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { nbfcLeadAssignments } from "@/lib/db/schema";
+import { leads, nbfcLeadAssignments } from "@/lib/db/schema";
 import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
 import {
   SchemePickError,
@@ -23,6 +23,7 @@ import {
   mayPickScheme,
   setLeadSchemePick,
 } from "@/lib/leads/scheme-pick";
+import { routesToNbfc } from "@/lib/leads/payment-method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,10 +37,21 @@ async function withLender(leadId: string): Promise<boolean> {
   return !!a;
 }
 
+/** 9 Dec 2026 — the NBFC scheme only applies to iTarang Finance files; Other/Self
+ *  Finance (dealer-managed) and cash files never go to a lender. */
+async function goesToNbfc(leadId: string): Promise<boolean> {
+  const [l] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
+  return routesToNbfc(l?.pm);
+}
+
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id: leadId } = await params;
   const user = await requireAdminAppUserForLead(leadId);
   if (!user) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  if (!(await goesToNbfc(leadId))) {
+    // The card renders nothing when there is no pick and nothing to pick.
+    return NextResponse.json({ ok: true, not_applicable: true, current: null, options: [], locked: false, manual_needed: null, auto_pick: null, can_pick: false });
+  }
   try {
     const [current, options, locked, manual, auto] = await Promise.all([
       getLeadSchemePick(leadId),
@@ -99,6 +111,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Pick a scheme" }, { status: 400 });
+  if (!(await goesToNbfc(leadId))) {
+    return NextResponse.json({ ok: false, error: "Only iTarang Finance files take an NBFC scheme" }, { status: 409 });
+  }
   if (await withLender(leadId)) {
     return NextResponse.json(
       { ok: false, error: "The file is already with a lender — the scheme can no longer be changed here" },

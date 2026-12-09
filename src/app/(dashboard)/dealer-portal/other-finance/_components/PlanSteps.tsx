@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { BatteryCharging, CheckCircle2, MessageSquare, PartyPopper, Pencil, Receipt } from 'lucide-react';
+import PlanHowItWorks from './PlanHowItWorks';
 import { AgedChip, api, Btn, Card, EmptyState, Field, fmtDate, inputCls, MODE_LABELS, money, OfApiError, Pills, todayIso, type FileRowView, type Prices } from './shared';
 
 export const PRE_DECISION = ['checks_pending', 'waiting_wallet', 'report_pending', 'needs_decision', 'document_requested'];
@@ -159,7 +160,19 @@ function PlanForm({ d, reload }: { d: Detail; reload: () => void }) {
     return (
         <div className="grid gap-4 lg:grid-cols-5">
             <Card className="p-5 lg:col-span-3">
-                <h3 className="text-sm font-bold text-gray-900">Make your plan</h3>
+                <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-gray-900">Make your plan</h3>
+                    {/* 9 Dec 2026 — formulas, a worked example and the dealer's own numbers. */}
+                    <PlanHowItWorks now={{
+                        loan: preview?.loan ?? loanNow,
+                        ratePct: method === 'none' ? 0 : Number(rate || 0),
+                        count: custom ? custom.length : Number(count || 0),
+                        method, frequency, custom: !!custom,
+                        emi: good ? preview!.schedule.emi : null,
+                        totalPayable: good ? preview!.schedule.total_payable : null,
+                        totalInterest: good ? preview!.schedule.total_interest : null,
+                    }} />
+                </div>
                 <p className="mt-0.5 text-xs text-gray-500">Your own finance — no NBFC, no iTarang loan product. You decide the price, down payment, how often and how many instalments, the interest, or type the schedule yourself. The customer confirms it by OTP.</p>
                 {d.condition?.text && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>iTarang’s condition:</b> {d.condition.text}</p>}
                 <div className="mt-4 space-y-4">

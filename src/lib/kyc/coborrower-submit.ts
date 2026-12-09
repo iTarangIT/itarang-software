@@ -26,6 +26,7 @@ import {
   getKycAutoApprovalSettingsForLead,
   slaStampFor,
 } from "@/lib/kyc/auto-approval-settings";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 
 /**
  * Admin only acts on aadhaar / pan / bank for a co-borrower. Address and mobile
@@ -51,6 +52,17 @@ export async function submitCoBorrowerVerification(
 ): Promise<SubmitCoBorrowerResult> {
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
+
+  // 9 Dec 2026 — Other/Self Finance: the co-borrower is optional extra
+  // information the dealer adds (even after approval). It never moves the
+  // lead's status back to review and never re-arms KYC auto-approval — the
+  // file stays where it is (approved / at Step 4 / dispatched).
+  const [leadRow] = await db
+    .select({ payment_method: leads.payment_method, kyc_status: leads.kyc_status })
+    .from(leads)
+    .where(eq(leads.id, leadId))
+    .limit(1);
+  const optionalCoBorrower = isOtherFinance(leadRow?.payment_method);
 
   // Idempotent: if the dealer re-submits (or admin re-opened the case and they
   // hit Submit again), we must NOT clobber an already-verified row with a fresh
@@ -110,10 +122,14 @@ export async function submitCoBorrowerVerification(
     });
   }
 
-  await db
-    .update(leads)
-    .set({ kyc_status: "pending_itarang_reverification", updated_at: now })
-    .where(eq(leads.id, leadId));
+  if (optionalCoBorrower) {
+    await db.update(leads).set({ updated_at: now }).where(eq(leads.id, leadId));
+  } else {
+    await db
+      .update(leads)
+      .set({ kyc_status: "pending_itarang_reverification", updated_at: now })
+      .where(eq(leads.id, leadId));
+  }
 
   // The gate the admin screen reads. See the header.
   await db
@@ -141,7 +157,9 @@ export async function submitCoBorrowerVerification(
   // the previous clock is touched.
   // 8 Dec 2026: scoped to the lead's finance kind ("Applies to").
   const autoApproval = await getKycAutoApprovalSettingsForLead(leadId);
-  const stamp = slaStampFor(now, autoApproval);
+  const stamp = optionalCoBorrower
+    ? { sla_due_at: null, sla_card_due_at: null, sla_next_due_at: null }
+    : slaStampFor(now, autoApproval);
   const openEntry = await getOpenQueueEntryForLead(leadId);
 
   if (openEntry) {
@@ -174,6 +192,6 @@ export async function submitCoBorrowerVerification(
   return {
     verificationsInitiated: VERIFICATION_TYPES.length,
     verifications,
-    new_kyc_status: "pending_itarang_reverification",
+    new_kyc_status: optionalCoBorrower ? (leadRow?.kyc_status ?? "") : "pending_itarang_reverification",
   };
 }

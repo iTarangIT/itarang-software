@@ -124,6 +124,14 @@ export async function confirmDispatch(opts: {
       `Lead not awaiting dispatch (kyc_status=${lead.kyc_status})`,
     );
   }
+  // 9 Dec 2026 — Other/Self Finance: the wallet must cover the dispatch charge
+  // before the battery goes out (web and WhatsApp both come through here).
+  // Checked before the OTP so a short wallet does not use up the code.
+  {
+    const { dispatchWalletGate } = await import("@/lib/other-finance/dispatch-wallet-gate");
+    const wallet = await dispatchWalletGate(lead);
+    if (!wallet.ok) throw new DispatchError(wallet.message, 402);
+  }
 
   const [otpRecord] = await db
     .select()

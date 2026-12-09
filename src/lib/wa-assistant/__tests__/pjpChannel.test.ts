@@ -281,7 +281,7 @@ describe("renderPjp — within WhatsApp's limits", () => {
         expect(today.kind === "list" && today.followUp?.kind === "buttons" && today.followUp.buttons.map((b) => b.id)).toEqual(["ast:pjp:add:2026-12-09", "ast:pjp:week"]);
         const todayEmpty = renderPjpDay(day("today", []));
         expect(todayEmpty.kind === "buttons" && todayEmpty.buttons.map((b) => b.id)).toEqual(["ast:pjp:add:2026-12-09", "ast:pjp:week"]);
-        const past = renderPjpDay(day("past", [mk(1, { status: "verified", status_label: "Verified" })]));
+        const past = renderPjpDay(day("past", [mk(1, { status: "verified", status_label: "Visited" })]));
         expect(past.body).toContain(PAST_MESSAGE);
         const empty = renderPjpDay(day("open", []));
         expect(empty.kind).toBe("buttons");
@@ -298,7 +298,7 @@ describe("renderPjp — within WhatsApp's limits", () => {
         const open = renderPjpStopCard(mk(1), "open", null);
         expect(open.kind === "buttons" && open.buttons.map((b) => b.id.split(":")[2])).toEqual(["drop", "mv", "pp"]);
         for (const b of [...today.buttons, ...(open.kind === "buttons" ? open.buttons : [])]) expect([...b.title].length).toBeLessThanOrEqual(20);
-        const done = renderPjpStopCard(mk(1, { status: "verified", status_label: "Verified" }), "today", null);
+        const done = renderPjpStopCard(mk(1, { status: "verified", status_label: "Visited" }), "today", null);
         // E-403: a visited stop offers the visit report (voice note) first, the short outcome second.
         expect(done.kind === "buttons" && done.buttons.map((b) => b.id.split(":")[2])).toEqual(["vr", "out", "dm"]);
         if (done.kind === "buttons") for (const b of done.buttons) expect([...b.title].length).toBeLessThanOrEqual(20);

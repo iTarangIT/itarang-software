@@ -121,7 +121,7 @@ function clockOf(now?: Date) {
 }
 
 /**
- * 8 Dec 2026 â€” the settings as they apply to this lead: `enabled` is false when
+ * 8 Dec 2026 — the settings as they apply to this lead: `enabled` is false when
  * the lead's finance kind (iTarang Finance / Other-Self Finance) is not ticked
  * under "Applies to". Used by every admission path that only has a lead id.
  */

@@ -89,6 +89,8 @@ export async function sendDispatchOtp(opts: {
       mobile: leads.mobile,
       full_name: leads.full_name,
       owner_name: leads.owner_name,
+      dealer_id: leads.dealer_id,
+      payment_method: leads.payment_method,
     })
     .from(leads)
     .where(eq(leads.id, leadId))
@@ -101,6 +103,13 @@ export async function sendDispatchOtp(opts: {
       status: 409,
       error: "This loan is not sanctioned yet, so dispatch cannot start.",
     };
+  }
+  // 9 Dec 2026 — Other/Self Finance: no dispatch code while the dealer's wallet
+  // cannot cover the dispatch charge (the WhatsApp dispatch flow sends through here).
+  {
+    const { dispatchWalletGate } = await import("@/lib/other-finance/dispatch-wallet-gate");
+    const wallet = await dispatchWalletGate({ id: lead.id, dealer_id: lead.dealer_id, payment_method: lead.payment_method });
+    if (!wallet.ok) return { ok: false, status: 402, error: wallet.message };
   }
 
   const phone = lead.phone || lead.mobile || "";

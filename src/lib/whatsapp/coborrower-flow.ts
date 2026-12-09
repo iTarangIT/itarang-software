@@ -1405,6 +1405,15 @@ async function onCoBorrowerReview(
     return;
   }
 
+  // 9 Dec 2026 — Other/Self Finance: the dealer's wallet must cover the co-borrower's checks.
+  {
+    const { coBorrowerWalletGate } = await import("@/lib/other-finance/coborrower-charge");
+    const wallet = await coBorrowerWalletGate(leadId);
+    if (!wallet.ok) {
+      await reply(session, `⚠️ ${wallet.message}`, [{ id: "cb_submit", title: "🔁 Try again" }]);
+      return;
+    }
+  }
   await submitCoBorrowerVerification(leadId);
   await recordWhatsAppKycStep({ session, leadId, action: "Co-borrower submitted to iTarang", notify: true });
   await setSession(session.id, { current_state: DC_CB_WAIT });

@@ -41,7 +41,7 @@ const CardMinutes = z
 
 const BodySchema = z.object({
     enabled: z.boolean().optional(),
-    // 8 Dec 2026 â€” iTarang Finance / Other-Self Finance / both.
+    // 8 Dec 2026 — iTarang Finance / Other-Self Finance / both.
     appliesTo: z
         .object({
             itarangFinance: z.boolean().optional(),
@@ -79,7 +79,7 @@ export const PUT = withErrorHandler(async (req: Request) => {
         // ticked the switch is on and no file will ever be admitted.
         return successResponse({
             settings,
-            warning: "Auto-approval is on but applies to neither iTarang Finance nor Other/Self Finance â€” tick at least one.",
+            warning: "Auto-approval is on but applies to neither iTarang Finance nor Other/Self Finance — tick at least one.",
         });
     }
     return successResponse({ settings });

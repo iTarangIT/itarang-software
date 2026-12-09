@@ -84,6 +84,15 @@ export async function POST(
         { status: 400 },
       );
     }
+    // 9 Dec 2026 — Other/Self Finance: no dispatch code to the customer while
+    // the wallet cannot cover the dispatch charge.
+    {
+      const { dispatchWalletGate } = await import("@/lib/other-finance/dispatch-wallet-gate");
+      const wallet = await dispatchWalletGate(lead);
+      if (!wallet.ok) {
+        return NextResponse.json({ success: false, error: { message: wallet.message, code: "wallet_low" } }, { status: 402 });
+      }
+    }
 
     const phone = lead.phone || lead.mobile;
     if (!phone) {

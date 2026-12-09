@@ -41,7 +41,6 @@ type Detail = {
 };
 
 const DECIDABLE = new Set(["needs_decision", "report_pending", "document_requested", "checks_pending", "waiting_wallet"]);
-const DECISION_LABEL: Record<string, string> = { approved: "Approved", approved_with_condition: "Approved with a condition", ask_document: "Document requested", rejected: "Rejected" };
 
 const DOC_STATUS_LABEL: Record<string, string> = { verified: "verified", ok: "received", missing: "missing", skipped: "skipped", failed: "failed", pending: "received — verification pending" };
 
@@ -52,10 +51,6 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
   const [planId, setPlanId] = useState<string | null | undefined>(undefined);
   const [d, setD] = useState<Detail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [mode, setMode] = useState<"none" | "condition" | "document" | "reject">("none");
-  const [cond, setCond] = useState({ text: "", min_down_pct: "", max_tenure: "", max_loan: "" });
-  const [reason, setReason] = useState("");
-  const [docAsk, setDocAsk] = useState("");
   const [rerunReason, setRerunReason] = useState("");
   const [reverse, setReverse] = useState<{ id: string; amount: string } | null>(null);
   const [reverseReason, setReverseReason] = useState("");
@@ -88,28 +83,10 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
     setBusy(null);
     if (!r.ok) return toast.error(r.message);
     if (okMsg) toast.success(okMsg);
-    setMode("none");
-    setReason("");
-    setDocAsk("");
     setRerunReason("");
     setReverse(null);
     setReverseReason("");
     void load(planId);
-  };
-
-  const decide = (decision: string) => {
-    const body: Record<string, unknown> = { decision };
-    if (decision === "approved_with_condition") {
-      body.condition = {
-        text: cond.text,
-        min_down_pct: cond.min_down_pct ? Number(cond.min_down_pct) : null,
-        max_tenure: cond.max_tenure ? Number(cond.max_tenure) : null,
-        max_loan: cond.max_loan ? Number(cond.max_loan) : null,
-      };
-    }
-    if (decision === "rejected") body.reason = reason;
-    if (decision === "ask_document") body.requested_doc = docAsk;
-    void act("decide", `/api/admin/other-finance/files/${planId}/decision`, body, `Decision saved — ${DECISION_LABEL[decision] ?? decision}`);
   };
 
   if (!d) {
@@ -206,89 +183,23 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
           )}
         </div>
 
-        {/* Decision */}
+        {/* 9 Dec 2026 — no Decision card: results go to the dealer automatically. */}
         <div className="rounded-xl border border-gray-100 p-4">
-          <h3 className="mb-3 text-sm font-bold text-gray-900">Decision</h3>
-          {v?.decision ? (
+          <h3 className="mb-3 text-sm font-bold text-gray-900">Shared with the dealer</h3>
+          {v?.decided_at ? (
             <div className={`rounded-xl px-4 py-3 ${v.decision === "rejected" ? "bg-red-50" : v.decision === "ask_document" ? "bg-orange-50" : "bg-emerald-50"}`}>
-              <p className="text-sm font-bold text-gray-900">{DECISION_LABEL[v.decision] ?? v.decision}</p>
-              <p className="text-xs text-gray-500">by {v.decided_by_name ?? "iTarang"} · {dmyt(v.decided_at)}</p>
+              <p className="text-sm font-bold text-gray-900">
+                {v.decision === "approved" ? "Results sent to the dealer" : v.decision === "approved_with_condition" ? "Sent to the dealer with a condition" : v.decision === "ask_document" ? "Document requested" : "Rejected"}
+              </p>
+              <p className="text-xs text-gray-500">{v.decided_by_name && v.decided_by_name !== "System" ? `by ${v.decided_by_name} · ` : "Automatically · "}{dmyt(v.decided_at)}</p>
               {d.condition?.text && <p className="mt-2 text-xs text-gray-700"><strong>Condition:</strong> {d.condition.text}</p>}
-              {(d.condition?.min_down_pct || d.condition?.max_tenure || d.condition?.max_loan) && (
-                <p className="text-xs text-gray-600">
-                  {d.condition.min_down_pct ? `Min down ${d.condition.min_down_pct}% · ` : ""}
-                  {d.condition.max_tenure ? `Max ${d.condition.max_tenure} months · ` : ""}
-                  {d.condition.max_loan ? `Max loan ${inr(d.condition.max_loan)}` : ""}
-                </p>
-              )}
               {v.requested_doc && <p className="mt-2 text-xs text-gray-700"><strong>Document asked:</strong> {v.requested_doc}</p>}
-              {v.decision_reason && <p className="mt-2 text-xs text-gray-700"><strong>Reason:</strong> {v.decision_reason}</p>}
+              {v.decision_reason && <p className="mt-2 text-xs text-gray-700">{v.decision_reason}</p>}
             </div>
           ) : (
-            <p className="text-xs text-gray-400">{d.plan.status === "needs_decision" ? "Results are in — a document or the score needs a human look. Clean files approve automatically." : "No decision yet."}</p>
-          )}
-
-          {DECIDABLE.has(d.plan.status) && (
-            <div className="mt-4 space-y-3">
-              {d.plan.status !== "needs_decision" && (
-                <p className="rounded-lg bg-gray-50 px-3 py-2 text-[11px] text-gray-500">The file is still {(d.plan.status).replace(/_/g, " ")}. You can decide now anyway.</p>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <Btn tone="green" small busy={busy === "decide" && mode === "none"} onClick={() => decide("approved")}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                </Btn>
-                <Btn tone={mode === "condition" ? "primary" : "ghost"} small onClick={() => setMode(mode === "condition" ? "none" : "condition")}>
-                  Approve with condition
-                </Btn>
-                <Btn tone={mode === "document" ? "primary" : "ghost"} small onClick={() => setMode(mode === "document" ? "none" : "document")}>
-                  Ask for a document
-                </Btn>
-                <Btn tone={mode === "reject" ? "red" : "ghost"} small onClick={() => setMode(mode === "reject" ? "none" : "reject")}>
-                  <XCircle className="h-3.5 w-3.5" /> Reject
-                </Btn>
-              </div>
-
-              {mode === "condition" && (
-                <div className="space-y-2 rounded-xl bg-blue-50/50 p-3">
-                  <Field label="Condition (shown to the dealer)">
-                    <input value={cond.text} onChange={(e) => setCond({ ...cond, text: e.target.value })} className={inputCls} placeholder="e.g. At least 30% down payment" />
-                  </Field>
-                  <div className="grid grid-cols-3 gap-2">
-                    <Field label="Min down %">
-                      <input type="number" min={0} max={100} value={cond.min_down_pct} onChange={(e) => setCond({ ...cond, min_down_pct: e.target.value })} className={inputCls} />
-                    </Field>
-                    <Field label="Max tenure">
-                      <select value={cond.max_tenure} onChange={(e) => setCond({ ...cond, max_tenure: e.target.value })} className={inputCls}>
-                        <option value="">Any</option>
-                        {[6, 9, 12, 18, 24].map((m) => <option key={m} value={m}>{m} months</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Max loan ₹">
-                      <input type="number" min={0} value={cond.max_loan} onChange={(e) => setCond({ ...cond, max_loan: e.target.value })} className={inputCls} />
-                    </Field>
-                  </div>
-                  <Btn tone="green" small busy={busy === "decide"} disabled={!cond.text.trim() && !cond.min_down_pct && !cond.max_tenure && !cond.max_loan} onClick={() => decide("approved_with_condition")}>
-                    Approve with this condition
-                  </Btn>
-                </div>
-              )}
-              {mode === "document" && (
-                <div className="space-y-2 rounded-xl bg-orange-50/60 p-3">
-                  <Field label="Which document do you need?">
-                    <input value={docAsk} onChange={(e) => setDocAsk(e.target.value)} className={inputCls} placeholder="e.g. Last 3 months' bank statement" />
-                  </Field>
-                  <Btn tone="amber" small busy={busy === "decide"} disabled={docAsk.trim().length < 3} onClick={() => decide("ask_document")}>Send request to the dealer</Btn>
-                </div>
-              )}
-              {mode === "reject" && (
-                <div className="space-y-2 rounded-xl bg-red-50/60 p-3">
-                  <Field label="Reason (the dealer sees this)">
-                    <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className={`${inputCls} h-auto py-2`} placeholder="e.g. Credit score below the minimum" />
-                  </Field>
-                  <Btn tone="red" small busy={busy === "decide"} disabled={reason.trim().length < 3} onClick={() => decide("rejected")}>Reject this file</Btn>
-                </div>
-              )}
-            </div>
+            <p className="text-xs text-gray-500">
+              No approval needed. As soon as the credit report and the document checks are in, the results go to the dealer automatically — every check you run here shows on the dealer&apos;s file straight away.
+            </p>
           )}
 
           {d.plan.status === "rejected" && d.plan.close_reason && <p className="mt-3 text-xs text-gray-500">{d.plan.close_reason}</p>}

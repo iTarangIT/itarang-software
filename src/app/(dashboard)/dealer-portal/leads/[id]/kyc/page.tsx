@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import {
     AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock,
     Download, Eye, Loader2, Phone, RefreshCw, Send, Shield, Upload, X, FileText, Wallet,
+    UserPlus,
 } from 'lucide-react';
 import {
     SectionCard, DocumentCard, StatusBadge, ProgressHeader,
@@ -113,6 +114,7 @@ export default function KYCPage() {
     const [savingDraft, setSavingDraft] = useState(false);
     const [lastSaved, setLastSaved] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [addingCoBorrower, setAddingCoBorrower] = useState(false);
     const [draftResumedAt, setDraftResumedAt] = useState<string | null>(null);
     const [draftBannerDismissed, setDraftBannerDismissed] = useState(false);
 
@@ -131,7 +133,7 @@ export default function KYCPage() {
     const [releasingCoupon, setReleasingCoupon] = useState(false);
     const [submittedForVerification, setSubmittedForVerification] = useState(false);
 
-    // 8 Dec 2026 â€” Other/Self Finance: what the wallet will pay for document
+    // 8 Dec 2026 — Other/Self Finance: what the wallet will pay for document
     // verification once the coupon is dropped, and whether it can. `applies`
     // is false for every other file, so nothing shows there.
     type WalletGate = { applies: boolean; charge: number; balance: number; alreadyCharged: boolean; ok: boolean; message: string; rechargeUrl: string };
@@ -143,7 +145,7 @@ export default function KYCPage() {
             const res = await fetch(`/api/kyc/${leadId}/wallet-gate`, { cache: 'no-store' });
             const json = await res.json();
             if (res.ok && json?.success) setWalletGate(json.data.walletGate as WalletGate);
-        } catch { /* best-effort â€” the server re-checks on Submit anyway */ }
+        } catch { /* best-effort — the server re-checks on Submit anyway */ }
         finally { setWalletGateLoading(false); }
     }, [leadId]);
 
@@ -348,7 +350,7 @@ export default function KYCPage() {
         if (!allRequiredDocsUploaded) missing.push(`Upload ${docStats.pending.length || 'all'} required document${docStats.pending.length === 1 ? '' : 's'}`);
         if (lead?.coupon_status !== 'reserved') missing.push('Validate coupon');
         // Other/Self Finance: the wallet must cover the document verification charge.
-        if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (â‚¹${walletGate.balance} is below the â‚¹${walletGate.charge} document verification charge)`);
+        if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (₹${walletGate.balance} is below the ₹${walletGate.charge} document verification charge)`);
         return { ok: missing.length === 0, missing };
     }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, lead?.coupon_status, walletGate]);
 
@@ -711,6 +713,27 @@ export default function KYCPage() {
         }
     };
 
+    // 9 Dec 2026 — Other/Self Finance: the dealer may add a co-borrower by
+    // choice, at any time (even after approval). Opens Step 3; the file's status
+    // is not touched, and Next still goes to Step 4 as before.
+    const handleAddCoBorrower = async () => {
+        setAddingCoBorrower(true);
+        setApiError(null);
+        try {
+            const res = await fetch(`/api/kyc/${leadId}/optional-coborrower`, { method: 'POST' });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.success) {
+                setApiError(json?.error?.message || 'Could not open the co-borrower step');
+                return;
+            }
+            router.push(json.next || `/dealer-portal/leads/${leadId}/borrower-consent`);
+        } catch {
+            setApiError('Could not open the co-borrower step');
+        } finally {
+            setAddingCoBorrower(false);
+        }
+    };
+
     // ─── Render ─────────────────────────────────────────────────────────────
 
     if (loading) return <FullPageLoader />;
@@ -741,6 +764,7 @@ export default function KYCPage() {
         ['kyc_approved', 'step_3_cleared'].includes(lead?.kyc_status || '') ||
         (lead as any)?.final_decision === 'approved';
     const adminRequestedStep3 = !!(lead?.has_co_borrower || lead?.has_additional_docs_required);
+    const isOtherFinanceLead = lead?.payment_method === 'other_finance';
 
     const pendingRequirements: string[] = [];
     if (!adminApprovedFinal && !adminRequestedStep3) {
@@ -765,8 +789,13 @@ export default function KYCPage() {
     };
     const jumpToStep = (target: number) => {
         if (target === 2) return; // already here
-        if (target > 2 && !canProceed) {
+        if (target > 2 && !canProceed && !(target === 3 && isOtherFinanceLead)) {
             setApiError('Complete this step before jumping ahead.');
+            return;
+        }
+        if (target === 3 && isOtherFinanceLead) {
+            // Optional co-borrower (9 Dec 2026): Step 3 is always open to the dealer.
+            void handleAddCoBorrower();
             return;
         }
         if (target === 3 && !adminRequestedStep3) {
@@ -1223,13 +1252,13 @@ export default function KYCPage() {
                                         Change Coupon
                                     </button>
                                 </div>
-                                {/* 8 Dec 2026 â€” Other/Self Finance: the wallet pays for document verification. */}
+                                {/* 8 Dec 2026 — Other/Self Finance: the wallet pays for document verification. */}
                                 {walletGate?.applies && (
                                     <div className={`flex items-start gap-3 p-4 rounded-xl border ${walletGate.ok ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
                                         <Wallet className={`w-5 h-5 flex-shrink-0 ${walletGate.ok ? 'text-emerald-600' : 'text-red-600'}`} />
                                         <div className="flex-1">
                                             <p className={`text-sm font-bold ${walletGate.ok ? 'text-emerald-800' : 'text-red-800'}`}>
-                                                {walletGate.ok ? `â‚¹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
+                                                {walletGate.ok ? `₹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
                                             </p>
                                             <p className={`text-xs mt-0.5 ${walletGate.ok ? 'text-emerald-700' : 'text-red-700'}`}>{walletGate.message}</p>
                                             {!walletGate.ok && (
@@ -1437,6 +1466,11 @@ export default function KYCPage() {
                 <StickyBottomBar lastSaved={lastSaved}>
                     <OutlineButton onClick={() => router.push(`/dealer-portal/leads/new?id=${leadId}`)}>Back</OutlineButton>
                     <SecondaryButton onClick={() => handleSaveDraft(false)} loading={savingDraft}>Save Draft</SecondaryButton>
+                    {isOtherFinanceLead && (
+                        <SecondaryButton onClick={handleAddCoBorrower} loading={addingCoBorrower}>
+                            <UserPlus className="w-4 h-4" /> {lead?.has_co_borrower ? 'Co-borrower' : 'Add co-borrower'}
+                        </SecondaryButton>
+                    )}
                     <PrimaryButton onClick={handleSaveAndNext} loading={submitting} disabled={submitting || !canProceed}>
                         Next <ChevronRight className="w-4 h-4" />
                     </PrimaryButton>

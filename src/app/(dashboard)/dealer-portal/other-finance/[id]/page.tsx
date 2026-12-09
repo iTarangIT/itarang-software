@@ -216,7 +216,7 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
         <div className="space-y-4">
             {p.status === 'waiting_wallet' && (
                 <Card className="flex flex-col gap-4 border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 p-5 md:flex-row md:items-center md:justify-between">
-                    <div className="flex items-start gap-3"><div className="rounded-xl bg-amber-100 p-2.5 text-amber-700"><AlertTriangle className="h-5 w-5" /></div><div><p className="font-bold text-amber-900">Credit report waiting — recharge {money(needed)}</p><p className="mt-0.5 text-sm text-amber-800">Your wallet has {money(d.wallet_balance)}. The customer’s credit report runs the moment the balance covers {money(needed)}; the file then goes to iTarang for a decision.</p></div></div>
+                    <div className="flex items-start gap-3"><div className="rounded-xl bg-amber-100 p-2.5 text-amber-700"><AlertTriangle className="h-5 w-5" /></div><div><p className="font-bold text-amber-900">Credit report waiting — recharge {money(needed)}</p><p className="mt-0.5 text-sm text-amber-800">Your wallet has {money(d.wallet_balance)}. The customer’s credit report runs the moment the balance covers {money(needed)}; the results then come to you.</p></div></div>
                     <div className="flex gap-2"><Btn href="/dealer-portal/other-finance/wallet">Recharge now</Btn><Btn variant="secondary" onClick={recheck} loading={busy}><RefreshCw className="h-4 w-4" /> Re-check</Btn></div>
                 </Card>
             )}
@@ -264,13 +264,13 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                 </Card>
 
                 <Card className="p-5">
-                    <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><Landmark className="h-4 w-4 text-[#0047AB]" /> iTarang decision</h3>
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><Landmark className="h-4 w-4 text-[#0047AB]" /> Verification result</h3>
                     {!v?.decision ? (
-                        <div className="mt-3 text-sm text-gray-500">{p.status === 'needs_decision' ? <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"><Clock className="h-3.5 w-3.5" /> With iTarang — usually within a working day</span> : 'Waiting for the checks above.'}</div>
+                        <div className="mt-3 text-sm text-gray-500">{p.status === 'needs_decision' ? <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"><Clock className="h-3.5 w-3.5" /> Results coming to you now</span> : 'The results come to you automatically once the checks above are done.'}</div>
                     ) : (
                         <div className="mt-3 space-y-2 text-sm">
                             <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${decisionTone === 'emerald' ? 'bg-emerald-50 text-emerald-700' : decisionTone === 'rose' ? 'bg-rose-50 text-rose-700' : decisionTone === 'amber' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
-                                {v.decision === 'approved' ? 'Approved' : v.decision === 'approved_with_condition' ? 'Approved with a condition' : v.decision === 'ask_document' ? 'Document requested' : 'Rejected'}
+                                {v.decision === 'approved' ? (v.decided_by_name === 'System' ? 'Results ready — make your plan' : 'Approved') : v.decision === 'approved_with_condition' ? 'Approved with a condition' : v.decision === 'ask_document' ? 'Document requested' : 'Rejected'}
                             </span>
                             {d.condition?.text && <p className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900"><b>Condition:</b> {d.condition.text}</p>}
                             {(d.condition?.min_down_pct || d.condition?.max_tenure || d.condition?.max_loan) ? (
@@ -360,7 +360,7 @@ function HistoryTab({ d }: { d: Detail }) {
         { at: p.created_at, title: 'File opened', sub: `via ${p.channel === 'whatsapp' ? 'WhatsApp' : 'web'}`, tone: 'blue' },
     ];
     if (v?.credit_report_run_at) events.push({ at: v.credit_report_run_at, title: v.credit_report_status === 'success' ? `Credit report received · score ${v.credit_score ?? '—'}` : 'Credit report failed', sub: v.credit_report_error ?? undefined, tone: v.credit_report_status === 'success' ? 'emerald' : 'rose' });
-    if (v?.results_ready_at) events.push({ at: v.results_ready_at, title: 'Checks complete — with iTarang', tone: 'blue' });
+    if (v?.results_ready_at) events.push({ at: v.results_ready_at, title: 'Checks complete — results shared with you', tone: 'blue' });
     if (v?.decided_at) events.push({ at: v.decided_at, title: `iTarang: ${v.decision === 'approved' ? 'approved' : v.decision === 'approved_with_condition' ? 'approved with a condition' : v.decision === 'ask_document' ? 'asked for a document' : 'rejected'}`, sub: v.decision_reason ?? v.requested_doc ?? undefined, tone: v.decision === 'rejected' ? 'rose' : v.decision === 'ask_document' ? 'amber' : 'emerald' });
     if (p.plan_entered_at) events.push({ at: p.plan_entered_at, title: 'Plan entered', sub: `${money(p.loan_amount)} · ${money(p.emi)} × ${p.tenure_months}`, tone: 'blue' });
     if (p.otp_verified_at) events.push({ at: p.otp_verified_at, title: 'Customer confirmed by OTP', tone: 'emerald' });
