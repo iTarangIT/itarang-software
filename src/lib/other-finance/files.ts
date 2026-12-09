@@ -369,7 +369,7 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
   return { plan: fresh, verification, stage: fresh.status === "needs_decision" ? "needs_decision" : "report_ran" };
 }
 
-/** Results are in → needs_decision (+ auto-approve when clean). */
+/** Results are in → shared with the dealer straight away (9 Dec: no approval step). */
 export async function finishToDecision(plan: PlanRow, verification: VerificationRow, cfg: DealerConfigRow, prices: EffectivePrices): Promise<AdvanceResult> {
   const now = new Date();
   const wasDeciding = plan.status === "needs_decision";
@@ -390,30 +390,38 @@ export async function finishToDecision(plan: PlanRow, verification: Verification
 }
 
 /**
- * Auto-approve (8 Dec: always on — no human step for a clean file): every
- * document verified / received / skipped with reason, and the credit score
- * clears the minimum. A low score or a failed / missing document stays with
- * Admin / Sales Head. Returns null when the file is not clean.
+ * 9 Dec 2026 — no iTarang approval step for Other/Self Finance: once the
+ * results are in (credit report done, documents checked) they go straight to
+ * the dealer, who lends on his own judgment. The file is released as
+ * "approved" by System with a summary of what was found, whatever the score or
+ * the document results — the dealer sees every check on his file page.
+ * (Replaces the 8 Dec auto-approve, which held low-score / failed-document
+ * files for an Admin / Sales Head decision.)
  */
 async function tryAutoApprove(plan: PlanRow, v: VerificationRow, prices: EffectivePrices): Promise<AdvanceResult | null> {
   if (plan.status !== "needs_decision" || v.decision) return null;
   const docs = (v.doc_results as DocResult[] | null) ?? [];
-  const docsFine = docs.length > 0 && docs.every(docIsClean);
-  if (!docsFine || v.credit_score == null || v.credit_score < prices.min_credit_score) return null;
+  const clean = docs.filter(docIsClean).length;
+  const open = docs.length - clean;
+  const scoreText =
+    v.credit_score == null
+      ? "no credit score"
+      : `score ${v.credit_score}${v.credit_score < prices.min_credit_score ? ` (below the usual ${prices.min_credit_score})` : ""}`;
+  const docsText = docs.length === 0 ? "no document results" : open === 0 ? "all documents checked" : `${clean}/${docs.length} documents checked, ${open} not`;
   const { decideFile } = await import("./decision");
   try {
     await decideFile(plan.id, {
       decision: "approved",
-      reason: `Auto-approved: all verification checks passed and score ${v.credit_score} ≥ ${prices.min_credit_score}`,
+      reason: `Verification results shared with the dealer: ${scoreText}; ${docsText}.`,
       by: null,
       byName: "System",
     });
   } catch (err) {
-    // A concurrent caller already decided it — fine, read what is there.
-    console.warn("[other-finance] auto-approve skipped:", err instanceof Error ? err.message : err);
+    // A concurrent caller already released it — fine, read what is there.
+    console.warn("[other-finance] release to dealer skipped:", err instanceof Error ? err.message : err);
   }
   const fresh = await requirePlan(plan.id);
-  return { plan: fresh, verification: await getVerification(plan.id), stage: "needs_decision", message: "Auto-approved" };
+  return { plan: fresh, verification: await getVerification(plan.id), stage: "needs_decision", message: "Shared with the dealer" };
 }
 
 /** Re-check one lead's file after a document upload / card result. Never throws. */

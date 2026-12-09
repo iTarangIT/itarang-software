@@ -166,9 +166,10 @@ export async function notifyDecision(
   const score = detail.score != null ? ` Score ${detail.score}.` : "";
   const copy = {
     approved: {
-      title: `Approved · ${customer}`,
-      message: `${customer}'s file is approved.${score} Enter the plan — battery, price, down payment, tenure and interest.`,
-      wa: `✅ *${customer}* — approved.${score}\n\nEnter the plan when you are ready.`,
+      // 9 Dec 2026: no approval step — this is the results reaching the dealer.
+      title: `Results ready · ${customer}`,
+      message: `${customer}'s verification results are ready.${score} See the checks on the file and enter the plan — battery, price, down payment, tenure and interest.`,
+      wa: `✅ *${customer}* — verification results are ready.${score}\n\nSee the checks on the file and enter the plan when you are ready.`,
       what: "enter the instalment plan",
       buttons: [
         { id: leadActionId("ofp_plan", plan.lead_id), title: "Enter plan" },
