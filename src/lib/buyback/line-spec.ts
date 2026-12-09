@@ -90,7 +90,8 @@ export const lineSpecSchema = z.object({
   form_factor: z.enum(FORM_FACTORS).nullish(),
   nominal_voltage: z.number().positive().max(1000).nullish(),
   nominal_ampere: z.number().positive().max(10000).nullish(),
-  unit_weight_kg: z.number().positive().max(10000).nullish(),
+  // Ceiling of the numeric(10,3) column, not a business rule.
+  unit_weight_kg: z.number().positive().max(9_999_999.999).nullish(),
   warranty_cycles: z.number().int().nonnegative().max(100000).nullish(),
   functional_qty: z.number().int().nonnegative().max(MAX_QTY_PER_LINE).nullish(),
   non_functional_qty: z.number().int().nonnegative().max(MAX_QTY_PER_LINE).nullish(),

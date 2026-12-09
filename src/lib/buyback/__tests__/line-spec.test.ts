@@ -104,3 +104,12 @@ describe("resolveIotBrand marks the guess as a guess", () => {
     expect(resolveIotBrand(false, "BoltIoT")).toBeNull();
   });
 });
+
+describe("unit weight has no business cap", () => {
+  it("accepts weights above 10,000 kg", () => {
+    expect(lineSpecSchema.safeParse({ unit_weight_kg: 15000 }).success).toBe(true);
+  });
+  it("still rejects values the numeric(10,3) column cannot hold", () => {
+    expect(lineSpecSchema.safeParse({ unit_weight_kg: 10_000_000 }).success).toBe(false);
+  });
+});
