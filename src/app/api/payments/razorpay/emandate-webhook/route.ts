@@ -21,7 +21,11 @@ import { eq, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enachMandates } from "@/lib/db/schema";
 import { verifyWebhookSignature } from "@/lib/razorpay";
-import type { EnachState } from "@/lib/nbfc/enach";
+import {
+  nextMandateStatus,
+  outcomeFromEvent,
+  razorpayFailureReason,
+} from "@/lib/nbfc/enach-razorpay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,23 +37,6 @@ function asObj(v: unknown): Json {
 }
 function asStr(v: unknown): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
-}
-
-/** Map a Razorpay event name to a canonical E-NACH state (or null = ignore). */
-function mapEvent(event: string): EnachState | null {
-  switch (event) {
-    case "token.confirmed":
-    case "order.paid":
-    case "payment.authorized":
-      return "registered";
-    case "token.rejected":
-    case "token.cancelled":
-    case "token.paused":
-    case "payment.failed":
-      return "failed";
-    default:
-      return null;
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -71,8 +58,8 @@ export async function POST(req: NextRequest) {
 
     const event = JSON.parse(body) as Json;
     const eventName = asStr(event.event) ?? "";
-    const next = mapEvent(eventName);
-    if (!next) {
+    const outcome = outcomeFromEvent(eventName);
+    if (!outcome) {
       return NextResponse.json({ status: "ignored", event: eventName });
     }
 
@@ -114,8 +101,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: "ignored", reason: "no matching mandate" });
     }
 
-    // Idempotency — once terminal, don't regress on replays/late events.
-    if (row.status === "registered" || row.status === "failed") {
+    // Approval in Checkout keeps the mandate in_progress until the bank
+    // confirms the token; a bank rejection/cancel/pause after registration
+    // still flips it to failed. `failed` is terminal (retries are new rows).
+    const next = nextMandateStatus(row.status, outcome, eventName);
+    if (!next) {
       return NextResponse.json({ status: "already_processed", mandate_status: row.status });
     }
 
@@ -123,10 +113,7 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const failureReason =
       next === "failed"
-        ? asStr(asObj(paymentEntity.error_description).toString?.()) ??
-          asStr(paymentEntity.error_description) ??
-          asStr(tokenEntity.error_description) ??
-          `Razorpay event ${eventName}`
+        ? razorpayFailureReason(paymentEntity, tokenEntity, `Razorpay event ${eventName}`)
         : row.failure_reason;
 
     await db

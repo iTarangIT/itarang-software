@@ -88,6 +88,7 @@ export default function EnachTrackPanel({ leadId }: { leadId: string }) {
   const [data, setData] = useState<StatusResp | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [waiveReason, setWaiveReason] = useState("");
   const [showWaive, setShowWaive] = useState(false);
 
@@ -164,8 +165,13 @@ export default function EnachTrackPanel({ leadId }: { leadId: string }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(resp),
       });
-      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; status?: string };
       if (!res.ok || j.ok === false) throw new Error(j.error ?? `HTTP ${res.status}`);
+      setNotice(
+        j.status === "in_progress"
+          ? "Customer approved. Waiting for the bank to confirm the mandate — this updates on its own (can take up to a few days for some banks)."
+          : null,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -247,6 +253,7 @@ export default function EnachTrackPanel({ leadId }: { leadId: string }) {
       </p>
 
       {error && <p className="text-[11px] text-red-600">{error}</p>}
+      {notice && <p className="text-[11px] text-amber-700">{notice}</p>}
 
       {!terminalGood && (
         <div className="flex flex-wrap gap-2">

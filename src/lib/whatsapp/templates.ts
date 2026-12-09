@@ -32,7 +32,8 @@ export type WaTemplateKey =
   | "sanctioned"
   | "dispatch_done"
   | "kyc_update"
-  | "callback_missed";
+  | "callback_missed"
+  | "fi_visit_link";
 
 export interface WaTemplateSpec {
   /** Name registered in Meta Business Manager. */
@@ -110,6 +111,21 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["dealer", "dueTime", "owner"],
     envOverride: "WA_CALLBACK_MISSED_TEMPLATE",
     envLangOverride: "WA_CALLBACK_MISSED_TEMPLATE_LANG",
+  },
+  /**
+   * Field Investigation — the single-use field-form link to the NBFC's FI agent
+   * (lib/nbfc/fi-dispatch). An agent has almost never messaged our number, so
+   * the 24h window is shut and only a template reaches them. Body (Utility, en):
+   * "Hello {{1}}, you have a field verification visit for {{2}}. Open this link
+   * on your phone at the customer's address: {{3}} The link expires on {{4}} IST.
+   * - iTarang"
+   */
+  fi_visit_link: {
+    name: "itarang_fi_visit_link",
+    lang: "en",
+    params: ["agentName", "customerName", "link", "expiresAt"],
+    envOverride: "WA_FI_VISIT_TEMPLATE",
+    envLangOverride: "WA_FI_VISIT_TEMPLATE_LANG",
   },
 };
 

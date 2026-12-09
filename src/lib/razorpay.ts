@@ -289,6 +289,14 @@ export async function fetchPayment(paymentId: string) {
   return getRazorpay().payments.fetch(paymentId) as Promise<Record<string, any>>;
 }
 
+/** Fetch a customer's saved token — its `recurring_details.status` says
+ *  whether the bank has confirmed / rejected the e-mandate yet. */
+export async function fetchCustomerToken(customerId: string, tokenId: string) {
+  return getRazorpay().customers.fetchToken(customerId, tokenId) as unknown as Promise<
+    Record<string, any>
+  >;
+}
+
 // ─────────────── NBFC wallet funds-in (Smart Collect + recurring) ────────────
 // Backs the §16.4 WalletFundsProvider (see src/lib/nbfc/wallet/razorpay-adapter).
 // 1. Smart Collect virtual account → per-NBFC funds-collection routing.

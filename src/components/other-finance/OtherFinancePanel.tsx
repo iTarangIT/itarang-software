@@ -194,7 +194,9 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
               <p className="text-xs text-gray-500">{v.decided_by_name && v.decided_by_name !== "System" ? `by ${v.decided_by_name} · ` : "Automatically · "}{dmyt(v.decided_at)}</p>
               {d.condition?.text && <p className="mt-2 text-xs text-gray-700"><strong>Condition:</strong> {d.condition.text}</p>}
               {v.requested_doc && <p className="mt-2 text-xs text-gray-700"><strong>Document asked:</strong> {v.requested_doc}</p>}
-              {v.decision_reason && <p className="mt-2 text-xs text-gray-700">{v.decision_reason}</p>}
+              {v.decided_by_name === "System" ? (
+                <p className="mt-2 text-xs text-gray-700">{v.credit_score != null ? `Credit score ${v.credit_score}. ` : ""}Document checks are in the verification cards.</p>
+              ) : v.decision_reason && <p className="mt-2 text-xs text-gray-700">{v.decision_reason}</p>}
             </div>
           ) : (
             <p className="text-xs text-gray-500">

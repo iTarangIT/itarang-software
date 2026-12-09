@@ -400,19 +400,15 @@ export async function finishToDecision(plan: PlanRow, verification: Verification
  */
 async function tryAutoApprove(plan: PlanRow, v: VerificationRow, prices: EffectivePrices): Promise<AdvanceResult | null> {
   if (plan.status !== "needs_decision" || v.decision) return null;
-  const docs = (v.doc_results as DocResult[] | null) ?? [];
-  const clean = docs.filter(docIsClean).length;
-  const open = docs.length - clean;
   const scoreText =
     v.credit_score == null
       ? "no credit score"
       : `score ${v.credit_score}${v.credit_score < prices.min_credit_score ? ` (below the usual ${prices.min_credit_score})` : ""}`;
-  const docsText = docs.length === 0 ? "no document results" : open === 0 ? "all documents checked" : `${clean}/${docs.length} documents checked, ${open} not`;
   const { decideFile } = await import("./decision");
   try {
     await decideFile(plan.id, {
       decision: "approved",
-      reason: `Verification results shared with the dealer: ${scoreText}; ${docsText}.`,
+      reason: `Verification results shared with the dealer: ${scoreText}. Document checks show under Verification checks.`,
       by: null,
       byName: "System",
     });
