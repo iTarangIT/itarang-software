@@ -7,8 +7,9 @@
  * do we honour it and surface a clear error if the matching contact is missing
  * (no silent fallback — they asked for that wire). When no channel is given we
  * fall back to the agent's preferred channel with Email as the universal
- * fallback (v1 stance Gamma). SMS and WhatsApp both go through the shared
- * Gupshup picker (`sendKycSms`); the chosen wire is passed through per-call.
+ * fallback (v1 stance Gamma). WhatsApp goes through the Meta Cloud API number
+ * (`sendFiLinkWhatsApp`, template-first because an agent's 24h window is almost
+ * always shut); SMS goes through the shared Gupshup picker (`sendKycSms`).
  *
  * Returns the channel actually used so the caller can record link_channel.
  * Never throws — dispatch failures are returned as { ok:false } so the
@@ -17,6 +18,7 @@
 import type { FiAgent, FiChannel } from "@/lib/nbfc/fi-agents";
 import { sendFiAgentLinkEmail } from "@/lib/email/sendFiAgentLinkEmail";
 import { sendKycSms } from "@/lib/sms";
+import { sendFiLinkWhatsApp } from "@/lib/nbfc/fi-whatsapp";
 
 export interface DispatchFiLinkInput {
   agent: FiAgent;
@@ -31,6 +33,8 @@ export interface DispatchResult {
   ok: boolean;
   channel: "email" | "sms" | "whatsapp" | null;
   error?: string;
+  /** Sent, but delivery is not assured (e.g. WhatsApp free text, no template). */
+  warning?: string;
 }
 
 export async function dispatchFiLink(input: DispatchFiLinkInput): Promise<DispatchResult> {
@@ -68,7 +72,18 @@ export async function dispatchFiLink(input: DispatchFiLinkInput): Promise<Dispat
       });
       return { ok: true, channel };
     }
-    // SMS / WhatsApp — pass the chosen wire through to Gupshup.
+    if (channel === "whatsapp") {
+      const wa = await sendFiLinkWhatsApp({
+        phone: agent.phone,
+        agentName: agent.name,
+        customerName,
+        url,
+        expiresAt,
+      });
+      if (wa.ok) return { ok: true, channel, warning: wa.warning };
+      return { ok: false, channel, error: wa.error ?? "WhatsApp dispatch failed" };
+    }
+    // SMS — Gupshup.
     const msg = `iTarang: field verification visit for ${customerName}. Open on your phone at the address (expires ${expiresAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST): ${url}`;
     const res = await sendKycSms({ mobile_number: agent.phone.trim(), message: msg, channel, templateParams: [url] });
     // A SKIPPED send means the SMS provider is disabled/unconfigured — the agent

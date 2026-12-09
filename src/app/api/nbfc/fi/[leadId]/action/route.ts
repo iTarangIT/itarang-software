@@ -189,7 +189,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
           tenantId: actor.tenant_id,
           agentName: agent.name,
         });
-        return NextResponse.json({ ok: true, status: "in_progress", channel: sent.channel, sla_due_at: sla });
+        return NextResponse.json({ ok: true, status: "in_progress", channel: sent.channel, sla_due_at: sla, warning: sent.warning });
       }
       // Link minted (row saved) but dispatch failed — Coordinator can resend.
       return NextResponse.json(
@@ -225,7 +225,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         .update(fieldInvestigations)
         .set({ status: track.status === "assigned" ? "in_progress" : track.status, link_sent_at: now, link_channel: sent.channel, updated_at: new Date() })
         .where(eq(fieldInvestigations.id, track.id));
-      return NextResponse.json({ ok: true, channel: sent.channel });
+      return NextResponse.json({ ok: true, channel: sent.channel, warning: sent.warning });
     }
 
     // ── decide (Pass / Fail) ──────────────────────────────────────────────
@@ -364,7 +364,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         agentName: agent.name,
         notes: d.reason.trim(),
       });
-      return NextResponse.json({ ok: true, status: sent.ok ? "in_progress" : "assigned", attempt_no: track.attempt_no + 1, channel: sent.channel });
+      return NextResponse.json({
+        ok: true,
+        status: sent.ok ? "in_progress" : "assigned",
+        attempt_no: track.attempt_no + 1,
+        channel: sent.channel,
+        warning: sent.ok ? sent.warning : `Re-inspection created but the link was not sent: ${sent.error}. Use "Resend link".`,
+      });
     }
 
     // ── reopen (NBFC Admin) ───────────────────────────────────────────────
