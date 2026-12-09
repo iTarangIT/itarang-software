@@ -21,6 +21,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 import {
     adminVerificationQueue,
     auditLogs,
@@ -134,7 +135,16 @@ export async function applyKycFinalDecision(input: {
     const hasRejectedSupportingDoc = step3SupportingDocs.some(
         (d) => d.upload_status === "rejected",
     );
-    const hasCoBorrower = !!step3CoBorrower[0];
+    // 9 Dec 2026 — Other/Self Finance: the co-borrower is optional extra
+    // information. It never blocks the approval, never routes the file back to
+    // the dealer, and the automatic co-borrower rules do not apply.
+    const [{ payment_method: leadPaymentMethod } = { payment_method: null }] = await db
+        .select({ payment_method: leads.payment_method })
+        .from(leads)
+        .where(eq(leads.id, leadId))
+        .limit(1);
+    const optionalCoBorrower = isOtherFinance(leadPaymentMethod);
+    const hasCoBorrower = !!step3CoBorrower[0] && !optionalCoBorrower;
     const coBorrowerCibilVer = step3Verifications.find(
         (v) => v.applicant === "co_borrower" && v.verification_type === "cibil",
     );
@@ -498,7 +508,9 @@ export async function applyKycFinalDecision(input: {
                 const { evaluateAutoCoBorrower } = await import(
                     "@/lib/kyc/coborrower-auto-rules"
                 );
-                const verdict = await evaluateAutoCoBorrower(leadId);
+                const verdict = optionalCoBorrower
+                    ? { required: false, reason: null, rules: [] as string[] }
+                    : await evaluateAutoCoBorrower(leadId);
                 if (verdict.required && verdict.reason) {
                     const { requestCoBorrowerForLead } = await import(
                         "@/lib/kyc/coborrower-request"

@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
     AlertCircle, CheckCircle2, ChevronRight, Clock, Download, Eye,
-    FileText, Loader2, Phone, RefreshCw, Scan, Send, Shield, Upload, X,
+    FileText, Loader2, Phone, RefreshCw, Scan, Send, Shield, Upload, X, Wallet,
 } from 'lucide-react';
 import {
     SectionCard, InputField, SelectField, DocumentCard, StatusBadge, ProgressHeader,
@@ -351,6 +351,20 @@ export default function BorrowerConsentPage() {
 
     // Step 3 context (gating, banner data) — fetched from /step3-context endpoint
     const [step3Ctx, setStep3Ctx] = useState<Step3Context | null>(null);
+    // 9 Dec 2026 — Other/Self Finance: what the wallet pays for the co-borrower's checks.
+    const [cbWalletGate, setCbWalletGate] = useState<{ applies: boolean; ok: boolean; message: string; rechargeUrl: string } | null>(null);
+    const cbGateWanted = String(lead?.payment_method ?? '').toLowerCase() === 'other_finance' && !!step3Ctx?.requires_co_borrower && !step3Ctx?.co_borrower_submitted_at;
+    const loadCbWalletGate = async () => {
+        try {
+            const r = await fetch(`/api/kyc/${leadId}/wallet-gate?for=co_borrower`, { cache: 'no-store' });
+            const j = await r.json();
+            setCbWalletGate(j?.data?.walletGate ?? null);
+        } catch { /* best-effort — the server re-checks on Submit */ }
+    };
+    useEffect(() => {
+        if (cbGateWanted) void loadCbWalletGate();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cbGateWanted, leadId]);
 
     // Preview Customer Profile modal
     const [showPreview, setShowPreview] = useState(false);
@@ -1000,6 +1014,7 @@ export default function BorrowerConsentPage() {
             const data = await res.json();
 
             if (!res.ok || !data.success) {
+                if (res.status === 402 && data?.walletGate) setCbWalletGate(data.walletGate);
                 setApiError(data?.error?.message || data?.message || 'Submission failed.');
                 return;
             }
@@ -1010,7 +1025,7 @@ export default function BorrowerConsentPage() {
             // loadPageData refresh will replace this with the server value.
             const nowIso = new Date().toISOString();
             setStep3Ctx(prev => prev
-                ? { ...prev, co_borrower_submitted_at: prev.co_borrower_submitted_at ?? nowIso, lead_kyc_status: 'pending_itarang_reverification' }
+                ? { ...prev, co_borrower_submitted_at: prev.co_borrower_submitted_at ?? nowIso, lead_kyc_status: data?.new_kyc_status || prev.lead_kyc_status }
                 : prev,
             );
             toast.success('Sent for verification. We\'ll tell you when Admin has reviewed it.');
@@ -1087,8 +1102,10 @@ export default function BorrowerConsentPage() {
         pendingRequirements.push(`${pendingRequiredRequestedCount} admin-requested document${pendingRequiredRequestedCount === 1 ? '' : 's'}`);
     }
 
+    const cbWalletBlocked = !!cbWalletGate?.applies && !cbWalletGate.ok;
     const canSubmit = (() => {
         if (alreadySubmitted) return false;
+        if (cbWalletBlocked) return false;
         if (!step3Ctx) return false;
         const supportingOk = !step3Ctx.requires_supporting_docs || requestedDocs.length === 0 || allRequiredRequestedUploaded;
         const coBorrowerOk = !step3Ctx.requires_co_borrower || (isConsentVerified && allDocsUploaded);
@@ -1644,6 +1661,19 @@ export default function BorrowerConsentPage() {
                                         </span>
                                     </div>
                                 </div>
+
+                                {/* 9 Dec 2026 — Other/Self Finance: the wallet pays for the co-borrower's document verification. */}
+                                {cbWalletGate?.applies && (
+                                    <div className={`flex flex-col gap-2 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${cbWalletGate.ok ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+                                        <span className="flex items-start gap-2"><Wallet className="mt-0.5 h-4 w-4 flex-shrink-0" /><span>{cbWalletGate.message}</span></span>
+                                        {!cbWalletGate.ok && (
+                                            <span className="flex flex-shrink-0 gap-2">
+                                                <a href={cbWalletGate.rechargeUrl} className="inline-flex items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700">Recharge wallet</a>
+                                                <button type="button" onClick={() => void loadCbWalletGate()} className="inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Check balance again</button>
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
 
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <p className="text-xs text-gray-500 flex-1 min-w-[240px]">

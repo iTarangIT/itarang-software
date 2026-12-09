@@ -75,7 +75,7 @@ export const STOP_STATUSES = ["planned", "verified", "partial", "rescheduled", "
 export type StopStatus = (typeof STOP_STATUSES)[number];
 export const STATUS_LABEL: Record<StopStatus, string> = {
     planned: "Planned",
-    verified: "Verified",
+    verified: "Visited",
     partial: "Partial",
     rescheduled: "Rescheduled",
     not_visited: "Not visited",
