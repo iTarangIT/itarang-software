@@ -143,6 +143,56 @@ export default function NbfcFinalApprovalPanel({ nbfcId, fetcher }: Props) {
     [fx, nbfcId, refresh],
   );
 
+  // Agreement already signed outside Digio — approve without e-sign, then
+  // activate right away (issues portal credentials).
+  const onApproveOfflineSigned = useCallback(async () => {
+    if (
+      !window.confirm(
+        "The NBFC has already signed the agreement offline.\n\nApprove WITHOUT sending the Digio e-sign and activate the NBFC now? Portal login details will be emailed to the NBFC signer.",
+      )
+    ) {
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fx(`/api/admin/nbfc/${nbfcId}/approve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          offlineSigned: true,
+          notes: "Agreement signed offline — approved without Digio e-sign",
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const b = body as { reason?: string; error?: string; message?: string };
+        setSubmitError(
+          b.reason ?? b.error ?? b.message ?? `Approval failed (${res.status})`,
+        );
+        return;
+      }
+      setApprovedAt((body as { approvedAt?: string }).approvedAt ?? null);
+      const act = await fx(`/api/admin/nbfc/${nbfcId}/activate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!act.ok) {
+        const e = (await act.json().catch(() => ({}))) as {
+          message?: string;
+          error?: string;
+        };
+        setSubmitError(
+          `Approved, but activation failed: ${e.message ?? e.error ?? act.status}. Use Activate Account to retry.`,
+        );
+      }
+      await refresh();
+    } finally {
+      setSubmitting(false);
+    }
+  }, [fx, nbfcId, refresh]);
+
   const onApprove = useCallback(async () => {
     setSubmitting(true);
     setSubmitError(null);
@@ -381,6 +431,7 @@ export default function NbfcFinalApprovalPanel({ nbfcId, fetcher }: Props) {
         approvedAt={approvedAt}
         submitError={submitError}
         onApprove={onApprove}
+        onApproveOfflineSigned={onApproveOfflineSigned}
         onTransition={onTransition}
       />
     </section>
@@ -398,6 +449,7 @@ function ApprovalActions(props: {
   approvedAt: string | null;
   submitError: string | null;
   onApprove: () => Promise<void>;
+  onApproveOfflineSigned: () => Promise<void>;
   onTransition: (
     to: "request_correction" | "rejected",
     reason: string,
@@ -414,6 +466,7 @@ function ApprovalActions(props: {
     approvedAt,
     submitError,
     onApprove,
+    onApproveOfflineSigned,
     onTransition,
   } = props;
 
@@ -600,6 +653,20 @@ function ApprovalActions(props: {
               ? "Approve & Send Agreement for Signing"
               : "Approve & Activate NBFC"}
         </button>
+
+        {readiness?.lspAgreementStatus === "PENDING_CEO_VERIFICATION" && (
+          <button
+            type="button"
+            data-testid="approve-offline-signed-button"
+            disabled={disabled || (!isCeo && hasUser)}
+            onClick={() => void onApproveOfflineSigned()}
+            title="Use when the NBFC has already signed the agreement outside Digio"
+            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl text-sm font-semibold border border-[color:var(--color-success)] text-[color:var(--color-success)] hover:bg-[color:var(--color-success-bg)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Already signed — Approve & Activate (no e-sign)
+          </button>
+        )}
 
         {/* Request correction + Reject — only meaningful when there's a
             pending row to send back. We surface them whenever the caller is
