@@ -234,7 +234,7 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                 </Card>
             )}
 
-            <div className="grid gap-4 lg:grid-cols-3">
+            <div className="grid gap-4 lg:grid-cols-2">
                 <Card className="p-5">
                     <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><ShieldCheck className="h-4 w-4 text-[#0047AB]" /> Credit report</h3>
                     <div className="mt-4 flex items-center gap-5"><ScoreRing score={v?.credit_score ?? null} />
@@ -249,20 +249,7 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                     </div>
                 </Card>
 
-                <Card className="p-5">
-                    <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><FileCheck2 className="h-4 w-4 text-[#0047AB]" /> Documents</h3>
-                    {d.doc_results.length === 0 ? <p className="mt-3 text-sm text-gray-500">Checked after the customer signs consent.</p> : (
-                        <ul className="mt-3 space-y-2">
-                            {d.doc_results.map((r) => (
-                                <li key={r.doc_type} className="flex items-start gap-2 text-sm">
-                                    {r.status === 'verified' || r.status === 'ok' ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> : r.status === 'skipped' ? <Clock className="mt-0.5 h-4 w-4 text-gray-400" /> : <XCircle className="mt-0.5 h-4 w-4 text-rose-500" />}
-                                    <div><span className="font-medium text-gray-800">{r.label}</span><span className={`ml-2 text-xs ${r.status === 'verified' || r.status === 'ok' ? 'text-emerald-700' : r.status === 'skipped' || r.status === 'pending' ? 'text-gray-500' : 'text-rose-600'}`}>{r.status === 'verified' ? 'verified' : r.status === 'ok' ? 'received' : r.status === 'pending' ? 'received — verification pending' : r.status}</span>{r.reason && <p className="text-xs text-gray-500">{r.reason}</p>}</div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </Card>
-
+                {/* 9 Dec 2026: Documents card removed — it showed the snapshot taken when the credit report ran (often before the uploads), so it read "missing" for documents that were there. Per-document status lives in Verification checks + All documents below. */}
                 <Card className="p-5">
                     <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><Landmark className="h-4 w-4 text-[#0047AB]" /> Verification result</h3>
                     {!v?.decision ? (
