@@ -125,6 +125,13 @@ export async function GET(
       }
     }
 
+    // 9 Dec 2026 — Other/Self Finance: what the wallet pays at dispatch, and
+    // whether it can (only while the battery has not gone out yet).
+    const walletGate =
+      scenario === "loan_sanctioned"
+        ? await import("@/lib/other-finance/dispatch-wallet-gate").then((m) => m.dispatchWalletGate(lead))
+        : null;
+
     return NextResponse.json({
       success: true,
       data: {
@@ -151,6 +158,7 @@ export async function GET(
             }
           : null,
         dispatch: dispatchInfo,
+        walletGate: walletGate?.applies ? walletGate : null,
       },
     });
   } catch (error) {

@@ -15,6 +15,7 @@ import {
   Loader2,
   Phone,
   MessageSquare,
+  Wallet,
 } from "lucide-react";
 
 import {
@@ -137,6 +138,8 @@ interface StatusData {
   loanSanction: LoanSanction | null;
   otp: OtpState | null;
   dispatch: DispatchInfo | null;
+  /** 9 Dec 2026 — Other/Self Finance: the wallet charge at dispatch (null otherwise). */
+  walletGate: { charge: number; balance: number; ok: boolean; alreadyCharged: boolean; message: string; rechargeUrl: string } | null;
 }
 
 interface AccessData {
@@ -873,6 +876,9 @@ export default function Step5Page() {
 
   const otpSessionActive = !!otp && !otp.isUsed;
   const showOtpUi = otpSessionActive || !!otpSentTo;
+  // 9 Dec 2026 — Other/Self Finance: no OTP / dispatch while the wallet cannot pay the dispatch charge.
+  const walletGate = data.walletGate ?? null;
+  const walletBlocked = !!walletGate && !walletGate.ok;
 
   return (
     <div className="min-h-screen bg-gray-50 -mx-6 sm:mx-0">
@@ -1017,6 +1023,28 @@ export default function Step5Page() {
             <InfoTip>It also allows dispatch. You can&apos;t undo it after you submit.</InfoTip>
           </p>
 
+          {/* 9 Dec 2026 — Other/Self Finance: what the wallet pays at dispatch. */}
+          {walletGate && (
+            <div
+              className={`mb-5 flex flex-col gap-2 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${
+                walletGate.ok ? "border-blue-200 bg-blue-50 text-blue-900" : "border-amber-300 bg-amber-50 text-amber-900"
+              }`}
+            >
+              <span className="flex items-start gap-2">
+                <Wallet className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>{walletGate.message}</span>
+              </span>
+              {!walletGate.ok && (
+                <a
+                  href={walletGate.rechargeUrl}
+                  className="inline-flex flex-shrink-0 items-center justify-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  Recharge wallet
+                </a>
+              )}
+            </div>
+          )}
+
           {!showOtpUi && (
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex items-center gap-2 text-sm text-gray-700">
@@ -1027,7 +1055,7 @@ export default function Step5Page() {
               <div className="flex flex-col sm:flex-row gap-2">
                 <button
                   onClick={() => handleSendOtp("sms")}
-                  disabled={!!sending}
+                  disabled={!!sending || walletBlocked}
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0047AB] hover:bg-[#003580] text-white rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
                 >
                   {sending === "sms" ? (
@@ -1039,7 +1067,7 @@ export default function Step5Page() {
                 </button>
                 <button
                   onClick={() => handleSendOtp("call")}
-                  disabled={!!sending}
+                  disabled={!!sending || walletBlocked}
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-white border-2 border-[#0047AB] text-[#0047AB] hover:bg-blue-50 rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
                 >
                   {sending === "call" ? (
@@ -1098,7 +1126,7 @@ export default function Step5Page() {
                   <>
                     <button
                       onClick={() => handleSendOtp("sms")}
-                      disabled={!!sending}
+                      disabled={!!sending || walletBlocked}
                       className="inline-flex items-center gap-1 text-[#0047AB] font-bold hover:underline disabled:opacity-50 disabled:no-underline disabled:text-gray-400"
                     >
                       <MessageSquare className="w-3 h-3" />
@@ -1106,7 +1134,7 @@ export default function Step5Page() {
                     </button>
                     <button
                       onClick={() => handleSendOtp("call")}
-                      disabled={!!sending}
+                      disabled={!!sending || walletBlocked}
                       className="inline-flex items-center gap-1 text-[#0047AB] font-bold hover:underline disabled:opacity-50 disabled:no-underline disabled:text-gray-400"
                     >
                       <Phone className="w-3 h-3" />
@@ -1143,9 +1171,9 @@ export default function Step5Page() {
                 )}
                 <button
                   onClick={handleConfirm}
-                  disabled={!otpVerified || confirming || secondsLeft <= 0}
+                  disabled={!otpVerified || confirming || secondsLeft <= 0 || walletBlocked}
                   title={
-                    !otpVerified ? "Verify the customer's OTP first" : undefined
+                    walletBlocked ? "Recharge your wallet first" : !otpVerified ? "Verify the customer's OTP first" : undefined
                   }
                   className="sm:ml-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm transition-colors disabled:opacity-50"
                 >
