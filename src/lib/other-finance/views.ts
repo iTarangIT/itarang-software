@@ -208,7 +208,9 @@ export async function fileDetail(planId: string, viewer: FileUser | null = null)
       const { advanceFile } = await import("./files");
       await advanceFile(planId, { trigger: "poll" });
       plan = await requirePlan(planId);
-    } else if ((PRE_DECISION_STATUSES as readonly string[]).includes(plan.status)) {
+    } else if ((PRE_DECISION_STATUSES as readonly string[]).includes(plan.status) || plan.status === "approved") {
+      // 9 Dec 2026: after the results are shared the dealer keeps seeing checks
+      // iTarang runs later (until dispatch) — not the snapshot.
       liveDocs = await computeDocResults(plan.lead_id, await getDealerConfig(plan.dealer_code));
     }
   } catch (err) {
