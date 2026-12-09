@@ -137,7 +137,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             );
         }
 
-        // 8 Dec 2026 â€” Other/Self Finance: the wallet must cover the document
+        // 8 Dec 2026 — Other/Self Finance: the wallet must cover the document
         // verification (processing) charge before the coupon is spent.
         {
             const { kycSubmitWalletGate } = await import('@/lib/other-finance/kyc-submit-gate');

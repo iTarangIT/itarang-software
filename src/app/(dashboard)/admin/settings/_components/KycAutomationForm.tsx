@@ -17,7 +17,7 @@ import {
     type AutoApprovalScope,
 } from "@/lib/kyc/auto-approval-scope";
 
-/** 8 Dec 2026 â€” the two finance kinds the automation can be limited to. */
+/** 8 Dec 2026 — the two finance kinds the automation can be limited to. */
 const SCOPE_OPTIONS: { key: keyof AutoApprovalScope; label: string; hint: string }[] = [
     {
         key: "itarangFinance",
@@ -45,7 +45,7 @@ const CARD_LABELS: Record<CardType, string> = {
 
 type Settings = {
     enabled: boolean;
-    /** Which finance the automation applies to â€” one, the other, or both. */
+    /** Which finance the automation applies to — one, the other, or both. */
     appliesTo: AutoApprovalScope;
     /** Whole minutes. See the note on units in lib/kyc/auto-approval-settings. */
     slaMinutes: number;
@@ -204,7 +204,7 @@ export function KycAutomationForm() {
     async function save() {
         if (!settings) return;
         if (settings.enabled && scopeIsEmpty(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE)) {
-            toast.error("Tick iTarang Finance, Other/Self Finance or both â€” with neither ticked no file is ever auto-approved.");
+            toast.error("Tick iTarang Finance, Other/Self Finance or both — with neither ticked no file is ever auto-approved.");
             return;
         }
         const m = settings.slaMinutes;
@@ -317,7 +317,7 @@ export function KycAutomationForm() {
                         </div>
                         {scopeIsEmpty(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE) && (
                             <p className="mt-2 text-xs font-medium text-red-700">
-                                Nothing ticked â€” the switch is on but no file will be auto-approved.
+                                Nothing ticked — the switch is on but no file will be auto-approved.
                             </p>
                         )}
                     </div>

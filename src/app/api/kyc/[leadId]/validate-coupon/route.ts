@@ -59,7 +59,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             return NextResponse.json({
                 valid: true,
                 success: true,
-                // 8 Dec 2026 â€” Other Finance: tell the dealer what the wallet will pay.
+                // 8 Dec 2026 — Other Finance: tell the dealer what the wallet will pay.
                 walletGate: await kycSubmitWalletGate(leadRows[0]),
                 coupon_code: HARDCODED_FREE_COUPON,
                 discount_type: 'percent',
@@ -135,7 +135,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         return NextResponse.json({
             valid: true,
             success: true,
-            // 8 Dec 2026 â€” Other Finance: tell the dealer what the wallet will pay.
+            // 8 Dec 2026 — Other Finance: tell the dealer what the wallet will pay.
             walletGate: await kycSubmitWalletGate(leadRows[0]),
             coupon_id: coupon.id,
             coupon_code: coupon.code,

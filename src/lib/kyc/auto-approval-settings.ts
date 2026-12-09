@@ -84,7 +84,7 @@ export type KycAutoApprovalSettings = {
     /** Master kill switch. Everything below is inert while this is false. */
     enabled: boolean;
     /**
-     * 8 Dec 2026 â€” which finance the automation applies to. A file is only
+     * 8 Dec 2026 — which finance the automation applies to. A file is only
      * admitted (deadline stamped) when its lead's payment_method falls under a
      * ticked kind; see `scopedToLead`. Both ticked = the pre-scope behaviour.
      */
@@ -298,7 +298,7 @@ export function scopedToLead(
 /**
  * `scopedToLead` for callers that only have the lead id. Never throws: a
  * failed lookup is treated as "not covered" (enabled: false), the safe
- * direction â€” the case waits for a human.
+ * direction — the case waits for a human.
  */
 export async function getKycAutoApprovalSettingsForLead(
     leadId: string,

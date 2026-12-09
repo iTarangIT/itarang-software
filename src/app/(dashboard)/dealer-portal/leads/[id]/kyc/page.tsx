@@ -131,7 +131,7 @@ export default function KYCPage() {
     const [releasingCoupon, setReleasingCoupon] = useState(false);
     const [submittedForVerification, setSubmittedForVerification] = useState(false);
 
-    // 8 Dec 2026 â€” Other/Self Finance: what the wallet will pay for document
+    // 8 Dec 2026 — Other/Self Finance: what the wallet will pay for document
     // verification once the coupon is dropped, and whether it can. `applies`
     // is false for every other file, so nothing shows there.
     type WalletGate = { applies: boolean; charge: number; balance: number; alreadyCharged: boolean; ok: boolean; message: string; rechargeUrl: string };
@@ -143,7 +143,7 @@ export default function KYCPage() {
             const res = await fetch(`/api/kyc/${leadId}/wallet-gate`, { cache: 'no-store' });
             const json = await res.json();
             if (res.ok && json?.success) setWalletGate(json.data.walletGate as WalletGate);
-        } catch { /* best-effort â€” the server re-checks on Submit anyway */ }
+        } catch { /* best-effort — the server re-checks on Submit anyway */ }
         finally { setWalletGateLoading(false); }
     }, [leadId]);
 
@@ -348,7 +348,7 @@ export default function KYCPage() {
         if (!allRequiredDocsUploaded) missing.push(`Upload ${docStats.pending.length || 'all'} required document${docStats.pending.length === 1 ? '' : 's'}`);
         if (lead?.coupon_status !== 'reserved') missing.push('Validate coupon');
         // Other/Self Finance: the wallet must cover the document verification charge.
-        if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (â‚¹${walletGate.balance} is below the â‚¹${walletGate.charge} document verification charge)`);
+        if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (₹${walletGate.balance} is below the ₹${walletGate.charge} document verification charge)`);
         return { ok: missing.length === 0, missing };
     }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, lead?.coupon_status, walletGate]);
 
@@ -1223,13 +1223,13 @@ export default function KYCPage() {
                                         Change Coupon
                                     </button>
                                 </div>
-                                {/* 8 Dec 2026 â€” Other/Self Finance: the wallet pays for document verification. */}
+                                {/* 8 Dec 2026 — Other/Self Finance: the wallet pays for document verification. */}
                                 {walletGate?.applies && (
                                     <div className={`flex items-start gap-3 p-4 rounded-xl border ${walletGate.ok ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
                                         <Wallet className={`w-5 h-5 flex-shrink-0 ${walletGate.ok ? 'text-emerald-600' : 'text-red-600'}`} />
                                         <div className="flex-1">
                                             <p className={`text-sm font-bold ${walletGate.ok ? 'text-emerald-800' : 'text-red-800'}`}>
-                                                {walletGate.ok ? `â‚¹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
+                                                {walletGate.ok ? `₹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
                                             </p>
                                             <p className={`text-xs mt-0.5 ${walletGate.ok ? 'text-emerald-700' : 'text-red-700'}`}>{walletGate.message}</p>
                                             {!walletGate.ok && (
