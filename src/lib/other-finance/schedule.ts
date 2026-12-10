@@ -100,11 +100,12 @@ export function buildSchedule(input: ScheduleInput): Schedule {
 
 export const INTEREST_METHODS = ["reducing", "flat", "none"] as const;
 export type InterestMethod = (typeof INTEREST_METHODS)[number];
-export const FREQUENCIES = ["monthly", "fortnightly", "weekly"] as const;
+export const FREQUENCIES = ["monthly", "fortnightly", "weekly", "daily"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 export const INSTALMENTS_MIN = 1;
-export const INSTALMENTS_MAX = 60;
-const PERIODS_PER_YEAR: Record<Frequency, number> = { monthly: 12, fortnightly: 26, weekly: 52 };
+/** 365 so a daily plan can run a full year; monthly plans are still capped by the iTarang max-tenure condition. */
+export const INSTALMENTS_MAX = 365;
+export const PERIODS_PER_YEAR: Record<Frequency, number> = { monthly: 12, fortnightly: 26, weekly: 52, daily: 365 };
 
 function addDays(isoDate: string, days: number): string {
   const d = new Date(isoDate + "T00:00:00Z");
@@ -114,6 +115,7 @@ function addDays(isoDate: string, days: number): string {
 
 /** Due date of instalment i (0-based) for this frequency. */
 export function dueDateFor(firstDue: string, frequency: Frequency, i: number): string {
+  if (frequency === "daily") return addDays(firstDue, i);
   if (frequency === "weekly") return addDays(firstDue, 7 * i);
   if (frequency === "fortnightly") return addDays(firstDue, 14 * i);
   return addMonths(firstDue, i);

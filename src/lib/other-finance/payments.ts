@@ -15,6 +15,8 @@ import { OfError, conflict, notFound } from "./errors";
 import { requirePlan, type PlanRow } from "./files";
 import { notifyPaymentRecorded, notifyPaymentReversed } from "./notify";
 import { type PaymentMode, PAYMENT_MODES } from "./plan-rules";
+import { addDaysIso, istDate, monthEnd, summarizeWindow, weekWindow } from "./collections-rules";
+import { findDuplicate, paymentsByInstallment, type HistoryAllocation } from "./payment-history";
 import { ageInstallment, type AgedInstallment } from "./schedule";
 import { effectivePrices } from "./settings";
 import { n } from "./wallet";
@@ -54,6 +56,8 @@ export interface RecordArgs {
   by: string | null;
   byName?: string | null;
   channel: "web" | "whatsapp";
+  /** The dealer saw the "possible duplicate" warning and wants it recorded anyway. */
+  confirmDuplicate?: boolean;
 }
 
 export async function recordPayment(planId: string, args: RecordArgs) {
@@ -64,6 +68,25 @@ export async function recordPayment(planId: string, args: RecordArgs) {
   if (!(PAYMENT_MODES as readonly string[]).includes(args.mode)) throw new OfError("Pick a payment mode", 400, "mode_invalid");
   const paidOn = args.paidOn?.trim() || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) throw new OfError("Date must be YYYY-MM-DD", 400, "date_invalid");
+
+  // Same reference, or same amount on the same day, as a live payment → ask first (Kartik review).
+  if (!args.confirmDuplicate) {
+    const earlier = findDuplicate(
+      (await listPayments(planId)).map((p) => ({ ...p, paid_on: String(p.paid_on), recorded_at: p.recorded_at, allocations: null })),
+      { amount, paid_on: paidOn, reference: args.reference },
+    );
+    if (earlier) {
+      const sameRef = !!args.reference?.trim() && (earlier.reference ?? "").replace(/\s+/g, "").toUpperCase() === args.reference.replace(/\s+/g, "").toUpperCase();
+      throw new OfError(
+        sameRef
+          ? `A payment with reference ${earlier.reference} is already recorded (₹${Number(earlier.amount).toLocaleString("en-IN")} on ${earlier.paid_on}). Record it again only if this is a different payment.`
+          : `₹${amount.toLocaleString("en-IN")} paid on ${paidOn} is already recorded on this file. Record it again only if the customer really paid twice.`,
+        409,
+        "possible_duplicate",
+        { duplicate_of: { id: earlier.id, amount: Number(earlier.amount), paid_on: earlier.paid_on, mode: earlier.mode, reference: earlier.reference, recorded_by_name: earlier.recorded_by_name, channel: earlier.channel } },
+      );
+    }
+  }
 
   const result = await db.transaction(async (tx) => {
     const rows = await tx.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, planId)).orderBy(asc(otherFinanceInstallments.seq)).for("update");
@@ -145,6 +168,8 @@ export async function updatePayment(planId: string, paymentId: string, patch: { 
       by,
       byName: p.recorded_by_name,
       channel: (p.channel as "web" | "whatsapp") ?? "web",
+      // The old row is reversed just above — the corrected one is not a duplicate.
+      confirmDuplicate: true,
     });
     return re.payment;
   }
@@ -230,56 +255,102 @@ export function progressOf(aged: AgedRow[]): FileProgress {
 
 export type CollectionsView = "week" | "month" | "overdue" | "paid";
 
-/** Collections due (doc §7.4) for one dealer. */
-export async function collections(dealerCode: string, view: CollectionsView, today: Date = new Date()) {
+export interface CollectionRow {
+  installment_id: string; plan_id: string; file_no: string; lead_id: string; customer: string; phone: string | null;
+  seq: number; total_seq: number; due_date: string; amount: number; paid: number; remaining: number; status: string; label: string; overdue_days: number; paid_at: Date | null;
+  /** Number of separate transactions that paid into this EMI, and the latest one. */
+  payments_count: number;
+  last_payment: { paid_on: string; amount: number; mode: string; reference: string | null } | null;
+}
+
+/**
+ * Collections due (doc §7.4) for one dealer.
+ *
+ * Without `range` the views keep their old meaning (the WhatsApp digest relies
+ * on it): week = unpaid and due within the next 7 days (overdue included),
+ * month = unpaid and due by month end, overdue, paid.
+ *
+ * With `range` (Kartik review, 10 Dec — the web page's Mon–Sun week picker):
+ * week/month = EVERY EMI due inside the window, paid or not, so collected vs
+ * pending shows; paid = EMIs fully paid inside the window. `summary` is always
+ * for the window (this IST week when no range): due · collected · pending.
+ */
+export async function collections(dealerCode: string, view: CollectionsView, today: Date = new Date(), range?: { from: string; to: string } | null) {
+  const todayIso = istDate(today);
+  const win = range ?? weekWindow(todayIso);
+  const emptySummary = summarizeWindow([], [], win.from, win.to);
   const prices = await effectivePrices(dealerCode);
   const plans = await db
     .select()
     .from(otherFinancePlans)
     .where(and(eq(otherFinancePlans.dealer_code, dealerCode), inArray(otherFinancePlans.status, ["active", "closed"])));
-  if (plans.length === 0) return { rows: [], totals: { count: 0, amount: 0 } };
+  if (plans.length === 0) return { rows: [] as CollectionRow[], totals: { count: 0, amount: 0 }, summary: emptySummary, range: range ?? null };
   const planIds = plans.map((p) => p.id);
-  const [insts, leadRows] = await Promise.all([
+  const [insts, leadRows, pays] = await Promise.all([
     db.select().from(otherFinanceInstallments).where(inArray(otherFinanceInstallments.plan_id, planIds)).orderBy(asc(otherFinanceInstallments.plan_id), asc(otherFinanceInstallments.seq)),
     db.select({ id: leads.id, full_name: leads.full_name, owner_name: leads.owner_name, phone: leads.phone, mobile: leads.mobile }).from(leads).where(inArray(leads.id, plans.map((p) => p.lead_id))),
+    db.select().from(otherFinancePayments).where(inArray(otherFinancePayments.plan_id, planIds)),
   ]);
   const leadById = new Map(leadRows.map((l) => [l.id, l]));
   const planById = new Map(plans.map((p) => [p.id, p]));
   const byPlan = new Map<string, InstallmentRow[]>();
   for (const i of insts) byPlan.set(i.plan_id, [...(byPlan.get(i.plan_id) ?? []), i]);
+  const txnsByInst = paymentsByInstallment(pays.map((p) => ({ ...p, paid_on: String(p.paid_on), allocations: (p.allocations as HistoryAllocation[] | null) ?? null })));
 
-  const todayIso = today.toISOString().slice(0, 10);
-  const weekEnd = new Date(today); weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
-  const monthEnd = `${todayIso.slice(0, 7)}-31`;
-  const rows: Array<{
-    installment_id: string; plan_id: string; file_no: string; lead_id: string; customer: string; phone: string | null;
-    seq: number; total_seq: number; due_date: string; amount: number; remaining: number; status: string; label: string; overdue_days: number; paid_at: Date | null;
-  }> = [];
+  // Age against the IST day (the server clock is UTC).
+  const ageAt = new Date(`${todayIso}T12:00:00Z`);
+  const weekEnd = addDaysIso(todayIso, 7);
+  const monthLast = monthEnd(todayIso);
+  const rows: CollectionRow[] = [];
+  const windowInsts: Array<{ due_date: string; amount: number; remaining: number }> = [];
   for (const [planId, list] of byPlan) {
     const plan = planById.get(planId)!;
     const lead = leadById.get(plan.lead_id);
-    const aged = ageRows(list, prices.overdue_days, today);
+    const aged = ageRows(list, prices.overdue_days, ageAt);
     for (const r of aged) {
       const due = String(r.due_date);
-      const include =
-        view === "paid"
-          ? r.aged.status === "paid" || r.aged.status === "paid_late"
-          : view === "overdue"
-            ? r.aged.overdue_days > 0 && r.aged.remaining > 0
-            : view === "week"
-              ? r.aged.remaining > 0 && due <= weekEnd.toISOString().slice(0, 10)
-              : r.aged.remaining > 0 && due <= monthEnd;
+      windowInsts.push({ due_date: due, amount: r.amount_num, remaining: r.aged.remaining });
+      const isPaid = r.aged.status === "paid" || r.aged.status === "paid_late";
+      const txns = txnsByInst.get(r.id) ?? [];
+      const last = txns[txns.length - 1] ?? null;
+      const paidDay = last?.paid_on ?? (r.paid_at ? istDate(new Date(r.paid_at)) : null);
+      let include: boolean;
+      if (range) {
+        include =
+          view === "paid"
+            ? isPaid && !!paidDay && paidDay >= range.from && paidDay <= range.to
+            : view === "overdue"
+              ? r.aged.overdue_days > 0 && r.aged.remaining > 0
+              : due >= range.from && due <= range.to;
+      } else {
+        include =
+          view === "paid"
+            ? isPaid
+            : view === "overdue"
+              ? r.aged.overdue_days > 0 && r.aged.remaining > 0
+              : view === "week"
+                ? r.aged.remaining > 0 && due <= weekEnd
+                : r.aged.remaining > 0 && due <= monthLast;
+      }
       if (!include) continue;
       rows.push({
         installment_id: r.id, plan_id: planId, file_no: plan.file_no, lead_id: plan.lead_id,
         customer: (lead?.full_name || lead?.owner_name || "Customer").trim(), phone: lead?.phone || lead?.mobile || null,
-        seq: r.seq, total_seq: list.length, due_date: due, amount: r.amount_num, remaining: r.aged.remaining, status: r.aged.status, label: r.aged.label, overdue_days: r.aged.overdue_days, paid_at: r.paid_at,
+        seq: r.seq, total_seq: list.length, due_date: due, amount: r.amount_num, paid: r.paid_num, remaining: r.aged.remaining, status: r.aged.status, label: r.aged.label, overdue_days: r.aged.overdue_days, paid_at: r.paid_at,
+        payments_count: txns.length,
+        last_payment: last ? { paid_on: last.paid_on, amount: last.amount, mode: last.mode, reference: last.reference } : null,
       });
     }
   }
   rows.sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : a.customer.localeCompare(b.customer)));
   const amount = rows.reduce((s, r) => s + (view === "paid" ? r.amount : r.remaining), 0);
-  return { rows, totals: { count: rows.length, amount } };
+  const summary = summarizeWindow(
+    windowInsts,
+    pays.map((p) => ({ paid_on: String(p.paid_on), amount: n(p.amount), kind: p.kind, reversed: !!p.reversed_at })),
+    win.from,
+    win.to,
+  );
+  return { rows, totals: { count: rows.length, amount }, summary, range: range ?? null };
 }
 
 /** Admin EMI book (doc §9.5): every active/closed file with progress; filters optional. */
@@ -318,7 +389,7 @@ export async function emiBook(filter: { dealerCode?: string | null; status?: "ac
 /** Due-today / overdue digest for the cron (doc §11 "Collections digest"). */
 export async function dueDigest(dealerCode: string, today: Date = new Date()) {
   const [week, overdue] = await Promise.all([collections(dealerCode, "week", today), collections(dealerCode, "overdue", today)]);
-  const todayIso = today.toISOString().slice(0, 10);
+  const todayIso = istDate(today);
   return {
     due_today: week.rows.filter((r) => r.due_date === todayIso),
     due_week: week.rows,

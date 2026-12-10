@@ -15,6 +15,7 @@
  * Never throws.
  */
 import { normaliseIndianMobile } from "@/lib/whatsapp/staff-notify";
+import type { WhatsAppLanguage } from "@/lib/whatsapp/language";
 
 export interface FiWhatsAppInput {
   phone: string;
@@ -42,6 +43,20 @@ export function formatFiExpiry(d: Date): string {
   });
 }
 
+/**
+ * The CRM WhatsApp language setting (Settings → WhatsApp → Language), used to
+ * pick which approved language of a template to send. Never throws — a DB
+ * hiccup falls back to each template's default language.
+ */
+export async function crmWhatsAppLanguage(): Promise<WhatsAppLanguage | undefined> {
+  try {
+    const { getWhatsAppLanguage } = await import("@/lib/whatsapp/language-settings");
+    return await getWhatsAppLanguage();
+  } catch {
+    return undefined;
+  }
+}
+
 export async function sendFiLinkWhatsApp(input: FiWhatsAppInput): Promise<FiWhatsAppResult> {
   const ten = normaliseIndianMobile(input.phone);
   if (!ten) {
@@ -59,7 +74,8 @@ export async function sendFiLinkWhatsApp(input: FiWhatsAppInput): Promise<FiWhat
     // whatsapp_messages is read by admin tooling — never log the live link.
     const logBody = `[FI link sent to ${oneLine(input.agentName, 80)} for ${oneLine(input.customerName, 80)}]`;
 
-    const fiTpl = resolveTemplate("fi_visit_link");
+    const language = await crmWhatsAppLanguage();
+    const fiTpl = resolveTemplate("fi_visit_link", language);
     if (fiTpl) {
       const params = [oneLine(input.agentName, 80), oneLine(input.customerName, 80), input.url, expiry];
       const res = await adapter.sendTemplate(to, fiTpl.name, fiTpl.lang, params);
@@ -68,7 +84,7 @@ export async function sendFiLinkWhatsApp(input: FiWhatsAppInput): Promise<FiWhat
       return { ok: false, via: "fi_template", error: `WhatsApp rejected the FI message: ${res.error ?? "unknown error"}` };
     }
 
-    const doorbell = resolveTemplate("lead_action");
+    const doorbell = resolveTemplate("lead_action", language);
     if (doorbell) {
       const what = `field verification visit assigned to ${oneLine(input.agentName, 60)}. Open ${input.url} at the customer's address (expires ${expiry} IST)`;
       const params = [oneLine(input.customerName, 80), "Field visit", what];

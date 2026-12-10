@@ -3,12 +3,14 @@
 /** Record an EMI payment on an Other Finance file — shared by the file page and Collections. */
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { api, Btn, Field, inputCls, Modal, money, OfApiError, Pills, MODE_LABELS, todayIso, fmtDate } from './shared';
 
 const MODES = ['cash', 'upi', 'bank_transfer', 'cheque', 'qr'] as const;
 
-type Preview = { allocations: Array<{ installment_id: string; seq: number; amount: number; after: number; remaining_after: number }>; leftover: number; outstanding_after: number; summary: string };
+type DuplicateOf = { message: string; id?: string; amount?: number; paid_on?: string; mode?: string; reference?: string | null; recorded_by_name?: string | null; channel?: string | null };
+
+type Preview = { allocations: Array<{ installment_id: string; seq: number; amount: number; after: 'paid' | 'partial'; remaining_after: number }>; leftover: number; outstanding_after: number; summary: string };
 
 export default function RecordPaymentModal({ open, onClose, planId, fileNo, customer, suggestedAmount, onRecorded }: {
     open: boolean; onClose: () => void; planId: string; fileNo?: string; customer?: string; suggestedAmount?: number | null; onRecorded?: () => void;
@@ -21,9 +23,11 @@ export default function RecordPaymentModal({ open, onClose, planId, fileNo, cust
     const [preview, setPreview] = useState<Preview | null>(null);
     const [saving, setSaving] = useState(false);
     const [err, setErr] = useState<string | null>(null);
+    /** 409 possible_duplicate — the earlier payment it looks like; Record again sends confirm_duplicate. */
+    const [dup, setDup] = useState<DuplicateOf | null>(null);
 
     useEffect(() => {
-        if (open) { setAmount(suggestedAmount ? String(Math.round(suggestedAmount)) : ''); setMode('upi'); setPaidOn(todayIso()); setReference(''); setNote(''); setErr(null); setPreview(null); }
+        if (open) { setAmount(suggestedAmount ? String(Math.round(suggestedAmount)) : ''); setMode('upi'); setPaidOn(todayIso()); setReference(''); setNote(''); setErr(null); setPreview(null); setDup(null); }
     }, [open, suggestedAmount]);
 
     useEffect(() => {
@@ -36,22 +40,29 @@ export default function RecordPaymentModal({ open, onClose, planId, fileNo, cust
         return () => clearTimeout(t);
     }, [amount, open, planId]);
 
-    async function save() {
+    // Any change to what is being recorded clears the duplicate warning.
+    useEffect(() => { setDup(null); }, [amount, paidOn, reference]);
+
+    async function save(confirmDuplicate = false) {
         const n = Number(amount);
         if (!(n > 0)) { setErr('Enter the amount received.'); return; }
         setSaving(true); setErr(null);
         try {
-            await api(`/api/dealer/other-finance/files/${planId}/payments`, { method: 'POST', json: { amount: n, mode, paid_on: paidOn, reference: reference || null, note: note || null } });
+            await api(`/api/dealer/other-finance/files/${planId}/payments`, { method: 'POST', json: { amount: n, mode, paid_on: paidOn, reference: reference || null, note: note || null, confirm_duplicate: confirmDuplicate || undefined } });
             toast.success(`${money(n)} recorded${customer ? ` for ${customer}` : ''}`);
             onRecorded?.(); onClose();
         } catch (e) {
-            setErr(e instanceof OfApiError ? e.message : 'Could not record the payment');
+            if (e instanceof OfApiError && e.code === 'possible_duplicate') {
+                setDup({ message: e.message, ...((e.extra as unknown as { duplicate_of?: Omit<DuplicateOf, 'message'> }).duplicate_of ?? {}) } as DuplicateOf);
+            } else {
+                setErr(e instanceof OfApiError ? e.message : 'Could not record the payment');
+            }
         } finally { setSaving(false); }
     }
 
     return (
         <Modal open={open} onClose={onClose} title={`Record payment${fileNo ? ` · ${fileNo}` : ''}`}
-            footer={<><Btn variant="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={save} loading={saving}><CheckCircle2 className="h-4 w-4" /> Record {Number(amount) > 0 ? money(amount) : ''}</Btn></>}>
+            footer={<><Btn variant="secondary" onClick={onClose}>Cancel</Btn>{dup ? <Btn onClick={() => save(true)} loading={saving}><AlertTriangle className="h-4 w-4" /> Record anyway</Btn> : <Btn onClick={() => save()} loading={saving}><CheckCircle2 className="h-4 w-4" /> Record {Number(amount) > 0 ? money(amount) : ''}</Btn>}</>}>
             <div className="space-y-4">
                 {customer && <p className="text-sm text-gray-600">Customer <span className="font-semibold text-gray-900">{customer}</span></p>}
                 <Field label="Amount received (₹)">
@@ -76,6 +87,18 @@ export default function RecordPaymentModal({ open, onClose, planId, fileNo, cust
                         </ul>
                         {preview.leftover > 0 && <p className="mt-2 text-xs text-amber-700">{money(preview.leftover)} is more than what is outstanding — the extra will be refused.</p>}
                         <p className="mt-2 text-xs text-gray-500">Outstanding after this: {money(preview.outstanding_after)} · paid on {fmtDate(paidOn)}</p>
+                    </div>
+                )}
+                {dup && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> Possible duplicate</p>
+                        <p className="mt-1">{dup.message}</p>
+                        {dup.id && (
+                            <p className="mt-1.5 text-xs text-amber-800">
+                                Already recorded: {money(dup.amount ?? 0)} · {dup.mode ? MODE_LABELS[dup.mode] ?? dup.mode : ''} · paid {dup.paid_on ? fmtDate(dup.paid_on) : '—'}{dup.reference ? ` · ref ${dup.reference}` : ''}{dup.recorded_by_name ? ` · by ${dup.recorded_by_name}` : ''}{dup.channel === 'whatsapp' ? ' (WhatsApp)' : ''}
+                            </p>
+                        )}
+                        <p className="mt-1.5 text-xs">Check with the customer. Tap <b>Record anyway</b> only if this is a separate payment.</p>
                     </div>
                 )}
                 {err && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}

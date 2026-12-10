@@ -10,15 +10,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Info, X } from 'lucide-react';
 
 const inr = (v: number) => '₹' + Math.round(v).toLocaleString('en-IN');
-const PER_YEAR: Record<string, number> = { monthly: 12, fortnightly: 26, weekly: 52 };
-const UNIT: Record<string, string> = { monthly: 'month', fortnightly: 'fortnight', weekly: 'week' };
+const PER_YEAR: Record<string, number> = { monthly: 12, fortnightly: 26, weekly: 52, daily: 365 };
+const UNIT: Record<string, string> = { monthly: 'month', fortnightly: 'fortnight', weekly: 'week', daily: 'day' };
 
 export type HowItWorksNow = {
     loan: number;
     ratePct: number;
     count: number;
     method: 'reducing' | 'flat' | 'none';
-    frequency: 'monthly' | 'fortnightly' | 'weekly';
+    frequency: 'monthly' | 'fortnightly' | 'weekly' | 'daily';
     custom: boolean;
     emi: number | null;
     totalPayable: number | null;
@@ -120,8 +120,8 @@ export default function PlanHowItWorks({ now }: { now: HowItWorksNow }) {
                                 <Example>90,000 ÷ 9 = <b>₹10,000</b> each · interest ₹0</Example>
                             </Section>
 
-                            <Section title="5. Every 2 weeks / Weekly">
-                                <p>Same formulas, but the year is split into <b>26</b> (every 2 weeks) or <b>52</b> (weekly) periods instead of 12, and the dates step by 14 or 7 days.</p>
+                            <Section title="5. Every 2 weeks / Weekly / Daily">
+                                <p>Same formulas, but the year is split into <b>26</b> (every 2 weeks), <b>52</b> (weekly) or <b>365</b> (daily) periods instead of 12, and the dates step by 14, 7 or 1 day.</p>
                                 <Formula>r = yearly rate ÷ 26 ÷ 100 &nbsp;or&nbsp; ÷ 52 ÷ 100 &nbsp;·&nbsp; Flat years = instalments ÷ 26 or ÷ 52</Formula>
                             </Section>
 

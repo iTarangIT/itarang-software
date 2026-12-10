@@ -148,6 +148,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                     { status: 402 },
                 );
             }
+            // E-408 — freeze the dealer's charge mode on the file; in full-file
+            // mode take the one-time fee now (idempotent, never refunded).
+            if (walletGate.applies) {
+                const { freezeModeAndChargeAtSubmit, FullFileChargeError } = await import('@/lib/other-finance/verification-charge');
+                try {
+                    await freezeModeAndChargeAtSubmit(leadId, gate.actor.userId ?? null);
+                } catch (err) {
+                    if (err instanceof FullFileChargeError) {
+                        return NextResponse.json(
+                            { success: false, error: { message: err.message, code: 'wallet_short' }, walletGate },
+                            { status: 402 },
+                        );
+                    }
+                    throw err;
+                }
+            }
         }
 
         const now = new Date();
@@ -379,6 +395,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         }));
 
         await recordKycMilestone(gate.actor, 'submitted the KYC for verification');
+        // E-408 — Other/Self Finance: verification starts on its own (DigiLocker
+        // link to the customer, PAN / Bank / RC, credit report). Background —
+        // the dealer sees the link card fill in on the next screen.
+        let otherFinanceAuto = false;
+        {
+            const { isOtherFinance } = await import('@/lib/leads/payment-method');
+            if (isOtherFinance(lead[0].payment_method)) {
+                otherFinanceAuto = true;
+                let callbackBase: string | null = null;
+                try {
+                    const { publicOrigin } = await import('@/lib/public-origin');
+                    callbackBase = publicOrigin({ req });
+                } catch { callbackBase = null; }
+                const { runAutoVerification } = await import('@/lib/other-finance/auto-verify');
+                void runAutoVerification(leadId, { callbackBase }).catch((err) =>
+                    console.error(`[other-finance] auto verification for ${leadId} failed:`, err),
+                );
+            }
+        }
         // 23 Nov: dealer-check people are alerted (email + WhatsApp) on Submit only.
         {
             const { noticeDealerCheckSubmitted } = await import('@/lib/leads/dealer-check-notify');
@@ -389,6 +424,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             verificationsInitiated: allVers.length,
             estimatedTime: '1-3 minutes for pending checks',
             verifications,
+            otherFinanceAuto,
         });
     } catch (error) {
         console.error('Submit verification error:', error);

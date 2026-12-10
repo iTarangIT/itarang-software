@@ -30,3 +30,22 @@ describe("Other Finance — wallet gate on Submit for verification", () => {
         expect(decideKycSubmitWalletGate({ paymentMethod: "other_finance", charge: 0, balance: 0, alreadyCharged: false }).ok).toBe(true);
     });
 });
+
+describe("E-408 modes", () => {
+  it("full-file wording and refusal", () => {
+    const ok = decideKycSubmitWalletGate({ paymentMethod: "other_finance", mode: "full_file", charge: 300, balance: 500, alreadyCharged: false });
+    expect(ok.ok).toBe(true);
+    expect(ok.message).toContain("complete file");
+    const short = decideKycSubmitWalletGate({ paymentMethod: "other_finance", mode: "full_file", charge: 300, balance: 100, alreadyCharged: false });
+    expect(short.ok).toBe(false);
+    expect(short.message).toContain("one-time file fee");
+  });
+  it("step wording is itemised", () => {
+    const g = decideKycSubmitWalletGate({ paymentMethod: "other_finance", mode: "step", charge: 120, balance: 500, alreadyCharged: false, breakdown: "Aadhaar ₹20 · PAN ₹20", laterCharge: 60 });
+    expect(g.message).toContain("Aadhaar ₹20");
+    expect(g.message).toContain("at dispatch");
+  });
+  it("never applies to iTarang Finance", () => {
+    expect(decideKycSubmitWalletGate({ paymentMethod: "finance", mode: "full_file", charge: 300, balance: 0, alreadyCharged: false }).applies).toBe(false);
+  });
+});

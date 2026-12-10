@@ -35,10 +35,10 @@ describe("buildDealerSchedule", () => {
     expect(s.rows[2].due_date).toBe("2027-01-29");
   });
 
-  it("allows 1 and 60 instalments, refuses 61", () => {
+  it("allows 1 and 365 instalments, refuses 366 (daily plans, 10 Dec)", () => {
     expect(buildDealerSchedule({ loan: 5000, ratePct: 0, method: "none", frequency: "monthly", count: 1, firstDue: "2027-01-01" }).rows).toHaveLength(1);
-    expect(buildDealerSchedule({ loan: 5000, ratePct: 10, method: "reducing", frequency: "monthly", count: 60, firstDue: "2027-01-01" }).rows).toHaveLength(60);
-    expect(() => buildDealerSchedule({ loan: 5000, ratePct: 10, method: "reducing", frequency: "monthly", count: 61, firstDue: "2027-01-01" })).toThrow();
+    expect(buildDealerSchedule({ loan: 5000, ratePct: 10, method: "reducing", frequency: "daily", count: 365, firstDue: "2027-01-01" }).rows).toHaveLength(365);
+    expect(() => buildDealerSchedule({ loan: 5000, ratePct: 10, method: "reducing", frequency: "daily", count: 366, firstDue: "2027-01-01" })).toThrow();
   });
 });
 

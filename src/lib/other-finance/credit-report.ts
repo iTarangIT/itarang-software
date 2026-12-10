@@ -48,7 +48,10 @@ export function creditReportBlockers(
   }
   if (!consentDone) out.push({ code: "consent", message: "Customer consent is not complete." });
   if (v.credit_report_status === "running") out.push({ code: "running", message: "A report is running right now." });
-  if (!plan.processing_charge_ledger_id && walletBalance < prices.processing_charge) {
+  const fullFile = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
+  if (fullFile && !plan.full_file_charge_ledger_id) {
+    out.push({ code: "wallet", message: "The one-time file fee is taken at KYC Submit — submit the file first." });
+  } else if (!fullFile && !plan.processing_charge_ledger_id && walletBalance < prices.processing_charge) {
     out.push({ code: "wallet", message: `Dealer wallet ₹${Math.round(walletBalance)} is below the ₹${prices.processing_charge} processing charge.` });
   }
   // Only a successful pull starts the re-run window — a failed / errored pull may be retried freely.
@@ -124,7 +127,8 @@ export async function runCreditReport(planId: string, args: RunArgs): Promise<Ru
 
   // Success → charge once (the first successful pull on this file).
   let charged = 0;
-  if (!plan.processing_charge_ledger_id && prices.processing_charge > 0) {
+  const coveredByFileFee = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
+  if (!coveredByFileFee && !plan.processing_charge_ledger_id && prices.processing_charge > 0) {
     try {
       const line = await postDealerCharge({
         dealerCode: plan.dealer_code,

@@ -28,6 +28,7 @@ import {
 import type { PriorSelection } from "@/components/dealer-portal/lead-wizard/product-cart";
 import { externalLenderName } from "@/lib/leads/bajaj-fallback-text";
 import DealerPaymentConfirmationCard from "@/components/dealer-portal/DealerPaymentConfirmationCard";
+import OtherFinanceStep5 from "@/app/(dashboard)/dealer-portal/other-finance/_components/Step5Dispatch";
 // E-399 (28 Nov) — post-sanction documents (installation photos, invoice).
 import PostSanctionDocsCard from "@/components/leads/PostSanctionDocsCard";
 // ID 183 (21 Oct): "being worked by" — and the house login's dealer-wins check.
@@ -144,6 +145,8 @@ interface StatusData {
 
 interface AccessData {
   allowed: boolean;
+  /** Kartik review 10 Dec — Other/Self Finance: Step 5 = down payment & dispatch of the dealer's own plan. */
+  otherFinance?: boolean;
   scenario?: "loan_sanctioned" | "loan_rejected" | "dispatched";
   redirectTo?: string;
   reason?: string;
@@ -604,6 +607,17 @@ export default function Step5Page() {
           {access.redirectTo && (
             <p className="text-xs text-gray-400 mt-4">Redirecting…</p>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (access?.allowed && access.otherFinance) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+          <ProgressHeader leadId={leadId} active={5} />
+          <OtherFinanceStep5 leadId={leadId} />
         </div>
       </div>
     );

@@ -22,6 +22,7 @@ import LeadWorkNote from '@/components/dealer-portal/lead-wizard/LeadWorkNote';
 import KycTimeline from '@/components/kyc/KycTimeline';
 import { onFreshFileClick } from '@/lib/storage/freshFileLink';
 import DealerCheckBanner from '@/components/leads/DealerCheckBanner';
+import { VerificationLinkCard } from '@/app/(dashboard)/dealer-portal/other-finance/_components/VerificationLinkCard';
 
 type UploadedDoc = {
     id?: string;
@@ -139,6 +140,8 @@ export default function KYCPage() {
     // is false for every other file, so nothing shows there.
     type WalletGate = { applies: boolean; charge: number; balance: number; alreadyCharged: boolean; ok: boolean; message: string; rechargeUrl: string };
     const [walletGate, setWalletGate] = useState<WalletGate | null>(null);
+    // Other/Self Finance (Kartik review 10 Dec): the file's own status decides Next — not the admin KYC decision.
+    const [ofFileStatus, setOfFileStatus] = useState<string | null>(null);
     const [walletGateLoading, setWalletGateLoading] = useState(false);
     const loadWalletGate = useCallback(async () => {
         setWalletGateLoading(true);
@@ -149,6 +152,25 @@ export default function KYCPage() {
         } catch { /* best-effort — the server re-checks on Submit anyway */ }
         finally { setWalletGateLoading(false); }
     }, [leadId]);
+
+    const leadIsOf = lead?.payment_method === 'other_finance';
+    useEffect(() => {
+        if (!leadIsOf) return;
+        let alive = true;
+        let t: ReturnType<typeof setTimeout> | null = null;
+        const tick = async () => {
+            try {
+                const res = await fetch(`/api/dealer/other-finance/by-lead/${leadId}`, { cache: 'no-store' });
+                const json = await res.json().catch(() => null);
+                const st: string | null = json?.data?.plan?.status ?? null;
+                if (!alive) return;
+                setOfFileStatus(st);
+                if (!['approved', 'active', 'closed', 'rejected', 'cancelled'].includes(st || '')) t = setTimeout(tick, 15_000);
+            } catch { /* best-effort */ }
+        };
+        void tick();
+        return () => { alive = false; if (t) clearTimeout(t); };
+    }, [leadIsOf, leadId]);
 
     // Reupload state
     const reuploadInputRef = useRef<HTMLInputElement>(null);
@@ -702,7 +724,8 @@ export default function KYCPage() {
             // so step_3_cleared still goes straight to product selection.
             const approved =
                 ['kyc_approved', 'step_3_cleared'].includes(lead?.kyc_status || '') ||
-                (lead as any)?.final_decision === 'approved';
+                (lead as any)?.final_decision === 'approved' ||
+                lead?.payment_method === 'other_finance';
             const route = approved
                 ? `/dealer-portal/leads/${leadId}/product-selection`
                 : `/dealer-portal/leads/${leadId}/borrower-consent`;
@@ -766,16 +789,21 @@ export default function KYCPage() {
         (lead as any)?.final_decision === 'approved';
     const adminRequestedStep3 = !!(lead?.has_co_borrower || lead?.has_additional_docs_required);
     const isOtherFinanceLead = lead?.payment_method === 'other_finance';
+    const ofReleased = isOtherFinanceLead && ['approved', 'active', 'closed'].includes(ofFileStatus || '');
 
     const pendingRequirements: string[] = [];
-    if (!adminApprovedFinal && !adminRequestedStep3) {
+    if (isOtherFinanceLead) {
+        // Other/Self Finance: no co-borrower stage unless the dealer adds one —
+        // Next goes straight to Step 4 (plan) once the verification result is in.
+        if (!ofReleased && !adminApprovedFinal) pendingRequirements.push('verification result (runs on its own after Submit)');
+    } else if (!adminApprovedFinal && !adminRequestedStep3) {
         pendingRequirements.push('admin final decision');
     }
-    const canProceed = adminApprovedFinal || adminRequestedStep3;
+    const canProceed = isOtherFinanceLead ? ofReleased || adminApprovedFinal : adminApprovedFinal || adminRequestedStep3;
 
     // Approval takes precedence: if the admin approved Step 3 (step_3_cleared)
     // even after a co-borrower flow, route straight to Step 4.
-    const nextStepRoute = adminApprovedFinal
+    const nextStepRoute = adminApprovedFinal || isOtherFinanceLead
         ? `/dealer-portal/leads/${leadId}/product-selection`
         : `/dealer-portal/leads/${leadId}/borrower-consent`;
 
@@ -795,8 +823,10 @@ export default function KYCPage() {
             return;
         }
         if (target === 3 && isOtherFinanceLead) {
-            // Optional co-borrower (9 Dec 2026): Step 3 is always open to the dealer.
-            void handleAddCoBorrower();
+            // Optional co-borrower: Step 3 opens only when the dealer added one
+            // (the "Add co-borrower" button) — clicking the dot never adds one.
+            if (lead?.has_co_borrower) router.push(stepRoutes[3]);
+            else setApiError('No co-borrower on this file. Use "Add co-borrower" if one is needed, otherwise press Next.');
             return;
         }
         if (target === 3 && !adminRequestedStep3) {
@@ -864,6 +894,8 @@ export default function KYCPage() {
                 )}
 
                 <main className="grid grid-cols-1 gap-4 sm:gap-6">
+                    {/* Other/Self Finance — the customer's verification link, created on its own at Submit. */}
+                    {isOtherFinanceLead && <VerificationLinkCard leadId={leadId} />}
                     {/* ─── Customer Consent ───────────────────────────── */}
                     <SectionCard title="Customer Consent" action={
                         <ConsentStatusBadge status={consentStatus} />
@@ -1262,7 +1294,7 @@ export default function KYCPage() {
                                         <Wallet className={`w-5 h-5 flex-shrink-0 ${walletGate.ok ? 'text-emerald-600' : 'text-red-600'}`} />
                                         <div className="flex-1">
                                             <p className={`text-sm font-bold ${walletGate.ok ? 'text-emerald-800' : 'text-red-800'}`}>
-                                                {walletGate.ok ? `₹${walletGate.charge} will be deducted from your wallet for document verification` : 'Wallet balance too low for document verification'}
+                                                {walletGate.ok ? (walletGate.alreadyCharged ? 'Wallet charges for this file' : `Wallet: ₹${walletGate.charge} for this file's verification`) : 'Wallet balance too low for document verification'}
                                             </p>
                                             <p className={`text-xs mt-0.5 ${walletGate.ok ? 'text-emerald-700' : 'text-red-700'}`}>{walletGate.message}</p>
                                             {!walletGate.ok && (

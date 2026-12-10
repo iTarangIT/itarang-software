@@ -14,7 +14,7 @@ import DeviceRequestSheet, { type DeviceContextView, type Eligibility } from './
 type Alert = { kind: string; label: string; severity: 'critical' | 'warning' | 'info'; detail?: string | null };
 type Snapshot = {
     serial: string | null; device_id: string | null; imei: string | null; model: string | null; vehicle_number: string | null; has_device: boolean; position_visible: boolean; registry_dealer: string | null;
-    source: 'vps' | 'crm' | 'none'; last_seen: string | null; freshness: string; freshness_cell: string; soc_pct: number | null; soh_pct: number | null; soh_delta_30d: number | null; health_band: string; cycles: number | null; voltage_v: number | null; temp_c: number | null; bms_status: string | null;
+    source: 'vps' | 'crm' | 'none'; last_seen: string | null; freshness: { freshness: string; badge: string } | string; freshness_cell: string; soc_pct: number | null; soh_pct: number | null; soh_delta_30d: number | null; health_band: string; cycles: number | null; voltage_v: number | null; temp_c: number | null; bms_status: string | null;
     location: { lat: number; lng: number; at: string | null } | null; today_km: number | null; trail: Array<{ lat: number; lng: number; at: string }>; alerts: Alert[]; stored_alerts: Array<{ rule: string; severity: string; triggered_at: string }>;
     immobiliser: { state: 'on' | 'off' | 'unknown'; since: string | null; source: string };
 };
@@ -25,6 +25,11 @@ const REQ_STATUS: Record<string, string> = { raised: 'With Sales Head', approved
 const REQ_TONE: Record<string, string> = { raised: 'bg-amber-50 text-amber-700', approved: 'bg-blue-50 text-blue-700', notice_sent: 'bg-blue-50 text-blue-700', command_sent: 'bg-indigo-50 text-indigo-700', acked: 'bg-emerald-50 text-emerald-700', rejected: 'bg-rose-50 text-rose-700', failed: 'bg-rose-50 text-rose-700', expired: 'bg-gray-100 text-gray-600', cancelled: 'bg-gray-100 text-gray-600' };
 const REASON: Record<string, string> = { emis_overdue: 'EMIs overdue', unreachable: 'Customer unreachable', moved_out_of_city: 'Moved out of city', payment_received: 'Payment received', other: 'Other' };
 const FRESH_TONE: Record<string, string> = { fresh: 'bg-emerald-50 text-emerald-700', idle: 'bg-blue-50 text-blue-700', stale: 'bg-amber-50 text-amber-700', offline: 'bg-rose-50 text-rose-700', never: 'bg-gray-100 text-gray-600' };
+
+/** The API sends `{ freshness, badge }` (lib/iot/freshness); older payloads sent the bare label. */
+export function freshKey(f: { freshness: string } | string | null | undefined): string {
+    return typeof f === 'string' ? f : f?.freshness ?? 'never';
+}
 
 export default function BatteryTab({ planId, fileNo, onChanged }: { planId: string; fileNo: string; onChanged?: () => void }) {
     const { data, error, loading, reload } = useOtherFinance<Data>(`/api/dealer/other-finance/files/${planId}/battery`);
@@ -66,7 +71,7 @@ export default function BatteryTab({ planId, fileNo, onChanged }: { planId: stri
                                     <p className="text-xs text-gray-500">{b.has_device ? `Device ${b.device_id ?? ''}${b.imei ? ` · IMEI ${b.imei}` : ''}${b.vehicle_number ? ` · ${b.vehicle_number}` : ''}` : 'No IoT device linked to this battery yet — telemetry appears once the device registry maps it.'}</p>
                                 </div>
                                 <div className="flex flex-col items-end gap-1.5">
-                                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${FRESH_TONE[b.freshness] ?? 'bg-gray-100 text-gray-600'}`}><Radio className="h-3 w-3" /> {b.freshness_cell}</span>
+                                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${FRESH_TONE[freshKey(b.freshness)] ?? 'bg-gray-100 text-gray-600'}`}><Radio className="h-3 w-3" /> {b.freshness_cell}</span>
                                     <span className="text-[11px] text-gray-400">{b.source === 'vps' ? 'Live telemetry' : b.source === 'crm' ? 'CRM mirror' : 'No data yet'}</span>
                                 </div>
                             </div>

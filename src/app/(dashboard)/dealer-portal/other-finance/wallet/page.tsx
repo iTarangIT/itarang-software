@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { ArrowDownLeft, ArrowUpRight, BadgeIndianRupee, Download, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { api, Btn, Card, EmptyState, ErrorBox, fmtDateTime, inputCls, KIND_LABELS, money, OfApiError, PageSkeleton, Pills, useOtherFinance, type Prices, type WalletSummary } from '../_components/shared';
+import { PricingCard } from '../_components/PricingCard';
 import { AutoRechargeCard, StatementsCard } from '../_components/WalletExtras';
 
 type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; plan_id: string | null; lead_id: string | null; provider_event_id: string | null; reason: string | null; created_at: string };
@@ -80,8 +81,10 @@ export default function WalletPage() {
             <div>
                 <nav className="text-xs text-gray-400"><Link href="/dealer-portal/other-finance" className="hover:text-[#0047AB]">Other/Self Finance</Link> / Wallet</nav>
                 <h1 className="mt-1 text-2xl font-bold text-gray-900">Wallet & statement</h1>
-                <p className="mt-1 text-sm text-gray-500">iTarang charges {money(data.prices.processing_charge)} when a customer’s credit report runs and {money(data.prices.disbursal_charge)} when you dispatch. Nothing else.</p>
+                <p className="mt-1 text-sm text-gray-500">One complete file costs {money(data.prices.per_file)} — see Pricing below for what is charged when.</p>
             </div>
+
+            <PricingCard onChanged={reload} />
 
             <div className="grid gap-6 lg:grid-cols-5">
                 {/* Balance */}
