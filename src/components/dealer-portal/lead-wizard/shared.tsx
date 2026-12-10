@@ -379,6 +379,7 @@ const BADGE_CONFIG: Record<string, { bg: string; text: string; label: string }> 
     rejected: { bg: 'bg-red-50', text: 'text-red-700', label: 'Rejected' },
     uploaded: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'Uploaded' },
     not_uploaded: { bg: 'bg-gray-50', text: 'text-gray-500', label: 'Not Uploaded' },
+    not_started: { bg: 'bg-gray-100', text: 'text-gray-500', label: 'Not started' },
 };
 
 export function StatusBadge({ status }: { status: string }) {

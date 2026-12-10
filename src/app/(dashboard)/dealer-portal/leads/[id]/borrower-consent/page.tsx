@@ -460,7 +460,16 @@ export default function BorrowerConsentPage() {
             if (verificationsRes.status === 'fulfilled') {
                 const verJson = await verificationsRes.value.json();
                 if (verJson?.success && Array.isArray(verJson.data) && verJson.data.length > 0) {
-                    setVerifications(verJson.data);
+                    let rows = verJson.data as { type: string; label: string; status: string; last_update?: string | null; failed_reason?: string | null }[];
+                    // 10 Dec 2026 — Other/Self Finance: every co-borrower check
+                    // shows as a row here (not started until it runs), the same
+                    // way the customer's checks show at Step 2.
+                    if (String(fetchedLead?.payment_method ?? '').toLowerCase() === 'other_finance') {
+                        const OF_CO: [string, string][] = [['aadhaar', 'Co-borrower Aadhaar Verification'], ['pan', 'Co-borrower PAN Verification'], ['bank', 'Co-borrower Bank Verification'], ['cibil', 'Co-borrower CIBIL Score']];
+                        const have = new Set(rows.map((r) => r.type.replace(/^coborrower_/, '')));
+                        rows = [...OF_CO.filter(([t]) => !have.has(t)).map(([type, label]) => ({ type, label, status: 'not_started' })), ...rows];
+                    }
+                    setVerifications(rows);
                 }
             }
 

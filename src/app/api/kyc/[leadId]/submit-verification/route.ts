@@ -82,8 +82,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             : sentPan;
 
         // Server-side precondition gate: admin must have verified the customer
-        // consent AND every required document must be uploaded AND a coupon
-        // reserved. The client mirrors this; we recheck so a forged request
+        // consent AND every required document must be uploaded. (10 Dec 2026 —
+        // the coupon step is gone from this page; the Other/Self Finance
+        // wallet balance check below is the only payment gate.) The client mirrors this; we recheck so a forged request
         // can't bypass it. Optional docs (cheques, bank statement, RC for
         // non-vehicle leads) are never required.
         // Look at the LATEST PRIMARY consent — matching the consent/status endpoint
@@ -121,13 +122,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             skipped: docSkips.map((s) => s.docType),
         });
 
-        const couponReserved = (lead[0].coupon_status || '').toLowerCase() === 'reserved';
-
-        if (!consentAdminVerified || !docsAllUploaded || !couponReserved) {
+        if (!consentAdminVerified || !docsAllUploaded) {
             const missing: string[] = [];
             if (!consentAdminVerified) missing.push('consent must be admin-verified before submission');
             if (!docsAllUploaded) missing.push('every asked document must be uploaded or skipped with a reason (Aadhaar and PAN cannot be skipped)');
-            if (!couponReserved) missing.push('coupon must be validated');
             return NextResponse.json(
                 {
                     success: false,
@@ -138,7 +136,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         }
 
         // 8 Dec 2026 — Other/Self Finance: the wallet must cover the document
-        // verification (processing) charge before the coupon is spent.
+        // verification (processing) charge before the file is submitted.
         {
             const { kycSubmitWalletGate } = await import('@/lib/other-finance/kyc-submit-gate');
             const walletGate = await kycSubmitWalletGate({ id: lead[0].id, dealer_id: lead[0].dealer_id, payment_method: lead[0].payment_method ?? null });
@@ -178,12 +176,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                 .where(and(eq(couponCodes.code, activeCouponCode), eq(couponCodes.status, 'reserved')));
         }
 
-        // Persist coupon_status = 'used' on the lead so the UI stays on the "submitted" view across reloads
-        if (activeCouponCode) {
-            await db.update(leads)
-                .set({ coupon_status: 'used', updated_at: now })
-                .where(eq(leads.id, leadId));
-        }
+        // Persist coupon_status = 'used' on the lead so the UI stays on the
+        // "submitted" view across reloads. Set with or without a coupon — it is
+        // the lead's "submitted for verification" marker (admin queue, cancel-
+        // verification and push guards all read it).
+        await db.update(leads)
+            .set({ coupon_status: 'used', updated_at: now })
+            .where(eq(leads.id, leadId));
 
         // Mirror coupon/submission state into kyc_verification_metadata. The
         // admin queue and case-review pages read coupon_status from this table

@@ -22,7 +22,7 @@ import LeadWorkNote from '@/components/dealer-portal/lead-wizard/LeadWorkNote';
 import KycTimeline from '@/components/kyc/KycTimeline';
 import { onFreshFileClick } from '@/lib/storage/freshFileLink';
 import DealerCheckBanner from '@/components/leads/DealerCheckBanner';
-import { VerificationLinkCard } from '@/app/(dashboard)/dealer-portal/other-finance/_components/VerificationLinkCard';
+import { VerificationLinkCard, type Check as OfCheck } from '@/app/(dashboard)/dealer-portal/other-finance/_components/VerificationLinkCard';
 
 type UploadedDoc = {
     id?: string;
@@ -128,15 +128,13 @@ export default function KYCPage() {
     // Consent record details
     const [consentRecord, setConsentRecord] = useState<any>(null);
 
-    // Coupon state
-    const [couponCode, setCouponCode] = useState('');
-    const [couponValidating, setCouponValidating] = useState(false);
-    const [couponResult, setCouponResult] = useState<any>(null);
-    const [releasingCoupon, setReleasingCoupon] = useState(false);
+    // 10 Dec 2026 — no coupon step on this page any more: the dealer submits
+    // straight away once consent + documents are done and (Other/Self Finance)
+    // the wallet covers the verification charge.
     const [submittedForVerification, setSubmittedForVerification] = useState(false);
 
     // 8 Dec 2026 — Other/Self Finance: what the wallet will pay for document
-    // verification once the coupon is dropped, and whether it can. `applies`
+    // verification, and whether it can. `applies`
     // is false for every other file, so nothing shows there.
     type WalletGate = { applies: boolean; charge: number; balance: number; alreadyCharged: boolean; ok: boolean; message: string; rechargeUrl: string };
     const [walletGate, setWalletGate] = useState<WalletGate | null>(null);
@@ -212,16 +210,9 @@ export default function KYCPage() {
                 setDraftResumedAt(fetchedLead.draft_updated_at);
             }
 
-            // Restore coupon state from lead
-            if (fetchedLead?.coupon_code && fetchedLead?.coupon_status === 'reserved') {
-                setCouponCode(fetchedLead.coupon_code);
-                setCouponResult({ valid: true, success: true, coupon_code: fetchedLead.coupon_code, status: 'reserved', message: 'Coupon reserved' });
-                if (fetchedLead?.payment_method === 'other_finance') void loadWalletGate();
-            } else if (fetchedLead?.coupon_code && fetchedLead?.coupon_status === 'used') {
-                setCouponCode(fetchedLead.coupon_code);
-                setCouponResult({ valid: true, success: true, coupon_code: fetchedLead.coupon_code, status: 'used', message: 'Coupon used' });
-                setSubmittedForVerification(true);
-            }
+            // Submitted already? (coupon_status 'used' is the lead's submitted marker.)
+            if (fetchedLead?.coupon_status === 'used') setSubmittedForVerification(true);
+            else if (fetchedLead?.payment_method === 'other_finance') void loadWalletGate();
 
             const [docsRes, verificationsRes, consentRes] = await Promise.allSettled([
                 fetch(`/api/kyc/${leadId}/documents?doc_for=customer`, { cache: 'no-store' }),
@@ -355,7 +346,7 @@ export default function KYCPage() {
 
     // Submit-for-Verification gate: dealer can only submit when admin has
     // verified the customer consent AND every required document has a file
-    // AND coupon is reserved. Optional documents (cheques, bank statement,
+    // AND (Other/Self Finance) the wallet covers the verification charge. Optional documents (cheques, bank statement,
     // RC for non-vehicle leads) never gate this button.
     const consentAdminVerified = useMemo(
         () => isFinalConsentStatus((consentStatus || '').toLowerCase()),
@@ -371,11 +362,10 @@ export default function KYCPage() {
         const missing: string[] = [];
         if (!consentAdminVerified) missing.push('Wait for admin to verify customer consent');
         if (!allRequiredDocsUploaded) missing.push(`Upload ${docStats.pending.length || 'all'} required document${docStats.pending.length === 1 ? '' : 's'}`);
-        if (lead?.coupon_status !== 'reserved') missing.push('Validate coupon');
         // Other/Self Finance: the wallet must cover the document verification charge.
         if (walletGate?.applies && !walletGate.ok) missing.push(`Recharge your wallet (₹${walletGate.balance} is below the ₹${walletGate.charge} document verification charge)`);
         return { ok: missing.length === 0, missing };
-    }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, lead?.coupon_status, walletGate]);
+    }, [consentAdminVerified, allRequiredDocsUploaded, docStats.pending.length, walletGate]);
 
     // Surface dealer-uploaded additional documents inside the customer
     // verification table so admins/dealers see them alongside the standard
@@ -383,6 +373,10 @@ export default function KYCPage() {
     // visually distinct from the fixed Aadhaar/PAN/Bank/etc. rows. Re-uploads
     // for these docs happen via the Additional Documents section above; the
     // Action column intentionally stays "—" here.
+    // 10 Dec 2026 — Other/Self Finance: the automatic checks (Aadhaar via
+    // DigiLocker, PAN, bank, RC, credit report) are rows of this table, not a
+    // card of their own. Fed live by the embedded link block below (polls 10 s).
+    const [ofChecks, setOfChecks] = useState<OfCheck[]>([]);
     const customerVerificationRows = useMemo<VerificationRow[]>(() => {
         const additionalRows: VerificationRow[] = additionalDocs.map((d) => ({
             type: `additional:${d.id}`,
@@ -391,8 +385,24 @@ export default function KYCPage() {
             last_update: d.uploaded_at || d.created_at || null,
             failed_reason: d.rejection_reason || null,
         }));
-        return [...verifications, ...additionalRows];
-    }, [verifications, additionalDocs]);
+        let base = verifications;
+        if (ofChecks.length > 0) {
+            const OF_LABEL: Record<string, string> = { aadhaar: 'Aadhaar Verification (DigiLocker)', pan: 'PAN Verification', bank: 'Bank Verification', rc: 'RC Verification', cibil: 'CIBIL Score' };
+            const ofRows: VerificationRow[] = ofChecks.map((c) => {
+                const existing = verifications.find((v) => v.type === c.type);
+                return {
+                    type: c.type,
+                    label: OF_LABEL[c.type] ?? existing?.label ?? c.type,
+                    status: c.status,
+                    last_update: c.at ?? existing?.last_update ?? null,
+                    failed_reason: c.reason ?? existing?.failed_reason ?? null,
+                };
+            });
+            const ofTypes = new Set(ofChecks.map((c) => c.type));
+            base = [...ofRows, ...verifications.filter((v) => !ofTypes.has(v.type))];
+        }
+        return [...base, ...additionalRows];
+    }, [verifications, additionalDocs, ofChecks]);
 
     // ─── Document Upload ────────────────────────────────────────────────────
 
@@ -629,61 +639,6 @@ export default function KYCPage() {
         }
     }, [consentStatus]);
 
-    // ─── Coupon Validation ──────────────────────────────────────────────────
-
-    const handleValidateCoupon = async () => {
-        if (!couponCode.trim()) { setApiError('Please enter coupon code'); return; }
-        setCouponValidating(true);
-        setCouponResult(null);
-        try {
-            const res = await fetch(`/api/kyc/${leadId}/validate-coupon`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ couponCode: couponCode.trim() }),
-            });
-            const data = await res.json();
-            setCouponResult(data);
-            if (data.success || data.valid) {
-                if (data.already_used) {
-                    // Repeat validation — show inline message, no alert
-                    setLead((prev: any) => prev ? { ...prev, coupon_code: data.coupon_code, coupon_status: data.status } : prev);
-                } else {
-                    // First validation — show success alert
-                    setLead((prev: any) => prev ? { ...prev, coupon_code: data.coupon_code, coupon_status: 'reserved' } : prev);
-                    if (data.walletGate) setWalletGate(data.walletGate as WalletGate);
-                    toast.success('Coupon validated', {
-                        description: `"${data.coupon_code}" has been reserved for this lead.`,
-                    });
-                }
-            } else {
-                setApiError(data.message || data.error || 'Invalid coupon');
-            }
-        } catch {
-            setApiError('Coupon validation failed');
-        } finally {
-            setCouponValidating(false);
-        }
-    };
-
-    const handleReleaseCoupon = async () => {
-        setReleasingCoupon(true);
-        setApiError(null);
-        try {
-            const res = await fetch(`/api/kyc/${leadId}/release-coupon`, { method: 'POST' });
-            const data = await res.json();
-            if (data.success) {
-                setCouponCode('');
-                setCouponResult(null);
-            } else {
-                setApiError(data.error?.message || 'Failed to release coupon');
-            }
-        } catch {
-            setApiError('Failed to release coupon');
-        } finally {
-            setReleasingCoupon(false);
-        }
-    };
-
     const handleSubmitForVerification = async () => {
         try {
             setApiError(null);
@@ -894,8 +849,6 @@ export default function KYCPage() {
                 )}
 
                 <main className="grid grid-cols-1 gap-4 sm:gap-6">
-                    {/* Other/Self Finance — the customer's verification link, created on its own at Submit. */}
-                    {isOtherFinanceLead && <VerificationLinkCard leadId={leadId} />}
                     {/* ─── Customer Consent ───────────────────────────── */}
                     <SectionCard title="Customer Consent" action={
                         <ConsentStatusBadge status={consentStatus} />
@@ -1250,44 +1203,25 @@ export default function KYCPage() {
 
                     {/* ─── Verification Action ────────────────────────── */}
                     <SectionCard title="Verification Action" action={
-                        lead?.coupon_status === 'used'
+                        lead?.coupon_status === 'used' || submittedForVerification
                             ? <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-bold"><CheckCircle2 className="w-3 h-3" />Submitted</span>
-                            : lead?.coupon_status === 'reserved'
-                                ? <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-xs font-bold"><Shield className="w-3 h-3" />Reserved</span>
-                                : <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-bold">Awaiting Coupon</span>
+                            : submitGate.ok
+                                ? <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-xs font-bold"><Shield className="w-3 h-3" />Ready to submit</span>
+                                : <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-bold">Pending</span>
                     }>
                         {lead?.coupon_status === 'used' || submittedForVerification ? (
-                            /* ── Coupon Used / Verification Submitted ──── */
+                            /* ── Verification Submitted ──────────────── */
                             <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
                                 <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                                 <div>
                                     <p className="text-sm font-bold text-emerald-800">Verification Submitted</p>
-                                    <p className="text-xs text-emerald-600 mt-0.5">Coupon <span className="font-mono font-bold">{couponCode}</span> used. Verification has started.</p>
+                                    <p className="text-xs text-emerald-600 mt-0.5">Verification has started.</p>
                                 </div>
                             </div>
-                        ) : lead?.coupon_status === 'reserved' ? (
-                            /* ── Coupon Reserved ──────────────────────── */
+                        ) : (
+                            /* ── Submit for verification (no coupon) ──── */
                             <div className="space-y-3">
-                                <div className="flex items-center gap-3 p-4 bg-blue-50 border border-blue-200 rounded-xl">
-                                    <Shield className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                                    <div className="flex-1">
-                                        <p className="text-sm font-bold text-blue-800">
-                                            Coupon Reserved: <span className="font-mono">{couponCode}</span>
-                                        </p>
-                                        {couponResult?.discount_amount > 0 && (
-                                            <p className="text-xs text-blue-600 mt-0.5">Discount: ₹{couponResult.discount_amount} off (Final: ₹{couponResult.final_amount})</p>
-                                        )}
-                                        <p className="text-xs text-blue-500 mt-0.5">This coupon is locked to this lead. Click Submit to start verification.</p>
-                                    </div>
-                                    <button
-                                        onClick={handleReleaseCoupon}
-                                        disabled={releasingCoupon}
-                                        className="px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50 transition-all disabled:opacity-50 flex items-center gap-1.5"
-                                    >
-                                        {releasingCoupon ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
-                                        Change Coupon
-                                    </button>
-                                </div>
+                                <p className="text-xs text-gray-500">Once the customer details, consent and documents are complete, submit the file for verification.</p>
                                 {/* 8 Dec 2026 — Other/Self Finance: the wallet pays for document verification. */}
                                 {walletGate?.applies && (
                                     <div className={`flex items-start gap-3 p-4 rounded-xl border ${walletGate.ok ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
@@ -1340,45 +1274,6 @@ export default function KYCPage() {
                                     Submit for verification
                                 </button>
                             </div>
-                        ) : (
-                            /* ── Enter Coupon Code ────────────────────── */
-                            <div className="space-y-3">
-                                <p className="text-xs text-gray-500">Enter your verification coupon code to proceed. Each coupon allows one KYC verification.</p>
-                                <div className="flex items-center gap-3">
-                                    <input
-                                        type="text"
-                                        value={couponCode}
-                                        onChange={e => setCouponCode(e.target.value.toUpperCase())}
-                                        placeholder="Enter coupon code (e.g., ITARANG-FREE)"
-                                        maxLength={20}
-                                        className="flex-1 h-11 px-4 bg-white border-2 border-[#EBEBEB] rounded-xl outline-none text-sm font-mono focus:border-[#1D4ED8] transition-all"
-                                    />
-                                    <button
-                                        onClick={handleValidateCoupon}
-                                        disabled={couponValidating || !couponCode.trim()}
-                                        className="px-6 py-2.5 bg-[#0047AB] text-white rounded-xl text-sm font-bold hover:bg-[#003580] transition-all disabled:opacity-50 flex items-center gap-2"
-                                    >
-                                        {couponValidating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
-                                        Validate
-                                    </button>
-                                </div>
-                                {couponResult && couponResult.already_used && (
-                                    <div className="px-4 py-2 bg-amber-50 border border-amber-200 rounded-xl">
-                                        <p className="text-sm font-medium text-amber-700">
-                                            <AlertCircle className="w-4 h-4 inline mr-1" />
-                                            Coupon <span className="font-mono font-bold">{couponResult.coupon_code}</span> is already applied to this lead.
-                                        </p>
-                                    </div>
-                                )}
-                                {couponResult && !couponResult.valid && !couponResult.success && (
-                                    <div className="px-4 py-2 bg-red-50 border border-red-200 rounded-xl">
-                                        <p className="text-sm font-medium text-red-700">
-                                            <AlertCircle className="w-4 h-4 inline mr-1" />
-                                            {couponResult.message || 'Invalid coupon code'}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
                         )}
                     </SectionCard>
 
@@ -1393,6 +1288,8 @@ export default function KYCPage() {
 
                     {/* ─── Verification Status ────────────────────────── */}
                     <SectionCard title="Verification Status (Customer)">
+                            {/* Other/Self Finance — the customer's Aadhaar (DigiLocker) link, created on its own at Submit. */}
+                            {lead?.payment_method === 'other_finance' && <VerificationLinkCard leadId={leadId} embedded onChecks={setOfChecks} />}
                             {/* Mobile: each check rendered as a stacked card with all
                                 the same fields as the desktop table (the 5-col table
                                 below overflows on phones, so it's desktop-only). */}
