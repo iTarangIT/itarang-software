@@ -445,6 +445,9 @@ export const leads = pgTable("leads", {
   // over WhatsApp. NULL = the dealer themselves (or a non-WhatsApp channel).
   // uploader_id stays the dealer's users.id — salespersons have no login.
   salesperson_id: uuid("salesperson_id"),
+  // E-407 — two optional reference contact numbers (Step 2), +91XXXXXXXXXX.
+  reference_phone_1: varchar("reference_phone_1", { length: 20 }),
+  reference_phone_2: varchar("reference_phone_2", { length: 20 }),
   remarks: text(),
   created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -2325,6 +2328,9 @@ export const coBorrowers = pgTable(
     permanent_address: text("permanent_address"),
     current_address: text("current_address"),
     is_current_same: boolean("is_current_same").default(false),
+    // E-407 — two optional reference contact numbers, +91XXXXXXXXXX.
+    reference_phone_1: varchar("reference_phone_1", { length: 20 }),
+    reference_phone_2: varchar("reference_phone_2", { length: 20 }),
     auto_filled: boolean("auto_filled").default(false),
     kyc_status: varchar("kyc_status", { length: 30 }).default('not_started'),
     consent_status: varchar("consent_status", { length: 30 }).default('awaiting_signature'),

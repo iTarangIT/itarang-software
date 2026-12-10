@@ -16,6 +16,13 @@ export const FINANCE_DOCUMENTS = [
     { key: 'cheque_2', label: 'Undated Cheque 2', required: false },
     { key: 'cheque_3', label: 'Undated Cheque 3', required: false },
     { key: 'cheque_4', label: 'Undated Cheque 4', required: false },
+    // 10 Dec 2026 — optional extras (src/lib/kyc/optional-extra-docs.ts): never
+    // asked, never counted, never block Submit.
+    { key: 'voter_id', label: 'Voter ID', required: false },
+    { key: 'electricity_bill', label: 'Electricity Bill', required: false },
+    { key: 'erickshaw_photo', label: 'E-rickshaw Image', required: false },
+    { key: 'chassis_photo', label: 'Chassis Image', required: false },
+    { key: 'battery_serial_photo', label: 'Battery Serial Number Image', required: false },
 ] as const;
 
 export const CO_BORROWER_DOCS = [
@@ -36,6 +43,13 @@ export const CO_BORROWER_DOCS = [
     { key: 'cheque_3', label: 'Undated Cheque 3', required: false },
     { key: 'cheque_4', label: 'Undated Cheque 4', required: false },
     { key: 'rc_copy', label: 'RC Copy', required: false },
+    // 10 Dec 2026 — optional extras (src/lib/kyc/optional-extra-docs.ts): never
+    // asked, never counted, never block Submit.
+    { key: 'voter_id', label: 'Voter ID', required: false },
+    { key: 'electricity_bill', label: 'Electricity Bill', required: false },
+    { key: 'erickshaw_photo', label: 'E-rickshaw Image', required: false },
+    { key: 'chassis_photo', label: 'Chassis Image', required: false },
+    { key: 'battery_serial_photo', label: 'Battery Serial Number Image', required: false },
 ] as const;
 
 export const UPFRONT_DOCUMENTS = [

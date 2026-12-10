@@ -22,6 +22,7 @@ import RequestCoBorrowerModal from "./step3/RequestCoBorrowerModal";
 import RequestMoreDocsModal from "./step3/RequestMoreDocsModal";
 import NbfcKycVerificationCard from "./NbfcKycVerificationCard";
 import OfferNegotiationsPanel from "./OfferNegotiationsPanel";
+import { OPTIONAL_EXTRA_DOCS } from "@/lib/kyc/optional-extra-docs";
 
 interface CrossMatchResult {
   overallPass: boolean;
@@ -466,6 +467,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   cheque_2: "Cheque 2",
   cheque_3: "Cheque 3",
   cheque_4: "Cheque 4",
+  // 10 Dec 2026 — optional extras (voter ID, electricity bill, vehicle photos).
+  ...Object.fromEntries(OPTIONAL_EXTRA_DOCS.map((d) => [d.key, d.label])),
 };
 
 export default function CaseReview({ leadId, canRegenerateConsent = true }: CaseReviewProps) {

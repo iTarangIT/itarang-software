@@ -98,6 +98,10 @@ export type Ctx = {
     skipDocs?: string[];
     /** E-392 — the skip is being made in the customer's own (house) flow, not by the dealer. */
     skipByCustomer?: boolean;
+    /** E-407 — which optional reference number is being asked (DC_LEAD_REFS). */
+    refStep?: 1 | 2;
+    /** E-407 — the reference numbers were given or skipped; don't ask again. */
+    refsDone?: boolean;
     /** The product list offered at DC_LEAD_PRODUCT, so a tapped row resolves
      *  back to its catalogue ids. */
     productOptions?: Array<{
