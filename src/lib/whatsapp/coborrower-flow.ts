@@ -49,11 +49,18 @@ import { stampUploader, whatsappUploaderId } from "@/lib/storage/uploaderStamp";
 
 import type { ActiveDealer } from "./customer-lead";
 import {
+  DOC_DONE_ID,
   docMissingButtons,
   docSendPrompt,
+  isDocDone,
   isDocSend,
   isDocSkip,
 } from "./doc-buttons";
+import {
+  OPTIONAL_EXTRA_DOCS,
+  isOptionalExtraDoc,
+  normalizeReferencePhone,
+} from "@/lib/kyc/optional-extra-docs";
 import { classifyDocument } from "./extraction";
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
@@ -96,7 +103,23 @@ const DOC_LABEL: Record<string, string> = {
   aadhaar_back: "Aadhaar (back)",
   pan_card: "PAN card",
   passport_photo: "Passport-size photo",
+  // 10 Dec 2026 — optional extras: stored when sent, never asked or counted.
+  ...Object.fromEntries(OPTIONAL_EXTRA_DOCS.map((d) => [d.key, d.label])),
 };
+
+const OPTIONAL_DOCS_LINE =
+  "*Optional* (send if you have them): " + OPTIONAL_EXTRA_DOCS.map((d) => d.label).join(", ") + ".";
+const CB_DOCS_DONE_BUTTONS: ReplyButton[] = [{ id: DOC_DONE_ID, title: "✅ Done" }];
+
+/** E-407 — a reference question answered with Skip (stored as NULL). */
+const REF_SKIPPED = "__ref_skipped__";
+const REF_SKIP_BUTTONS: ReplyButton[] = [{ id: "cb_ref_skip", title: "Skip" }];
+function parseReference(e: InboundEvent): string | null {
+  const t = text(e);
+  if (t === "cb_ref_skip" || isDocSkip(t) || /^(no|none|nahi|na|nil)$/i.test(t)) return REF_SKIPPED;
+  const p = normalizeReferencePhone(t);
+  return p || null;
+}
 
 // ---------------------------------------------------------------------------
 // Question battery
@@ -156,7 +179,7 @@ function parsePhone(raw: string): string | null {
 const CO_BORROWER_QUESTIONS: CbQuestion[] = [
   {
     key: "relationship",
-    body: "👥 *Co-borrower details* (1/2)\n\nWho is the co-borrower to the customer?",
+    body: "👥 *Co-borrower details* (1/4)\n\nWho is the co-borrower to the customer?",
     rows: RELATIONSHIP_ROWS,
     parse: (e) => {
       const t = text(e).toLowerCase();
@@ -170,7 +193,7 @@ const CO_BORROWER_QUESTIONS: CbQuestion[] = [
   {
     key: "phone",
     body:
-      "(2/2) The co-borrower's *own 10-digit mobile number*?\n\n" +
+      "(2/4) The co-borrower's *own 10-digit mobile number*?\n\n" +
       "_We'll send the consent code to this number, so it must be theirs — not the customer's._",
     parse: (e, a) => {
       const p = parsePhone(text(e));
@@ -183,6 +206,24 @@ const CO_BORROWER_QUESTIONS: CbQuestion[] = [
     },
     error:
       "That doesn't look right. Send 10 digits, and it must be *different* from the customer's own number.",
+  },
+  // E-407 — two optional reference contact numbers.
+  {
+    key: "reference_phone_1",
+    body:
+      "(3/4) *Reference contact number 1* (optional) — a 10-digit mobile of someone who knows the co-borrower.\n\n" +
+      "No reference? Tap *Skip*.",
+    buttons: REF_SKIP_BUTTONS,
+    parse: (e) => parseReference(e),
+    error: "Please type a *10-digit mobile number*, or tap *Skip*.",
+  },
+  {
+    key: "reference_phone_2",
+    body: "(4/4) *Reference contact number 2* (optional) — type a 10-digit mobile, or tap *Skip*.",
+    buttons: REF_SKIP_BUTTONS,
+    parse: (e) => parseReference(e),
+    error: "Please type a *10-digit mobile number*, or tap *Skip*.",
+    skipIf: (a) => a.reference_phone_1 === REF_SKIPPED,
   },
 ];
 
@@ -332,6 +373,8 @@ interface CbState {
   name?: string;
   consentOtpAttempts?: number;
   consentOtpChannel?: "call" | "sms" | "whatsapp";
+  /** 10 Dec 2026 — the optional extra documents were offered (Done moves on). */
+  extrasOffered?: boolean;
 }
 
 function cbCtx(session: SessionRow): { leadId?: string; cb?: CbState } {
@@ -371,7 +414,7 @@ async function onCoBorrowerField(
 
   await db
     .update(coBorrowers)
-    .set({ [q.key]: value as never, updated_at: new Date() })
+    .set({ [q.key]: (value === REF_SKIPPED ? null : value) as never, updated_at: new Date() })
     .where(eq(coBorrowers.lead_id, leadId));
 
   // Advance, honouring skipIf against the answer we just stored.
@@ -396,7 +439,8 @@ async function startDocs(session: SessionRow): Promise<void> {
     session,
     "📎 *Co-borrower documents*\n\nNow please send these, one at a time:\n\n" +
       REQUIRED_DOCS.map((d) => `• ${DOC_LABEL[d]}`).join("\n") +
-      "\n\nA clear photo of each is fine.",
+      "\n\nA clear photo of each is fine.\n\n" +
+      OPTIONAL_DOCS_LINE,
   );
 }
 
@@ -406,6 +450,8 @@ async function startDocs(session: SessionRow): Promise<void> {
  */
 function normalizeCbDocType(detected: string): string | null {
   const t = (detected || "").toLowerCase();
+  // Exact optional extras first — "erickshaw_photo" must not fall into "photo".
+  if (isOptionalExtraDoc(t)) return t;
   if (t.includes("aadhaar") && t.includes("back")) return "aadhaar_back";
   if (t.includes("aadhaar")) return "aadhaar_front";
   if (t.includes("pan")) return "pan_card";
@@ -427,6 +473,10 @@ async function onCoBorrowerDocs(
   if (event.type !== "image" && event.type !== "document") {
     const t = (event.text ?? "").trim();
     const left = pending(cb.docs);
+    // All four in, optional extras offered: Done moves on to consent.
+    if (left.length === 0 && (isDocDone(t) || isDocSkip(t))) {
+      return await startConsent(session, leadId);
+    }
     // Skip: carry on to consent without the remaining documents (they can be
     // added later on the portal). Send: restate what is missing and wait.
     if (isDocSkip(t)) {
@@ -508,7 +558,9 @@ async function onCoBorrowerDocs(
   // Cross-role identity check. A "co-borrower" who is the same person as the
   // applicant is the exact thing requesting a co-borrower exists to prevent, and
   // it is trivially easy to do by photographing the wrong Aadhaar.
-  const extractedName = pickName(classified.fields);
+  // Optional extras (an electricity bill is often in a parent's name, photos
+  // carry none) take no part in the identity match.
+  const extractedName = isOptionalExtraDoc(docType) ? null : pickName(classified.fields);
   if (extractedName) {
     const [lead] = await db
       .select({ full_name: leads.full_name })
@@ -572,7 +624,29 @@ async function onCoBorrowerDocs(
     return;
   }
 
-  await startConsent(session, leadId);
+  await offerOptionalOrConsent(session, leadId, cb, `Got *${DOC_LABEL[docType]}* ✅`);
+}
+
+/**
+ * 10 Dec 2026 — once the four required documents are in, offer the optional
+ * extras ONCE (send them, or tap Done); after that, each extra just lands.
+ */
+async function offerOptionalOrConsent(
+  session: SessionRow,
+  leadId: string,
+  cb: CbState,
+  ack: string,
+): Promise<void> {
+  if (cb.extrasOffered) {
+    await reply(session, `${ack}\n\nSend another optional document, or tap *Done* to continue.`, CB_DOCS_DONE_BUTTONS);
+    return;
+  }
+  await patchLeadSub(session.id, "cb", { extrasOffered: true });
+  await reply(
+    session,
+    `${ack}\n\nAll required co-borrower documents received. ` + OPTIONAL_DOCS_LINE + "\n\nTap *Done* to continue.",
+    CB_DOCS_DONE_BUTTONS,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -914,7 +988,10 @@ async function resumeField(session: SessionRow): Promise<void> {
 async function resumeDocs(session: SessionRow): Promise<void> {
   const { leadId, cb } = cbCtx(session);
   const left = pending(cb?.docs);
-  if (left.length === 0 && leadId) return await startConsent(session, leadId);
+  if (left.length === 0 && leadId) {
+    if (cb?.extrasOffered) return await startConsent(session, leadId);
+    return await offerOptionalOrConsent(session, leadId, cb ?? {}, "📎 *Co-borrower documents* — continuing where you left off.");
+  }
   await reply(
     session,
     "📎 *Co-borrower documents* — continuing where you left off.\n\nStill needed:\n" +
@@ -1027,7 +1104,7 @@ async function ingestCoBorrowerZip(
       continue;
     }
 
-    const extracted = pickName(classified.fields);
+    const extracted = isOptionalExtraDoc(docType) ? null : pickName(classified.fields);
     if (extracted) {
       const [lead] = await db
         .select({ full_name: leads.full_name })
@@ -1078,8 +1155,7 @@ async function ingestCoBorrowerZip(
     return;
   }
 
-  await reply(session, lines.join("\n\n"));
-  await startConsent(session, leadId);
+  await offerOptionalOrConsent(session, leadId, { ...cb, docs }, lines.join("\n\n"));
 }
 
 function guessMime(fileName: string): string {

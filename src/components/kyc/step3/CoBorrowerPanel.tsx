@@ -8,6 +8,7 @@ import BankCard from "../cards/BankCard";
 import CIBILCard from "../cards/CIBILCard";
 import PANCard from "../cards/PANCard";
 import RCCard from "../cards/RCCard";
+import { OPTIONAL_EXTRA_DOCS } from "@/lib/kyc/optional-extra-docs";
 
 // BRD §2.9.3 "Panel 3 — Co-Borrower KYC Review" — appended to the admin
 // case-review screen whenever the lead has a coBorrowers row (admin triggered
@@ -93,6 +94,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   cheque_2: "Cheque 2",
   cheque_3: "Cheque 3",
   cheque_4: "Cheque 4",
+  // 10 Dec 2026 — optional extras (voter ID, electricity bill, vehicle photos).
+  ...Object.fromEntries(OPTIONAL_EXTRA_DOCS.map((d) => [d.key, d.label])),
 };
 
 function maskAadhaar(aadhaar: string | null): string {

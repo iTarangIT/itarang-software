@@ -172,7 +172,7 @@ const DOC_FIELDS: Record<string, DocFieldSpec> = {
   },
   address_proof: {
     description:
-      "an Indian NON-Aadhaar address proof document (utility bill, voter ID, passport, rent agreement, or any other document showing a residential address). NEVER use this for an Aadhaar card or UIDAI Aadhaar letter",
+      "an Indian NON-Aadhaar address proof document (water/gas bill, passport, rent agreement, or any other document showing a residential address). NEVER use this for an Aadhaar card or UIDAI Aadhaar letter, a voter ID (use voter_id) or an electricity bill (use electricity_bill)",
     fields: {
       name: "the person's name, if shown",
       address_line1: "house/street part of the residential address",
@@ -194,6 +194,46 @@ const DOC_FIELDS: Record<string, DocFieldSpec> = {
       maker_model: "the maker's name and model, if shown",
       chassis_number: "the chassis number, if shown",
       engine_number: "the engine number, if shown",
+    },
+  },
+  // 10 Dec 2026 — optional Step 2 extras (src/lib/kyc/optional-extra-docs.ts).
+  // The dealer-onboarding flow folds voter_id / electricity_bill back into
+  // address_proof (normalizeOnboardingDocType), so its behaviour is unchanged.
+  voter_id: {
+    description: "an Indian Voter ID card (Election Commission of India EPIC card)",
+    fields: {
+      epic_number: "the EPIC / voter ID number (no spaces)",
+      name: "the elector's name",
+      father_name: "the father's / husband's name, if shown",
+      full_address: "the address as printed, if shown",
+    },
+  },
+  electricity_bill: {
+    description: "an Indian electricity bill (from an electricity board / power distribution company)",
+    fields: {
+      name: "the consumer's name",
+      consumer_number: "the consumer / account number",
+      full_address: "the supply address as printed",
+      bill_date: "the bill date as printed",
+    },
+  },
+  erickshaw_photo: {
+    description: "a PHOTO of an electric rickshaw / e-rickshaw / e-loader vehicle (the vehicle itself, not a document)",
+    fields: {
+      registration_number: "the number plate, if readable",
+    },
+  },
+  chassis_photo: {
+    description: "a close-up PHOTO of a vehicle's chassis number / VIN punched or printed on the frame or a plate (not an RC document)",
+    fields: {
+      chassis_number: "the chassis number / VIN as stamped (no spaces)",
+    },
+  },
+  battery_serial_photo: {
+    description: "a PHOTO of a vehicle battery's label / sticker showing its serial number",
+    fields: {
+      battery_serial_number: "the battery serial number as printed (no spaces)",
+      brand: "the battery brand, if shown",
     },
   },
 };
@@ -226,7 +266,7 @@ export function buildClassifyPrompt(): string {
     .join("\n");
 
   return [
-    "You are reading ONE Indian business document uploaded by a motor-vehicle dealer as part of a batch upload.",
+    "You are reading ONE Indian business document (or a photo — of a person, a vehicle, a chassis number or a battery label) uploaded by a motor-vehicle dealer as part of a batch upload.",
     "The file is UNLABELLED — first decide which document type it is, then extract that type's fields.",
     "",
     "Possible document types:",
@@ -246,7 +286,7 @@ export function buildClassifyPrompt(): string {
     "Rules:",
     "- Read values EXACTLY as printed; do not guess or correct them.",
     "- If a field is not present or not readable, return null for it.",
-    '- If the file is not a recognisable business document, set document_type="unknown", fields={}.',
+    '- If the file is none of the types above, set document_type="unknown", fields={}.',
     "- Remove spaces from GSTIN / PAN / IFSC / account numbers.",
     '- Anything issued by UIDAI / showing "Aadhaar" and a 12-digit Aadhaar number is an AADHAAR type, never "address_proof" — this includes the full Aadhaar letter / e-Aadhaar printout that has an address block at the top and the cut-out card (photo, DOB) below. Use "aadhaar_front" when the photo/name/DOB side is visible (even alongside the address), "aadhaar_back" only when just the address side is shown.',
   ].join("\n");

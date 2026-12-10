@@ -262,7 +262,8 @@ export function flowPhaseLabel(state: string | null | undefined): string {
   if (s === "DC_LEAD_PAYMENT") return "Payment method";
   if (s === "DC_LEAD_PRODUCT") return "Product";
   if (s === "DC_LEAD_FINANCE_Q") return "Finance questions";
-  if (s.startsWith("DC_LEAD_DOCS")) return "Documents";
+  if (s.startsWith("DC_LEAD_DOCS") || s.startsWith("DC_LEAD_DOC_")) return "Documents";
+  if (s === "DC_LEAD_REFS") return "Reference contacts";
   if (s.startsWith("DC_LEAD_CONSENT")) return "Consent";
   if (s.startsWith("DC_CASH_")) return "Cash sale";
   if (s.startsWith("DC_CB_")) return "Co-borrower";

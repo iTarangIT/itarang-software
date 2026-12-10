@@ -114,6 +114,7 @@ import {
 // swallow their own errors; a missing lead_flow_events table costs nothing.
 import { recordConsoleTransition, recordLeadSubmitted } from "./lead-events";
 import { maskAccount, maskGstin, maskIfsc, maskPan } from "./masking";
+import { OPTIONAL_EXTRA_DOCS, OPTIONAL_EXTRA_DOC_KEYS, optionalExtraDocLabel, normalizeReferencePhone } from "@/lib/kyc/optional-extra-docs";
 import {
   notifyOnboardingChatStarted,
   notifyOnboardingDocsUploaded,
@@ -961,6 +962,8 @@ export async function runCustomerTurn(
         return await onCustomerDocSkipPick(session, event, houseDealer, false);
       case "DC_LEAD_DOC_SKIP_REASON":
         return await onCustomerDocSkipReason(session, event, houseDealer, false);
+      case "DC_LEAD_REFS":
+        return await onLeadReference(session, event, houseDealer, false);
       case "DC_LEAD_CONSENT_CHANNEL":
         return await onConsentChannel(session, event, houseDealer);
       case "DC_LEAD_CONSENT_WAIT":
@@ -1490,6 +1493,9 @@ async function onDocument(
 // ingest paths below; the customer console keeps the original types.
 function normalizeOnboardingDocType(documentType: string): string {
   if (documentType === "pan_card") return "company_pan";
+  // 10 Dec 2026 — the classifier now names these two (customer Step 2 extras);
+  // for dealer onboarding they stay the address proof they always were.
+  if (documentType === "voter_id" || documentType === "electricity_bill") return "address_proof";
   if (documentType === "aadhaar_front" || documentType === "aadhaar_back") {
     return "owner_aadhaar";
   }
@@ -3530,6 +3536,8 @@ async function dispatchConsoleTurn(
         return await onCustomerDocSkipPick(session, event, dealer);
       case "DC_LEAD_DOC_SKIP_REASON":
         return await onCustomerDocSkipReason(session, event, dealer);
+      case "DC_LEAD_REFS":
+        return await onLeadReference(session, event, dealer);
       case "DC_LEAD_CONSENT_CHANNEL":
         return await onConsentChannel(session, event, dealer);
       case "DC_LEAD_CONSENT_WAIT":
@@ -5252,7 +5260,9 @@ function missingButtonsFor(outstanding: string[]) {
 // Documents the customer MAY send but that never block completion. The bank
 // cheque / passbook is optional — a lead can be submitted without it, but if
 // the dealer does upload one we still classify, extract, and store it.
-const OPTIONAL_CUSTOMER_DOCS = ["cancelled_cheque"] as const;
+// 10 Dec 2026 — plus the optional Step 2 extras (voter ID, electricity bill,
+// e-rickshaw / chassis / battery-serial photos): stored, never asked or counted.
+const OPTIONAL_CUSTOMER_DOCS = ["cancelled_cheque", ...OPTIONAL_EXTRA_DOC_KEYS] as const;
 
 // Every customer doc type we accept on upload (required + optional). Used by the
 // classifiers so an optional cheque/passbook is still recognized and stored,
@@ -5279,7 +5289,7 @@ function customerDocLabel(type: string): string {
     case "cancelled_cheque":
       return "Bank cheque / passbook";
     default:
-      return type;
+      return optionalExtraDocLabel(type) ?? type;
   }
 }
 
@@ -5301,6 +5311,9 @@ async function customerDocsChecklistMessage(): Promise<string> {
     lines.push("", "*Also needed* (tap *Skip* if the customer doesn't have one — you'll be asked why):");
     for (const k of optional) lines.push(`▫️ ${outstandingLabel(k)}`);
   }
+  // 10 Dec 2026 — optional extras: send if available, never asked again.
+  lines.push("", "*Optional* (send if you have them):");
+  for (const d of OPTIONAL_EXTRA_DOCS) lines.push(`▫️ ${d.label}`);
   lines.push("", "Tap *Done* when you've sent everything.");
   return lines.join("\n");
 }
@@ -5893,7 +5906,7 @@ async function ingestCustomerDoc(
   if (!docType) {
     await reply(
       session,
-      "I couldn't tell which document that is. Please send a clear photo of the *Aadhaar*, *PAN*, *photo* or *address proof*.",
+      "I couldn't tell which document that is. Please send a clear photo of the *Aadhaar*, *PAN*, *photo*, *RC*, *voter ID*, *electricity bill*, or the *e-rickshaw / chassis number / battery serial number*.",
     );
     return;
   }
@@ -6156,6 +6169,68 @@ async function fillCustomerLeadFromDoc(
  * consent form. Surfaces a heads-up about any still-missing required documents,
  * but doesn't block (the dealer can add them later on the portal).
  */
+// ── E-407: optional reference contact numbers ───────────────────────────────
+
+const REF_SKIP_ID = "ref_skip";
+const REF_SKIP_BUTTONS = [{ id: REF_SKIP_ID, title: "Skip" }];
+
+async function askReference(session: SessionRow, n: 1 | 2): Promise<void> {
+  await mergeContext(session, (ctx) => {
+    if (ctx.lead) ctx.lead.refStep = n;
+  });
+  await setSession(session.id, { current_state: "DC_LEAD_REFS" });
+  await reply(
+    await loadSession(session.id),
+    n === 1
+      ? "📇 *Reference contacts* (optional)\n\nType the *1st reference contact number* — a 10-digit mobile of someone who knows the customer.\n\nNo reference? Tap *Skip*."
+      : "Type the *2nd reference contact number* (10-digit mobile), or tap *Skip*.",
+    REF_SKIP_BUTTONS,
+  );
+}
+
+/** DC_LEAD_REFS — one optional reference number per turn, then on to consent. */
+async function onLeadReference(
+  session: SessionRow,
+  event: InboundEvent,
+  dealer: ActiveDealer,
+  consoleUpload = true,
+): Promise<void> {
+  // A file sent here is just another (optional) document.
+  if (event.type === "document" || event.type === "image") {
+    await setSession(session.id, { current_state: "DC_LEAD_DOCS" });
+    return await onLeadDocs(await loadSession(session.id), event, dealer, consoleUpload);
+  }
+  const lead = await getLeadCtx(session);
+  if (!lead.leadId) {
+    await showDealerMenu(session, dealer);
+    return;
+  }
+  const n: 1 | 2 = lead.refStep ?? 1;
+  const t = (event.text ?? "").trim();
+  const skip = t === REF_SKIP_ID || isDocSkip(t) || /^(no|none|nahi|na|nil)$/i.test(t);
+  if (!skip) {
+    const phone = normalizeReferencePhone(t);
+    if (!phone) {
+      await reply(session, "Please type a *10-digit mobile number*, or tap *Skip*.", REF_SKIP_BUTTONS);
+      return;
+    }
+    await db
+      .update(leads)
+      .set(n === 1 ? { reference_phone_1: phone, updated_at: new Date() } : { reference_phone_2: phone, updated_at: new Date() })
+      .where(eq(leads.id, lead.leadId));
+    await recordWhatsAppKycStep({ session, leadId: lead.leadId, action: `Reference contact ${n} added` });
+    if (n === 1) return await askReference(session, 2);
+  }
+  await mergeContext(session, (ctx) => {
+    if (ctx.lead) {
+      ctx.lead.refsDone = true;
+      ctx.lead.refStep = undefined;
+    }
+  });
+  await setSession(session.id, { current_state: "DC_LEAD_DOCS" });
+  return await proceedToConsent(await loadSession(session.id), dealer);
+}
+
 async function proceedToConsent(
   session: SessionRow,
   dealer: ActiveDealer,
@@ -6164,6 +6239,16 @@ async function proceedToConsent(
   if (!lead.leadId) {
     await showDealerMenu(session, dealer);
     return;
+  }
+  // E-407 — two optional reference contact numbers, asked once before consent
+  // (skipped when both are already on the lead, e.g. typed on the portal).
+  if (!lead.refsDone) {
+    const [refs] = await db
+      .select({ r1: leads.reference_phone_1, r2: leads.reference_phone_2 })
+      .from(leads)
+      .where(eq(leads.id, lead.leadId))
+      .limit(1);
+    if (!(refs?.r1 && refs?.r2)) return await askReference(session, lead.refStep ?? (refs?.r1 ? 2 : 1));
   }
   const missing = (await customerDocsOutstanding(lead.leadId, Object.keys(lead.docs ?? {}))).map(outstandingLabel);
   let ack = "Thanks — documents received and details extracted. ✅";
