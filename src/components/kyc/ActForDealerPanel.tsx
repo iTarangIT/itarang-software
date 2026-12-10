@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { Handshake, History, Lock, RefreshCw } from "lucide-react";
 
 import ActForDealerStep4 from "./ActForDealerStep4";
+import { OPTIONAL_EXTRA_DOCS } from "@/lib/kyc/optional-extra-docs";
 
 interface ActState {
   lead: {
@@ -69,6 +70,8 @@ const DOC_TYPES: Array<[string, string]> = [
   ["cheque_2", "Cheque 2"],
   ["cheque_3", "Cheque 3"],
   ["cheque_4", "Cheque 4"],
+  // 10 Dec 2026 — optional extras (voter ID, electricity bill, vehicle photos).
+  ...OPTIONAL_EXTRA_DOCS.map((d): [string, string] => [d.key, d.label]),
 ];
 
 const GROUND: Record<string, string> = {

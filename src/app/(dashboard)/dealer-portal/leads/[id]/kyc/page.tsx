@@ -14,6 +14,7 @@ import {
     OutlineButton, FullPageLoader,
 } from '@/components/dealer-portal/lead-wizard/shared';
 import { FINANCE_DOCUMENTS } from '@/components/dealer-portal/lead-wizard/constants';
+import ReferenceContactsCard from '@/components/dealer-portal/lead-wizard/ReferenceContactsCard';
 import OtherDocumentsSection, { type RequestedDoc } from '@/components/dealer-portal/lead-wizard/OtherDocumentsSection';
 import ConsentOtpCard from '@/components/dealer-portal/lead-wizard/ConsentOtpCard';
 import AskItarangHelp from '@/components/dealer-portal/lead-wizard/AskItarangHelp';
@@ -1202,6 +1203,9 @@ export default function KYCPage() {
                             </div>
                         )}
                     </SectionCard>
+
+                    {/* ─── Reference contacts (E-407, optional) ─────────── */}
+                    <ReferenceContactsCard leadId={leadId} docFor="customer" />
 
                     {/* ─── Additional Documents (BRD §2.9.3) ──────────── */}
                     {/* Dealer-extensible extras: any admin-requested supporting
