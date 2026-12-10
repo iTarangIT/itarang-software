@@ -645,9 +645,12 @@ async function queryOutcome(
     const batOwner = accountsOn
         ? accountOwnerOn(sql`a.id`, sql`(i.allocated_to_dealer_at AT TIME ZONE ${IST})::date`)
         : owner;
-    const kycOwner = accountsOn
+    // 10 Dec: a file on a dealer with no owner (the iTarang House holding pen
+    // for WhatsApp customer files) is credited to the lead's own owner
+    // (leads.assigned_to) — otherwise it counted for nobody.
+    const kycOwner = sql`COALESCE(${accountsOn
         ? accountOwnerOn(sql`a.id`, sql`(q.first_at AT TIME ZONE ${IST})::date`)
-        : owner;
+        : owner}, l.assigned_to::text)`;
     // Lead scope (city / state / business type) still filters on the lead the
     // account's GSTIN matches; with accounts on, an account with no lead stays in.
     const accountLeadJoin = accountsOn
