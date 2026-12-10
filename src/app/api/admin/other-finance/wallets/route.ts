@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { otherFinanceDealerConfigs } from "@/lib/db/schema";
 import { adminCaller, dealerNames, ofRoute, ok } from "@/lib/other-finance/api";
-import { getOtherFinancePrices } from "@/lib/other-finance/settings";
+import { DEFAULT_DEALER_CONFIG, getOtherFinancePrices } from "@/lib/other-finance/settings";
 import { allWallets, n } from "@/lib/other-finance/wallet";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export const GET = ofRoute(async () => {
       dealer_name: d?.company ?? code,
       owner: d?.owner ?? null,
       phone: d?.phone ?? null,
-      enabled: c?.enabled ?? false,
+      enabled: c?.enabled ?? DEFAULT_DEALER_CONFIG.enabled,
       auto_credit_report: c?.auto_credit_report ?? true,
       balance,
       files_left: Math.floor(balance / (pf || perFile || 1)),

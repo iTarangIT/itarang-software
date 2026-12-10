@@ -48,14 +48,17 @@ export async function setOtherFinancePrices(patch: Record<string, unknown>): Pro
 
 export type DealerConfigRow = typeof otherFinanceDealerConfigs.$inferSelect;
 
+// 10 Dec 2026 — Other/Self Finance is ON for every dealer (house dealers and the
+// iTarang sales people acting under them included) unless Admin switches a
+// dealer OFF at Settings → Other Finance. It used to be opt-in per dealer.
 export const DEFAULT_DEALER_CONFIG = {
-  enabled: false,
+  enabled: true,
   auto_credit_report: true,
   auto_approve: false,
   customer_reminders: false,
 } as const;
 
-/** The dealer's row, or the defaults (not enabled) when none exists. */
+/** The dealer's row, or the defaults (enabled) when none exists. */
 export async function getDealerConfig(dealerCode: string): Promise<DealerConfigRow> {
   const [row] = await db
     .select()
