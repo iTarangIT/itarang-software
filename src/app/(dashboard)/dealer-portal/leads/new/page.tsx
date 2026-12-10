@@ -110,7 +110,7 @@ function NewLeadWizardContent() {
     const [leadId, setLeadId] = useState<string | null>(null);
     const [referenceId, setReferenceId] = useState<string | null>(null);
     // E-404 (7 Dec 2026) — "Other Finance" (the dealer finances the customer,
-    // iTarang verifies) is offered only to dealers iTarang has switched on.
+    // iTarang verifies) — on for every dealer since 10 Dec unless Admin switched it off.
     const [otherFinanceEnabled, setOtherFinanceEnabled] = useState(false);
     useEffect(() => {
         let alive = true;

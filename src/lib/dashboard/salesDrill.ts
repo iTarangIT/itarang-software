@@ -492,7 +492,8 @@ export async function salesDrillRows(
 /** queryOutcome's kyc CTE: one customer file per lead, credited to the dealer account's owner. */
 async function kycRows(f: DrillFilters, persons: string[] | null, limit: number): Promise<DrillRow[]> {
     const accountsOn = await hasAccountOwnershipTables();
-    const owner = accountsOn ? accountOwnerOn(sql`a.id`, sql`(q.first_at AT TIME ZONE ${IST})::date`) : sql`dl.current_owner_id`;
+    // Same fallback as queryOutcome: no dealer owner → the lead's own owner.
+    const owner = sql`COALESCE(${accountsOn ? accountOwnerOn(sql`a.id`, sql`(q.first_at AT TIME ZONE ${IST})::date`) : sql`dl.current_owner_id`}, l.assigned_to::text)`;
     const join = accountsOn
         ? sql`LEFT JOIN ${dealerLeadByGstin(GSTIN_KEY(sql`a.gstin`))} m ON TRUE
               LEFT JOIN dealer_leads dl ON dl.id = m.dealer_lead_id`
