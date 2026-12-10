@@ -14,7 +14,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { appSettings, otherFinanceDealerConfigs } from "@/lib/db/schema";
-import { mergePrices, type EffectivePrices, type OtherFinancePrices, normalizeOtherFinancePrices, DEFAULT_OTHER_FINANCE_PRICES, OTHER_FINANCE_SETTINGS_KEY } from "./rules";
+import { mergePrices, type ChargeMode, type VerificationType, type EffectivePrices, type OtherFinancePrices, normalizeOtherFinancePrices, DEFAULT_OTHER_FINANCE_PRICES, OTHER_FINANCE_SETTINGS_KEY } from "./rules";
 
 export * from "./rules";
 
@@ -78,6 +78,9 @@ export async function getDealerConfig(dealerCode: string): Promise<DealerConfigR
     required_docs: null,
     reminder_settings: null,
     alert_prefs: null,
+    charge_mode: null,
+    full_file_charge: null,
+    verification_prices: null,
     updated_by: null,
     created_at: now,
     updated_at: now,
@@ -99,6 +102,11 @@ export interface DealerConfigPatch {
   reminder_settings?: ReminderSettings | null;
   /** E-405 — which battery alerts reach the dealer; null = defaults (offline + out of city on). */
   alert_prefs?: AlertPrefs | null;
+  /** E-408 — 'step' | 'full_file'; null = Settings default. */
+  charge_mode?: ChargeMode | null;
+  full_file_charge?: number | null;
+  /** E-408 — partial per-check overrides; null = universal prices. */
+  verification_prices?: Partial<Record<VerificationType, number>> | null;
 }
 
 export interface ReminderSettings { sms: boolean; whatsapp: boolean; kinds: string[] }
@@ -137,6 +145,9 @@ export async function setDealerConfig(
     required_docs: patch.required_docs === undefined ? undefined : patch.required_docs,
     reminder_settings: patch.reminder_settings === undefined ? undefined : patch.reminder_settings,
     alert_prefs: patch.alert_prefs === undefined ? undefined : patch.alert_prefs,
+    charge_mode: patch.charge_mode === undefined ? undefined : patch.charge_mode,
+    full_file_charge: toNum(patch.full_file_charge),
+    verification_prices: patch.verification_prices === undefined ? undefined : patch.verification_prices,
     updated_by: updatedBy,
     updated_at: now,
   };

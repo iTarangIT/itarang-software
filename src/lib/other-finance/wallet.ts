@@ -82,7 +82,7 @@ export async function canCover(dealerCode: string, amount: number): Promise<{ ok
 }
 
 /** E-405 adds `renewal` (access period renewed from the wallet). */
-export type ChargeType = "processing" | "disbursal" | "renewal";
+export type ChargeType = "processing" | "disbursal" | "renewal" | "verification" | "full_file";
 
 interface LineBase {
   dealerCode: string;

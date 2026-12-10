@@ -106,11 +106,12 @@ export async function runCustomerReminders(now: Date = new Date(), only?: string
       if (plan.access_until && new Date(plan.access_until) < now) continue; // read-only after the access period
       const insts = await db.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, plan.id)).orderBy(otherFinanceInstallments.seq);
       const unpaid = insts.filter((i) => Number(i.amount_paid) < Number(i.amount));
+      const planFrequency = (plan.battery_snapshot as { dealer_plan?: { frequency?: string } } | null)?.dealer_plan?.frequency ?? null;
       const totalDue = unpaid.filter((i) => String(i.due_date) <= today).reduce((s, i) => s + Number(i.amount) - Number(i.amount_paid), 0);
       const [leadRow] = await db.select({ full_name: leads.full_name, owner_name: leads.owner_name }).from(leads).where(eq(leads.id, plan.lead_id)).limit(1);
       const name = (leadRow?.full_name || leadRow?.owner_name || "").trim();
       for (const inst of unpaid) {
-        const kind = kindForOffset(daysFromDue(String(inst.due_date), today));
+        const kind = kindForOffset(daysFromDue(String(inst.due_date), today), planFrequency);
         if (!kind || !rs.kinds.includes(kind)) continue;
         row.considered++;
         const next = insts.find((i) => i.seq === inst.seq + 1);

@@ -1,22 +1,22 @@
 'use client';
 
 /**
- * Step 4 for an Other/Self Finance lead (9 Dec): no iTarang loan products —
- * the dealer lends, so Step 4 is the dealer's own plan on the lead's
- * Other/Self Finance file: plan → customer OTP (SMS + call) → down payment &
- * dispatch. Same steps as the file page's "Plan & schedule" tab (PlanSteps).
+ * Step 4 for an Other/Self Finance lead: no iTarang loan products — the dealer
+ * lends, so Step 4 is the dealer's own plan → customer OTP (SMS + call).
+ * Kartik review (10 Dec): the dealer stays in the wizard — down payment &
+ * dispatch are Step 5 (Step5Dispatch), not a jump to the file page.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, Clock, ExternalLink, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Clock, ExternalLink, ShieldCheck } from 'lucide-react';
 import { api, Btn, Card, OfApiError } from './shared';
-import { PlanTab, PRE_DECISION, type Detail } from './PlanSteps';
+import { PlanSummary, PlanTab, PRE_DECISION, type Detail } from './PlanSteps';
 
 const WAIT_COPY: Record<string, string> = {
     checks_pending: 'iTarang is checking the customer’s documents and consent.',
     waiting_wallet: 'The credit report waits for a wallet recharge.',
     report_pending: 'The credit report is being run.',
-    needs_decision: 'Results are in — iTarang is deciding (clean files approve automatically).',
+    needs_decision: 'Results are in — the file is being released to you.',
     document_requested: 'iTarang asked for a document — upload it on the KYC page.',
 };
 
@@ -73,13 +73,23 @@ export default function OtherFinanceStep4({ leadId, readOnly = false }: { leadId
                         </p>
                     </div>
                 </div>
-                <Btn href={fileHref} variant="secondary" size="sm"><ExternalLink className="h-4 w-4" /> Open the file</Btn>
+                {p.status === 'active' || p.status === 'closed' ? (
+                    <Btn href={fileHref} variant="secondary" size="sm"><ExternalLink className="h-4 w-4" /> EMIs &amp; battery</Btn>
+                ) : null}
             </Card>
 
             {waiting ? (
-                <Card className="p-5 text-sm text-gray-600">The plan form opens here as soon as iTarang approves the customer. Verification details and the credit report are on the file’s Verification tab.</Card>
+                <Card className="p-5 text-sm text-gray-600">The plan form opens here as soon as the verification result is in. You can follow the checks on Step 2.</Card>
             ) : readOnly && p.status === 'approved' ? (
                 <Card className="p-5 text-sm text-gray-600">View only — the dealer enters the plan.</Card>
+            ) : p.status === 'approved' && p.otp_verified_at ? (
+                <>
+                    <PlanSummary d={d} />
+                    <Card className="flex flex-col gap-3 p-5 md:flex-row md:items-center md:justify-between">
+                        <p className="text-sm text-gray-700">The customer confirmed the plan by OTP. Next: take the down payment and dispatch the battery.</p>
+                        <Btn onClick={() => router.push(`/dealer-portal/leads/${leadId}/step-5`)}>Next: Dispatch (Step 5) <ChevronRight className="h-4 w-4" /></Btn>
+                    </Card>
+                </>
             ) : (
                 <PlanTab d={d} reload={load} onRecord={() => router.push(fileHref)} />
             )}

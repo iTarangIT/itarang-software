@@ -5,7 +5,7 @@
 import { type PlanCondition } from "./decision-rules";
 import { INSTALMENTS_MAX, INSTALMENTS_MIN, buildDealerSchedule, customSchedule, defaultFirstDue, spanMonths, type Frequency, type InterestMethod, type Schedule } from "./schedule";
 
-/** Quick picks only — the dealer may type any count from 1 to 60. */
+/** Quick picks only — the dealer may type any count from 1 to INSTALMENTS_MAX (365, for daily plans). */
 export const TENURE_OPTIONS = [6, 9, 12, 18, 24] as const;
 export const PAYMENT_MODES = ["cash", "upi", "bank_transfer", "cheque", "qr"] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];

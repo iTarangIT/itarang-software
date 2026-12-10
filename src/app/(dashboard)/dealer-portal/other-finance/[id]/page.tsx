@@ -9,7 +9,11 @@ import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileCheck2,
 import { api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance } from '../_components/shared';
 import RecordPaymentModal from '../_components/RecordPaymentModal';
 import BatteryTab from '../_components/BatteryTab';
+import { VerificationLinkCard } from '../_components/VerificationLinkCard';
+import KycVerificationDetails from '@/components/kyc/KycVerificationDetails';
 import { PlanTab, planTermsLabel, PRE_DECISION, type Detail, type Payment } from '../_components/PlanSteps';
+import { ChevronDown as PayOpenIcon, ChevronRight as PayClosedIcon } from 'lucide-react';
+import { balancesAfter, duplicateIds } from '@/lib/other-finance/payment-history';
 
 const TABS = ['plan', 'verification', 'payments', 'history', 'battery'] as const;
 type Tab = (typeof TABS)[number];
@@ -148,11 +152,47 @@ function ScoreRing({ score }: { score: number | null }) {
 
 const DOC_GROUP_LABEL: Record<string, string> = { customer: 'Customer KYC', co_borrower: 'Co-borrower', supporting: 'Supporting documents', consent: 'Consent' };
 
+type KycViewRows = Parameters<typeof KycVerificationDetails>[0]['rows'];
+type KycViewAadhaar = Parameters<typeof KycVerificationDetails>[0]['aadhaar'];
+type KycViewDocs = NonNullable<Parameters<typeof KycVerificationDetails>[0]['docs']>;
+interface KycView { customer: KycViewRows; coBorrower: KycViewRows; aadhaar: KycViewAadhaar; docs: KycViewDocs; aadhaarPdfUrl: string | null }
+
+/**
+ * Kartik review (10 Dec 2026): the same per-check results iTarang sees (Aadhaar /
+ * PAN / Bank / RC / credit report), with "View details" — read-only, no actions.
+ */
+function KycResultsTable({ planId }: { planId: string }) {
+    const { data, error, loading } = useOtherFinance<KycView>(`/api/dealer/other-finance/files/${planId}/verifications`);
+    return (
+        <Card className="p-5">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><ShieldCheck className="h-4 w-4 text-[#0047AB]" /> KYC verifications</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Aadhaar / PAN / Bank / RC / credit report — results as iTarang sees them. View only.</p>
+            <div className="mt-3">
+                {loading && !data ? <p className="text-sm text-gray-400">Loading…</p>
+                    : error ? <p className="text-sm text-rose-600">Could not load the verification details.</p>
+                    : data ? (
+                        <div className="space-y-4">
+                            <KycVerificationDetails rows={data.customer} aadhaar={data.aadhaar} docs={data.docs} viewerRole="dealer" aadhaarPdfUrl={data.aadhaarPdfUrl} />
+                            {data.coBorrower.length > 0 && (
+                                <div>
+                                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">Co-borrower</p>
+                                    <KycVerificationDetails rows={data.coBorrower} aadhaar={null} viewerRole="dealer" />
+                                </div>
+                            )}
+                        </div>
+                    ) : null}
+            </div>
+        </Card>
+    );
+}
+
 function VerificationDetails({ d }: { d: Detail }) {
     const cards = d.cards ?? [];
     const docs = d.documents ?? [];
     const groups = ['customer', 'co_borrower', 'supporting', 'consent'].map((g) => ({ g, rows: docs.filter((x) => x.group === g) })).filter((x) => x.rows.length > 0);
     return (
+        <div className="space-y-4">
+        <KycResultsTable planId={d.plan.id} />
         <div className="grid gap-4 lg:grid-cols-2">
             <Card className="p-5">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><ShieldCheck className="h-4 w-4 text-[#0047AB]" /> Verification checks</h3>
@@ -199,6 +239,7 @@ function VerificationDetails({ d }: { d: Detail }) {
                 ))}
             </Card>
         </div>
+        </div>
     );
 }
 
@@ -214,6 +255,8 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
     const decisionTone = p.status === 'rejected' ? 'rose' : p.status === 'document_requested' ? 'amber' : ['approved', 'active', 'closed'].includes(p.status) ? 'emerald' : 'gray';
     return (
         <div className="space-y-4">
+            {/* Customer verification link (E-408) — created on its own at Submit. */}
+            <VerificationLinkCard planId={p.id} />
             {p.status === 'waiting_wallet' && (
                 <Card className="flex flex-col gap-4 border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 p-5 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-start gap-3"><div className="rounded-xl bg-amber-100 p-2.5 text-amber-700"><AlertTriangle className="h-5 w-5" /></div><div><p className="font-bold text-amber-900">Credit report waiting — recharge {money(needed)}</p><p className="mt-0.5 text-sm text-amber-800">Your wallet has {money(d.wallet_balance)}. The customer’s credit report runs the moment the balance covers {money(needed)}; the results then come to you.</p></div></div>
@@ -305,24 +348,50 @@ function PaymentsTab({ d, reload, onRecord }: { d: Detail; reload: () => void; o
     const [edit, setEdit] = useState<Payment | null>(null);
     const [now] = useState(() => Date.now());
     const canRecord = d.plan.status === 'active' && d.file.full_access;
+    // Kartik review: balance after every payment, its per-EMI split, and possible duplicates flagged.
+    const [openPay, setOpenPay] = useState<Record<string, boolean>>({});
+    const scheduleTotal = d.schedule.reduce((s, r) => s + (Number(r.amount_num) || 0), 0);
+    const balance = balancesAfter(d.payments, scheduleTotal);
+    const dups = duplicateIds(d.payments);
     return (
         <Card>
-            <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4"><h3 className="text-sm font-bold text-gray-900">Payments</h3>{canRecord && <Btn size="sm" onClick={onRecord}><Receipt className="h-3.5 w-3.5" /> Record payment</Btn>}</div>
+            <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4"><div><h3 className="text-sm font-bold text-gray-900">Payments</h3><p className="text-xs text-gray-500">Every transaction, newest first. Tap + to see which EMIs it paid.</p></div>{canRecord && <Btn size="sm" onClick={onRecord}><Receipt className="h-3.5 w-3.5" /> Record payment</Btn>}</div>
             {d.payments.length === 0 ? <EmptyState title="No payments yet" body={canRecord ? 'Record the first EMI when the customer pays.' : undefined} /> : (
                 <div className="divide-y divide-gray-50">
                     {d.payments.map((pm) => {
                         const editable = !pm.reversed_at && now - new Date(pm.recorded_at).getTime() < EDIT_WINDOW_MS && d.file.full_access;
+                        const split = pm.allocations ?? [];
+                        const isOpen = !!openPay[pm.id];
+                        const after = balance.get(pm.id);
                         return (
-                            <div key={pm.id} className={`flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between ${pm.reversed_at ? 'opacity-60' : ''}`}>
+                            <div key={pm.id} className={pm.reversed_at ? 'opacity-60' : ''}>
+                            <div className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex items-start gap-3">
+                                    {split.length > 0 ? (
+                                        <button type="button" onClick={() => setOpenPay((o) => ({ ...o, [pm.id]: !o[pm.id] }))} aria-expanded={isOpen} title={isOpen ? 'Hide split' : 'Show which EMIs it paid'} className="mt-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#0047AB] hover:bg-blue-50">
+                                            {isOpen ? <PayOpenIcon className="h-4 w-4" /> : <PayClosedIcon className="h-4 w-4" />}
+                                        </button>
+                                    ) : <span className="w-6 shrink-0" />}
                                     <div className={`rounded-xl p-2 ${pm.reversed_at ? 'bg-gray-100 text-gray-400' : pm.kind === 'down_payment' ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-600'}`}><Receipt className="h-4 w-4" /></div>
                                     <div>
-                                        <p className="text-sm font-semibold text-gray-900">{money(pm.amount)} <span className="text-xs font-normal text-gray-500">· {MODE_LABELS[pm.mode] ?? pm.mode}{pm.kind === 'down_payment' ? ' · down payment' : ''}</span>{pm.reversed_at && <span className="ml-2 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Reversed</span>}</p>
+                                        <p className="text-sm font-semibold text-gray-900">{money(pm.amount)} <span className="text-xs font-normal text-gray-500">· {MODE_LABELS[pm.mode] ?? pm.mode}{pm.kind === 'down_payment' ? ' · down payment' : ''}</span>{pm.reversed_at && <span className="ml-2 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Reversed</span>}{dups.has(pm.id) && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="Same reference, or the same amount on the same day, as an earlier payment">Possible duplicate</span>}</p>
+                                        {after !== undefined && <p className="text-xs font-medium text-gray-700">Balance after this payment: <span className={after > 0 ? 'text-gray-900' : 'text-emerald-700'}>{after > 0 ? money(after) : 'nothing left'}</span></p>}
                                         <p className="text-xs text-gray-500">Paid {fmtDate(pm.paid_on)}{pm.reference ? ` · ${pm.reference}` : ''}{pm.note ? ` · ${pm.note}` : ''}</p>
                                         <p className="text-[11px] text-gray-400">Recorded {fmtDateTime(pm.recorded_at)}{pm.recorded_by_name ? ` by ${pm.recorded_by_name}` : ''} via {pm.channel}{pm.reversed_at ? ` · reversed: ${pm.reversal_reason ?? ''}` : ''}</p>
                                     </div>
                                 </div>
                                 {editable && <Btn size="sm" variant="secondary" onClick={() => setEdit(pm)}><Pencil className="h-3.5 w-3.5" /> Edit</Btn>}
+                            </div>
+                            {isOpen && split.length > 0 && (
+                                <div className="mx-5 mb-3 ml-14 rounded-xl border border-blue-100 bg-blue-50/40 px-3 py-2 text-xs">
+                                    {split.map((a) => (
+                                        <div key={`${pm.id}-${a.installment_id}`} className="flex justify-between py-0.5">
+                                            <span>EMI #{a.seq}</span>
+                                            <span className="font-medium">{money(a.amount)}{typeof a.remaining_after === 'number' ? (a.remaining_after > 0 ? <span className="text-gray-500"> · {money(a.remaining_after)} still due then</span> : <span className="text-emerald-700"> · cleared</span>) : null}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             </div>
                         );
                     })}

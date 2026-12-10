@@ -39,6 +39,8 @@ export const DC_OF_EMI_PICK = "DC_OF_EMI_PICK";
 export const DC_OF_EMI_AMT = "DC_OF_EMI_AMT";
 export const DC_OF_EMI_MODE = "DC_OF_EMI_MODE";
 export const DC_OF_EMI_REF = "DC_OF_EMI_REF";
+/** Kartik review — "this looks like a payment already recorded; record anyway?" */
+export const DC_OF_EMI_DUP = "DC_OF_EMI_DUP";
 export const DC_OF_PLAN_BATT = "DC_OF_PLAN_BATT";
 export const DC_OF_PLAN_PRICE = "DC_OF_PLAN_PRICE";
 export const DC_OF_PLAN_DOWN = "DC_OF_PLAN_DOWN";
@@ -61,6 +63,7 @@ export interface OfCtx {
   /** Record EMI */
   emiAmount?: number;
   emiMode?: string;
+  emiRef?: string | null;
   /** Plan entry */
   battSerial?: string;
   battModel?: string;
@@ -589,7 +592,23 @@ async function onEmiRef(session: SessionRow, event: InboundEvent, dealer: Active
   await saveEmi(session, dealer, id === "ref_skip" || /^skip$/i.test(id) ? null : id.slice(0, 120));
 }
 
-async function saveEmi(session: SessionRow, dealer: ActiveDealer, reference: string | null): Promise<void> {
+async function onEmiDuplicate(session: SessionRow, event: InboundEvent, dealer: ActiveDealer): Promise<void> {
+  const id = txt(event);
+  if (isMenuWord(id) || id === "ofdup_no" || /^(no|cancel)$/i.test(id)) {
+    await reply(session, "OK — not recorded.");
+    return await showOtherFinanceMenu(session, dealer);
+  }
+  if (id === "ofdup_yes" || /^(yes|record)$/i.test(id)) {
+    const of = await ofCtx(session);
+    return await saveEmi(session, dealer, of.emiRef ?? null, true);
+  }
+  await reply(session, "Please tap *Record anyway* or *Don't record*.", [
+    { id: "ofdup_yes", title: "Record anyway" },
+    { id: "ofdup_no", title: "Don't record" },
+  ]);
+}
+
+async function saveEmi(session: SessionRow, dealer: ActiveDealer, reference: string | null, confirmDuplicate = false): Promise<void> {
   const of = await ofCtx(session);
   try {
     const { recordPayment } = await import("@/lib/other-finance/payments");
@@ -600,6 +619,7 @@ async function saveEmi(session: SessionRow, dealer: ActiveDealer, reference: str
       by: dealer.uploaderId,
       byName: dealer.dealerName,
       channel: "whatsapp",
+      confirmDuplicate,
     });
     await reply(
       session,
@@ -607,7 +627,16 @@ async function saveEmi(session: SessionRow, dealer: ActiveDealer, reference: str
         `Outstanding now: *${rupees(r.allocation.outstanding_after)}*${r.closed ? "\n\n🎉 All instalments paid — the file is complete." : ""}\n\n_You can edit this entry on the portal within 48 hours._`,
     );
   } catch (err) {
-    const e = err as { message?: string };
+    const e = err as { message?: string; code?: string };
+    if (e?.code === "possible_duplicate") {
+      await setOf(session, { emiRef: reference });
+      await setSession(session.id, { current_state: DC_OF_EMI_DUP });
+      await reply(session, `⚠️ ${e.message}`, [
+        { id: "ofdup_yes", title: "Record anyway" },
+        { id: "ofdup_no", title: "Don't record" },
+      ]);
+      return;
+    }
     await reply(session, `Could not record it: ${e?.message ?? "unknown error"}. Please try again.`);
   }
   await showOtherFinanceMenu(session, dealer);
@@ -1080,6 +1109,7 @@ registerLeadState(DC_OF_EMI_PICK, onEmiPick);
 registerLeadState(DC_OF_EMI_AMT, onEmiAmount);
 registerLeadState(DC_OF_EMI_MODE, onEmiMode);
 registerLeadState(DC_OF_EMI_REF, onEmiRef);
+registerLeadState(DC_OF_EMI_DUP, onEmiDuplicate);
 registerLeadState(DC_OF_PLAN_BATT, onPlanBatt);
 registerLeadState(DC_OF_PLAN_PRICE, onPlanPrice);
 registerLeadState(DC_OF_PLAN_DOWN, onPlanDown);

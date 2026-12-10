@@ -51,16 +51,27 @@ export async function GET(
 
     const kycStatus = String(lead.kyc_status || "");
 
-    // 9 Dec — Other/Self Finance has nothing to do with the NBFCs: no sanction,
-    // no lender dispatch OTP. The dealer's own plan → customer OTP → dispatch
-    // all happen at Step 4, so Step 5 sends the dealer back there.
+    // Other/Self Finance has nothing to do with the NBFCs: no sanction, no
+    // lender dispatch OTP. Kartik review (10 Dec): Step 4 = the dealer's own
+    // plan + customer OTP, Step 5 = down payment & dispatch — so Step 5 opens
+    // once the customer confirmed the plan; before that it sends the dealer
+    // back to Step 4.
     if (String(lead.payment_method || "").toLowerCase() === "other_finance") {
+      let confirmed = false;
+      try {
+        const { getPlanByLead } = await import("@/lib/other-finance/files");
+        const plan = await getPlanByLead(leadId);
+        confirmed = !!plan && (["active", "closed"].includes(plan.status) || (plan.status === "approved" && !!plan.otp_verified_at));
+      } catch { confirmed = false; }
+      if (confirmed) {
+        return NextResponse.json({ success: true, data: { allowed: true, otherFinance: true } });
+      }
       return NextResponse.json({
         success: true,
         data: {
           allowed: false,
           redirectTo: `/dealer-portal/leads/${leadId}/product-selection`,
-          reason: "Other/Self Finance is your own plan — choose it, confirm it with the customer and dispatch at Step 4.",
+          reason: "Make the plan and get the customer's OTP at Step 4 first — dispatch opens here at Step 5 after that.",
         },
       });
     }

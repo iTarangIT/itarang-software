@@ -35,17 +35,18 @@ const NOT_APPLICABLE: CoBorrowerWalletGate = {
   rechargeUrl: "/dealer-portal/other-finance/wallet",
 };
 
-type PlanLite = { id: string; dealer_code: string; file_no: string; lead_id: string };
+type PlanLite = { id: string; dealer_code: string; file_no: string; lead_id: string; full_file: boolean };
 
 async function planForLead(leadId: string): Promise<{ paymentMethod: string | null; plan: PlanLite | null }> {
   const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!isOtherFinance(lead?.pm)) return { paymentMethod: lead?.pm ?? null, plan: null };
   const [plan] = await db
-    .select({ id: otherFinancePlans.id, dealer_code: otherFinancePlans.dealer_code, file_no: otherFinancePlans.file_no, lead_id: otherFinancePlans.lead_id })
+    .select({ id: otherFinancePlans.id, dealer_code: otherFinancePlans.dealer_code, file_no: otherFinancePlans.file_no, lead_id: otherFinancePlans.lead_id, charge_mode: otherFinancePlans.charge_mode, ff: otherFinancePlans.full_file_charge_ledger_id })
     .from(otherFinancePlans)
     .where(eq(otherFinancePlans.lead_id, leadId))
     .limit(1);
-  return { paymentMethod: lead?.pm ?? null, plan: plan ?? null };
+  if (!plan) return { paymentMethod: lead?.pm ?? null, plan: null };
+  return { paymentMethod: lead?.pm ?? null, plan: { id: plan.id, dealer_code: plan.dealer_code, file_no: plan.file_no, lead_id: plan.lead_id, full_file: plan.charge_mode === "full_file" || !!plan.ff } };
 }
 
 async function chargeLine(planId: string, tx: Pick<typeof db, "select"> = db) {
@@ -78,9 +79,9 @@ export async function coBorrowerWalletGate(leadId: string): Promise<CoBorrowerWa
     return decideCoBorrowerWalletGate({
       paymentMethod,
       hasPlan: true,
-      charge: prices.processing_charge,
+      charge: plan.full_file ? 0 : prices.processing_charge,
       balance: n(wallet.balance),
-      alreadyCharged: !!line,
+      alreadyCharged: !!line || plan.full_file,
     });
   } catch (err) {
     console.error(`[other-finance] co-borrower wallet gate for lead ${leadId} failed — not applied:`, err);
@@ -98,6 +99,7 @@ export async function coBorrowerWalletGate(leadId: string): Promise<CoBorrowerWa
 export async function chargeCoBorrowerOnce(leadId: string, by: string | null): Promise<number> {
   const { plan } = await planForLead(leadId);
   if (!plan) return 0;
+  if (plan.full_file) return 0; // E-408: the one-time file fee covers the co-borrower too
   const [{ effectivePrices }, { postDealerCharge, InsufficientFundsError }] = await Promise.all([import("./settings"), import("./wallet")]);
   const prices = await effectivePrices(plan.dealer_code);
   if (!(prices.processing_charge > 0)) return 0;

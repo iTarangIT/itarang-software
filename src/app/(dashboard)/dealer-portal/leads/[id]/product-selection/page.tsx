@@ -598,7 +598,7 @@ export default function ProductSelectionPage() {
             totalSteps={5}
             workflowLabel="Other/Self Finance"
             onBack={() => router.push("/dealer-portal/leads")}
-            onPrev={() => handleStepClick(3)}
+            onPrev={() => handleStepClick(2)}
             onNext={() => handleStepClick(5)}
             onStepClick={handleStepClick}
             rightAction={

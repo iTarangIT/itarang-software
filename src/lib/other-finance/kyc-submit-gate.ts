@@ -52,19 +52,46 @@ export function decideKycSubmitWalletGate(args: {
   charge: number;
   balance: number;
   alreadyCharged: boolean;
+  /** E-408 — 'full_file' changes the wording; default = the step-by-step wording. */
+  mode?: "step" | "full_file";
+  /** E-408 — step mode: itemised breakdown, e.g. "Aadhaar ₹20 · PAN ₹20 · …". */
+  breakdown?: string;
+  /** E-408 — step mode: what is still taken later, at dispatch. */
+  laterCharge?: number;
 }): KycSubmitWalletGate {
   if (!isOtherFinance(args.paymentMethod)) return NOT_APPLICABLE;
   const charge = Math.max(0, Math.round(args.charge));
   const balance = Math.max(0, args.balance);
   const base = { ...NOT_APPLICABLE, applies: true, charge, balance, alreadyCharged: args.alreadyCharged };
+  const fullFile = args.mode === "full_file";
   if (args.alreadyCharged || charge === 0) {
-    return { ...base, ok: true, message: "The document verification charge for this file is already paid from your wallet." };
-  }
-  if (balance >= charge) {
     return {
       ...base,
       ok: true,
-      message: `${rupees(charge)} will be deducted from your wallet for document verification (balance ${rupees(balance)}).`,
+      message: fullFile
+        ? "The one-time fee for this file is already paid from your wallet — nothing more will be deducted."
+        : "The document verification charge for this file is already paid from your wallet.",
+    };
+  }
+  if (balance >= charge) {
+    const later = args.laterCharge && args.laterCharge > 0 ? ` and ${rupees(args.laterCharge)} at dispatch` : "";
+    return {
+      ...base,
+      ok: true,
+      message: fullFile
+        ? `${rupees(charge)} will be deducted once from your wallet for the complete file — verification to disbursal (balance ${rupees(balance)}). No other charge on this file.`
+        : args.breakdown
+          ? `Up to ${rupees(charge)} will be deducted from your wallet as each check succeeds (${args.breakdown})${later} (balance ${rupees(balance)}).`
+          : `${rupees(charge)} will be deducted from your wallet for document verification (balance ${rupees(balance)}).`,
+    };
+  }
+  if (fullFile) {
+    return {
+      ...base,
+      ok: false,
+      message:
+        `Your wallet balance ${rupees(balance)} is below the ${rupees(charge)} one-time file fee. ` +
+        `Recharge the wallet to submit this file for verification.`,
     };
   }
   return {
@@ -94,11 +121,34 @@ export async function kycSubmitWalletGate(lead: {
       getOrCreateDealerWallet(lead.dealer_id),
       getPlanByLead(lead.id),
     ]);
+    const { paidChecks } = await import("./verification-charge");
+    const { VERIFICATION_TYPES, VERIFICATION_LABELS } = await import("./rules");
+    // The dealer's current choice applies while nothing is charged on the file yet.
+    const paid = paidChecks(plan);
+    const nothingCharged = !plan?.processing_charge_ledger_id && !plan?.full_file_charge_ledger_id && Object.keys(paid).length === 0;
+    const mode = nothingCharged ? prices.charge_mode : plan?.charge_mode === "full_file" || plan?.full_file_charge_ledger_id ? "full_file" : "step";
+    if (mode === "full_file") {
+      return decideKycSubmitWalletGate({
+        paymentMethod: lead.payment_method,
+        mode,
+        charge: prices.full_file_charge,
+        balance: n(wallet.balance),
+        alreadyCharged: !!plan?.full_file_charge_ledger_id,
+      });
+    }
+    const due = VERIFICATION_TYPES.filter((t) => !paid[t] && prices.verification_prices[t] > 0);
+    const parts = due.map((t) => `${VERIFICATION_LABELS[t]} ${rupees(prices.verification_prices[t])}`);
+    const reportDue = !plan?.processing_charge_ledger_id && prices.processing_charge > 0;
+    if (reportDue) parts.push(`Credit report ${rupees(prices.processing_charge)}`);
+    const charge = due.reduce((a, t) => a + prices.verification_prices[t], 0) + (reportDue ? prices.processing_charge : 0);
     return decideKycSubmitWalletGate({
       paymentMethod: lead.payment_method,
-      charge: prices.processing_charge,
+      mode,
+      charge,
       balance: n(wallet.balance),
-      alreadyCharged: !!plan?.processing_charge_ledger_id,
+      alreadyCharged: charge === 0,
+      breakdown: parts.join(" · "),
+      laterCharge: plan?.disbursal_charge_ledger_id ? 0 : prices.disbursal_charge,
     });
   } catch (err) {
     console.error(`[other-finance] wallet gate for lead ${lead.id} failed — not applied:`, err);
