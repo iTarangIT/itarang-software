@@ -12,6 +12,7 @@ vi.mock("@/lib/whatsapp/staff-notify", () => ({
 }));
 vi.mock("@/lib/whatsapp", () => ({ getAdapter: () => ({ sendTemplate, sendText }) }));
 vi.mock("@/lib/whatsapp/notifications", () => ({ logOutbound: vi.fn() }));
+vi.mock("@/lib/whatsapp/language-settings", () => ({ getWhatsAppLanguage: async () => "english" }));
 vi.mock("@/lib/whatsapp/templates", () => ({ resolveTemplate: (k: string) => resolveTemplate(k) }));
 vi.mock("@/lib/whatsapp/window", () => ({
   oneLine: (v: string, max = 220) => v.replace(/\s+/g, " ").trim().slice(0, max),
