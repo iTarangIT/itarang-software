@@ -79,7 +79,7 @@ export default function OtherFinanceHome() {
                         <p className="mt-1 text-4xl font-extrabold tracking-tight">{money(w.balance)}</p>
                         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-white/85">
                             <span><b className="text-white">{Number.isFinite(w.files_left) ? w.files_left : '∞'}</b> file{w.files_left === 1 ? '' : 's'} left</span>
-                            <span>{money(data.prices.per_file)} per file <span className="text-white/60">({money(data.prices.processing_charge)} report + {money(data.prices.disbursal_charge)} at dispatch)</span></span>
+                            <span>{money(data.prices.per_file)} per complete file <span className="text-white/60">({(data.prices as { charge_mode?: string }).charge_mode === 'full_file' ? 'one-time fee at Submit' : 'step by step — see Pricing on the wallet page'})</span></span>
                             <span>Last recharge: {w.last_recharge ? `${money(w.last_recharge.amount)} · ${fmtDate(w.last_recharge.at)}` : 'none yet'}</span>
                         </div>
                         {w.low && <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">⚠ Running low — new files pause until you recharge</p>}

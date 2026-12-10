@@ -13,13 +13,15 @@ import { OfFilesTable, type OfAdminRow } from "@/app/(dashboard)/admin/kyc-revie
 
 type Snapshot = {
   dealer: { code: string; name: string; owner: string | null; phone: string | null };
-  config: { enabled: boolean; auto_credit_report: boolean; auto_approve: boolean; customer_reminders: boolean; overdue_days: number | null; processing_charge: string | null; disbursal_charge: string | null; access_months: number | null; min_credit_score: number | null; reminder_settings?: Rem | null; alert_prefs?: Alerts | null };
-  prices: { processing_charge: number; disbursal_charge: number; access_months: number; overdue_days: number; min_credit_score: number; per_file: number; overridden: string[] };
+  config: { enabled: boolean; auto_credit_report: boolean; auto_approve: boolean; customer_reminders: boolean; overdue_days: number | null; processing_charge: string | null; disbursal_charge: string | null; access_months: number | null; min_credit_score: number | null; reminder_settings?: Rem | null; alert_prefs?: Alerts | null; charge_mode?: string | null; full_file_charge?: string | null; verification_prices?: Partial<Record<CheckKey, number>> | null };
+  prices: { processing_charge: number; disbursal_charge: number; access_months: number; overdue_days: number; min_credit_score: number; per_file: number; overridden: string[]; charge_mode?: string; step_total?: number; full_file_charge?: number; verification_prices?: Record<CheckKey, number> };
   wallet: { balance: number; files_left: number; low: boolean; blocked: boolean; last_recharge: { amount: number; at: string } | null };
   ledger: Array<{ id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; plan_id: string | null; reason: string | null; created_at: string }>;
   files: Array<Omit<OfAdminRow, "dealer_name" | "dealer_owner" | "wallet_balance" | "waiting_hours">>;
 };
 
+type CheckKey = "aadhaar" | "pan" | "bank" | "rc";
+const CHECKS: Array<[CheckKey, string]> = [["aadhaar", "Aadhaar ₹"], ["pan", "PAN ₹"], ["bank", "Bank ₹"], ["rc", "RC ₹"]];
 type Rem = { sms: boolean; whatsapp: boolean; kinds: string[] };
 type Alerts = { offline: boolean; out_of_city: boolean; deep_discharge: boolean; over_temp: boolean; health: boolean };
 const REMINDER_KINDS: Array<[string, string]> = [["due_3d", "Due in 3 days"], ["due_today", "Due today"], ["overdue_1", "Overdue 1 day"], ["overdue_3", "Overdue 3 days"], ["overdue_7", "Overdue 7 days"], ["received", "Payment received"]];
@@ -47,6 +49,8 @@ export default function OtherFinanceDealerPage() {
       enabled: c.enabled, auto_credit_report: c.auto_credit_report, auto_approve: c.auto_approve, customer_reminders: c.customer_reminders,
       processing_charge: c.processing_charge ?? "", disbursal_charge: c.disbursal_charge ?? "", access_months: c.access_months?.toString() ?? "",
       overdue_days: c.overdue_days?.toString() ?? "", min_credit_score: c.min_credit_score?.toString() ?? "",
+      charge_mode: c.charge_mode ?? "", full_file_charge: c.full_file_charge ?? "",
+      ...Object.fromEntries(CHECKS.map(([k]) => [`vp_${k}`, c.verification_prices?.[k] != null ? String(c.verification_prices[k]) : ""])),
     });
     if (c.reminder_settings) setRem(c.reminder_settings);
     if (c.alert_prefs) setAlerts(c.alert_prefs);
@@ -65,6 +69,12 @@ export default function OtherFinanceDealerPage() {
         enabled: !!cfg.enabled, auto_credit_report: !!cfg.auto_credit_report, auto_approve: !!cfg.auto_approve, customer_reminders: !!cfg.customer_reminders,
         processing_charge: num("processing_charge"), disbursal_charge: num("disbursal_charge"), access_months: num("access_months"), overdue_days: num("overdue_days"), min_credit_score: num("min_credit_score"),
         reminder_settings: rem, alert_prefs: alerts,
+        charge_mode: cfg.charge_mode ? cfg.charge_mode : null,
+        full_file_charge: num("full_file_charge"),
+        verification_prices: (() => {
+          const vp = Object.fromEntries(CHECKS.filter(([k]) => cfg[`vp_${k}`] !== "" && cfg[`vp_${k}`] != null).map(([k]) => [k, Number(cfg[`vp_${k}`])]));
+          return Object.keys(vp).length ? vp : null;
+        })(),
       }),
     });
     setSaving(false);
@@ -85,9 +95,10 @@ export default function OtherFinanceDealerPage() {
 
   if (!s) return <div className="px-6 md:px-8 py-6 max-w-[1300px]"><Skeleton rows={8} /></div>;
 
-  const priceField = (key: "processing_charge" | "disbursal_charge" | "access_months" | "overdue_days" | "min_credit_score", label: string, hint: string) => {
-    const global = s.prices[key];
-    const overridden = s.prices.overridden.includes(key);
+  const priceField = (key: string, label: string, hint: string) => {
+    const pr = s.prices as unknown as Record<string, unknown>;
+    const global = key.startsWith("vp_") ? s.prices.verification_prices?.[key.slice(3) as CheckKey] ?? "" : String(pr[key] ?? "");
+    const overridden = key.startsWith("vp_") ? cfg[key] !== "" && cfg[key] != null : s.prices.overridden.includes(key);
     return (
       <Field label={`${label}${overridden ? " · override" : ""}`} hint={hint}>
         <input type="number" value={String(cfg[key] ?? "")} onChange={(e) => setCfg({ ...cfg, [key]: e.target.value })} placeholder={`default ${global}`} className={`${inputCls} ${overridden ? "border-[#0047AB]" : ""}`} />
@@ -162,13 +173,23 @@ export default function OtherFinanceDealerPage() {
             <h2 className="text-sm font-bold text-gray-900">Prices &amp; rules for this dealer</h2>
             <p className="mt-0.5 text-[11px] text-gray-400">Blank = use the global default from Settings. A value here overrides it for this dealer only.</p>
             <div className="mt-3 grid grid-cols-2 gap-3">
-              {priceField("processing_charge", "Processing charge ₹", "Taken when the credit report succeeds")}
+              <label className="col-span-2 block">
+                <span className="text-xs font-semibold text-gray-700">Charge mode</span>
+                <select value={String(cfg.charge_mode ?? "")} onChange={(e) => setCfg({ ...cfg, charge_mode: e.target.value })} className={`${inputCls} mt-1`}>
+                  <option value="">Dealer&apos;s choice / Settings default ({s.prices.charge_mode === "full_file" ? "full-file" : "step by step"})</option>
+                  <option value="step">Step by step (each check when it succeeds)</option>
+                  <option value="full_file">One-time full-file fee at Submit</option>
+                </select>
+              </label>
+              {priceField("full_file_charge", "Full-file fee ₹", "One charge at Submit, verification → dispatch")}
+              {CHECKS.map(([k, l]) => <div key={k}>{priceField(`vp_${k}`, `${l.replace(" ₹", "")} check ₹`, "Step mode, once on success")}</div>)}
+              {priceField("processing_charge", "Credit report ₹", "Step mode: taken when the credit report succeeds")}
               {priceField("disbursal_charge", "Disbursal charge ₹", "Taken at dispatch")}
               {priceField("access_months", "Access months", "Full access per disbursed file")}
               {priceField("overdue_days", "Overdue days (N)", "Days late before “overdue”")}
               {priceField("min_credit_score", "Minimum score", "Below it, auto-approve never fires")}
             </div>
-            <p className="mt-3 text-xs text-gray-500">Effective: <strong>{inr(s.prices.per_file)}</strong> a file ({inr(s.prices.processing_charge)} + {inr(s.prices.disbursal_charge)}), {s.prices.access_months} months access.</p>
+            <p className="mt-3 text-xs text-gray-500">Effective: <strong>{s.prices.charge_mode === "full_file" ? "one-time fee" : "step by step"}</strong> — one complete file costs <strong>{inr(s.prices.per_file)}</strong>{s.prices.step_total != null ? <> (step-by-step total {inr(s.prices.step_total)}, full-file fee {inr(s.prices.full_file_charge ?? 0)})</> : null}, {s.prices.access_months} months access.</p>
             <div className="mt-4 flex justify-end"><Btn busy={saving} onClick={save}>Save</Btn></div>
           </section>
         </div>

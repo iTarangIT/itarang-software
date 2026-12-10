@@ -44,6 +44,18 @@ export const PUT = ofRoute(async (req: Request, ctx: { params: Promise<{ code: s
       disbursal_charge: nullableNum(0, 5000),
       access_months: nullableNum(1, 60),
       min_credit_score: nullableNum(300, 900),
+      // E-408 — null = Settings default / universal price
+      charge_mode: z.enum(["step", "full_file"]).optional().nullable(),
+      full_file_charge: nullableNum(0, 20000),
+      verification_prices: z
+        .object({
+          aadhaar: z.coerce.number().min(0).max(5000).optional(),
+          pan: z.coerce.number().min(0).max(5000).optional(),
+          bank: z.coerce.number().min(0).max(5000).optional(),
+          rc: z.coerce.number().min(0).max(5000).optional(),
+        })
+        .optional()
+        .nullable(),
       required_docs: z.array(z.string().trim().min(1).max(60)).max(20).optional().nullable(),
       reminder_settings: z
         .object({ sms: z.boolean(), whatsapp: z.boolean(), kinds: z.array(z.enum(["due_3d", "due_today", "overdue_1", "overdue_3", "overdue_7", "received"])).max(6) })

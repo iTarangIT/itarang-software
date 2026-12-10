@@ -28,7 +28,6 @@ import {
   Car,
   Battery,
   Wrench,
-  CreditCard,
   GraduationCap,
   Megaphone,
   Shield,
@@ -2659,9 +2658,9 @@ const roleNavigation: Record<string, any[]> = {
           href: "/dealer-portal/other-finance/wallet",
         },
         {
-          // E-405 Phase 2 — telemetry + EMI side by side for every financed battery.
+          // E-405 Phase 2; renamed + simplified (battery list → detail) 10 Dec 2026.
           id: "other-finance-batteries",
-          label: "Battery Monitoring",
+          label: "Battery Management",
           icon: Battery,
           href: "/dealer-portal/other-finance/batteries",
         },
@@ -2671,24 +2670,16 @@ const roleNavigation: Record<string, any[]> = {
           icon: Radar,
           href: "/dealer-portal/other-finance/device-requests",
         },
-        {
-          id: "loan-mgmt",
-          label: "Loan management",
-          icon: CreditCard,
-          href: "/dealer-portal/loans/management",
-        },
+        // "Loan management" (/dealer-portal/loans/management) hidden 10 Dec 2026 —
+        // its detail pages never existed; the route stays reachable.
         {
           id: "assets",
           label: "Asset management",
           icon: Car,
           href: "/dealer-portal/assets",
         },
-        {
-          id: "batteries",
-          label: "Battery management",
-          icon: Battery,
-          href: "/dealer-portal/batteries",
-        },
+        // Mock "Battery management" (/dealer-portal/batteries, placeholder data)
+        // hidden 10 Dec 2026 — Other/Self Finance "Battery Management" replaces it.
       ],
     },
     {

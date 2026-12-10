@@ -11,11 +11,28 @@ type Prices = {
   min_credit_score: number; refund_days_after_dispatch: number; recharge_min: number; report_rerun_days: number;
   // E-405 Phase 2 / 3
   gst_pct: number; renewal_charge: number; device_request_expiry_hours: number; notice_helpline: string; low_charge_pct: number;
+  // E-408 Kartik review
+  verification_prices: { aadhaar: number; pan: number; bank: number; rc: number };
+  full_file_charge: number;
+  default_charge_mode: "step" | "full_file";
 };
 
+// E-408 — flattened into the draft as vp_<check>.
+const CHECKS: Array<{ key: "aadhaar" | "pan" | "bank" | "rc"; label: string }> = [
+  { key: "aadhaar", label: "Aadhaar (DigiLocker)" },
+  { key: "pan", label: "PAN" },
+  { key: "bank", label: "Bank account" },
+  { key: "rc", label: "RC" },
+];
+const flatten = (p: Prices): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(p).filter(([k]) => k !== "verification_prices").map(([k, v]) => [k, String(v)])),
+  ...Object.fromEntries(CHECKS.map((c) => [`vp_${c.key}`, String(p.verification_prices?.[c.key] ?? 0)])),
+});
+
 const FIELDS: Array<{ key: keyof Prices; label: string; unit: string; hint: string }> = [
-  { key: "processing_charge", label: "Processing charge", unit: "₹", hint: "Taken from the dealer wallet when the credit report comes back successfully. A failed pull is not charged." },
-  { key: "disbursal_charge", label: "Disbursal charge", unit: "₹", hint: "Taken when the dealer dispatches the battery on an approved plan." },
+  { key: "processing_charge", label: "Credit report (processing) charge", unit: "₹", hint: "Step-by-step mode: taken from the dealer wallet when the credit report comes back successfully. A failed pull is not charged." },
+  { key: "full_file_charge", label: "One-time full-file fee", unit: "₹", hint: "Full-file mode: ONE charge at KYC Submit covering every check, the credit report and dispatch. Never refunded; nothing else is charged on that file." },
+  { key: "disbursal_charge", label: "Disbursal charge", unit: "₹", hint: "Step-by-step mode: taken when the dealer dispatches the battery on an approved plan." },
   { key: "access_months", label: "Access period", unit: "months", hint: "How long a dispatched file stays fully editable (record EMIs, reminders). Read-only afterwards." },
   { key: "overdue_days", label: "Overdue days (N)", unit: "days", hint: "Days past the due date before an EMI is marked overdue on digests and the EMI book." },
   { key: "low_balance_files", label: "Low-balance alert", unit: "files", hint: "Alert the dealer when the wallet covers fewer than this many files." },
@@ -40,7 +57,7 @@ export default function OtherFinanceSettingsForm() {
     const r = await api<{ prices: Prices }>("/api/admin/other-finance/settings");
     if (!r.ok) return toast.error(r.message);
     setP(r.data.prices);
-    setDraft(Object.fromEntries(Object.entries(r.data.prices).map(([k, v]) => [k, String(v)])));
+    setDraft(flatten(r.data.prices));
   }, []);
   useEffect(() => {
     const t = setTimeout(() => void load(), 0);
@@ -49,30 +66,58 @@ export default function OtherFinanceSettingsForm() {
 
   if (!p) return <Skeleton rows={6} />;
 
-  const num = (k: keyof Prices) => Number(draft[k] ?? p[k]) || 0;
-  const perFile = num("processing_charge") + num("disbursal_charge");
-  const dirty = FIELDS.some((f) => String(p[f.key]) !== (draft[f.key] ?? ""));
+  const num = (k: string) => Number(draft[k] ?? 0) || 0;
+  const checksTotal = CHECKS.reduce((a, c) => a + num(`vp_${c.key}`), 0);
+  const stepTotal = checksTotal + num("processing_charge") + num("disbursal_charge");
+  const mode = (draft.default_charge_mode as Prices["default_charge_mode"]) || p.default_charge_mode;
+  const perFile = mode === "full_file" ? num("full_file_charge") : stepTotal;
+  const base = flatten(p);
+  const dirty = Object.keys(base).some((k) => base[k] !== (draft[k] ?? ""));
 
   const save = async () => {
     setSaving(true);
-    const body: Record<string, number | string> = {};
+    const body: Record<string, unknown> = {};
     for (const f of FIELDS) if (draft[f.key] !== "" && draft[f.key] != null) body[f.key] = f.unit === "text" ? draft[f.key] : Number(draft[f.key]);
+    body.verification_prices = Object.fromEntries(CHECKS.map((c) => [c.key, num(`vp_${c.key}`)]));
+    body.default_charge_mode = mode;
     const r = await api<{ prices: Prices }>("/api/admin/other-finance/settings", { method: "PUT", body: JSON.stringify(body) });
     setSaving(false);
     if (!r.ok) return toast.error(r.message);
     toast.success("Settings saved");
     setP(r.data.prices);
-    setDraft(Object.fromEntries(Object.entries(r.data.prices).map(([k, v]) => [k, String(v)])));
+    setDraft(flatten(r.data.prices));
   };
 
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-[#0047AB]/20 bg-[#0047AB]/5 px-4 py-3 text-sm text-gray-800">
-        A file costs the dealer <strong>{inr(perFile)}</strong> ({inr(num("processing_charge"))} + {inr(num("disbursal_charge"))}); a ₹1,000 wallet covers{" "}
+        Step by step, one complete file costs <strong>{inr(stepTotal)}</strong> (checks {inr(checksTotal)} + credit report {inr(num("processing_charge"))} + dispatch {inr(num("disbursal_charge"))}); the one-time full-file fee is <strong>{inr(num("full_file_charge"))}</strong>. Dealers choose their own mode on the wallet page; until they do, <strong>{mode === "full_file" ? "full-file" : "step by step"}</strong> applies — a file costs <strong>{inr(perFile)}</strong> and a ₹1,000 wallet covers{" "}
         <strong>{perFile > 0 ? Math.floor(1000 / perFile) : "∞"}</strong> files. Low-balance alert below <strong>{num("low_balance_files")}</strong> files ({inr(num("low_balance_files") * perFile)}).
       </div>
 
       <div className="rounded-[20px] border border-gray-100 bg-white shadow-sm divide-y divide-gray-50">
+        <div className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_180px] sm:items-center">
+          <div>
+            <p className="text-sm font-semibold text-gray-900">Default charge mode</p>
+            <p className="text-xs text-gray-500">For dealers who have not chosen yet. Step by step = each check is charged once when it succeeds; full-file = one fee at Submit.</p>
+          </div>
+          <select value={mode} onChange={(e) => setDraft({ ...draft, default_charge_mode: e.target.value })} className={inputCls}>
+            <option value="step">Step by step</option>
+            <option value="full_file">One-time full-file fee</option>
+          </select>
+        </div>
+        {CHECKS.map((c) => (
+          <div key={c.key} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_180px] sm:items-center">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">{c.label} check</p>
+              <p className="text-xs text-gray-500">Step-by-step mode: charged once per file when this check first succeeds. A failed check is free and never charged twice.</p>
+            </div>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₹</span>
+              <input type="number" min={0} value={draft[`vp_${c.key}`] ?? ""} onChange={(e) => setDraft({ ...draft, [`vp_${c.key}`]: e.target.value })} className={`${inputCls} pl-7`} />
+            </div>
+          </div>
+        ))}
         {FIELDS.map((f) => (
           <div key={f.key} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_180px] sm:items-center">
             <div>
@@ -95,7 +140,7 @@ export default function OtherFinanceSettingsForm() {
       </div>
 
       <div className="flex items-center justify-end gap-3">
-        {dirty && <button onClick={() => setDraft(Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)])))} className="text-sm font-bold text-gray-500 hover:text-gray-700">Discard</button>}
+        {dirty && <button onClick={() => setDraft(flatten(p))} className="text-sm font-bold text-gray-500 hover:text-gray-700">Discard</button>}
         <Btn busy={saving} disabled={!dirty} onClick={save}>Save settings</Btn>
       </div>
     </div>

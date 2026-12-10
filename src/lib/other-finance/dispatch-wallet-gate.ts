@@ -91,6 +91,10 @@ export async function dispatchWalletGate(lead: {
       getOrCreateDealerWallet(lead.dealer_id),
       getPlanByLead(lead.id),
     ]);
+    // E-408: a full-file file paid everything at KYC Submit.
+    if (plan && (plan.charge_mode === "full_file" || plan.full_file_charge_ledger_id)) {
+      return { ...decideDispatchWalletGate({ paymentMethod: lead.payment_method, charge: 0, balance: n(wallet.balance), alreadyCharged: true }), message: "Dispatch is covered by the one-time file fee already paid — nothing more will be deducted." };
+    }
     return decideDispatchWalletGate({
       paymentMethod: lead.payment_method,
       charge: prices.disbursal_charge,

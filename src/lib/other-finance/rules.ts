@@ -34,6 +34,30 @@ export interface OtherFinancePrices {
   notice_helpline: string;
   /** Battery SOC % below which the optional "please charge" line is offered. */
   low_charge_pct: number;
+  // ── E-408 Kartik review (10 Dec 2026) ──
+  /** ₹ per individual check, charged once per file on the first SUCCESSFUL result ("step by step" mode). */
+  verification_prices: VerificationPrices;
+  /** ₹ one-time fee for a complete file (verification → disbursal), charged at KYC Submit ("full file" mode). */
+  full_file_charge: number;
+  /** Charge mode for dealers who have not picked one. */
+  default_charge_mode: ChargeMode;
+}
+
+export type ChargeMode = "step" | "full_file";
+export const CHARGE_MODES: ChargeMode[] = ["step", "full_file"];
+/** The individually priced checks. The credit report keeps `processing_charge`. */
+export const VERIFICATION_TYPES = ["aadhaar", "pan", "bank", "rc"] as const;
+export type VerificationType = (typeof VERIFICATION_TYPES)[number];
+export type VerificationPrices = Record<VerificationType, number>;
+export const VERIFICATION_LABELS: Record<VerificationType, string> = { aadhaar: "Aadhaar (DigiLocker)", pan: "PAN", bank: "Bank account", rc: "RC" };
+export const DEFAULT_VERIFICATION_PRICES: VerificationPrices = { aadhaar: 20, pan: 20, bank: 20, rc: 20 };
+export const isChargeMode = (v: unknown): v is ChargeMode => v === "step" || v === "full_file";
+
+export function normalizeVerificationPrices(raw: unknown, base: VerificationPrices = DEFAULT_VERIFICATION_PRICES): VerificationPrices {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const out = { ...base };
+  for (const t of VERIFICATION_TYPES) out[t] = num(r[t], base[t]);
+  return out;
 }
 
 export const DEFAULT_OTHER_FINANCE_PRICES: OtherFinancePrices = {
@@ -51,6 +75,9 @@ export const DEFAULT_OTHER_FINANCE_PRICES: OtherFinancePrices = {
   device_request_expiry_hours: 24,
   notice_helpline: "8796278200",
   low_charge_pct: 15,
+  verification_prices: { ...DEFAULT_VERIFICATION_PRICES },
+  full_file_charge: 300,
+  default_charge_mode: "step",
 };
 
 const num = (v: unknown, fallback: number, min = 0): number => {
@@ -78,6 +105,9 @@ export function normalizeOtherFinancePrices(
     device_request_expiry_hours: Math.round(num(r.device_request_expiry_hours, base.device_request_expiry_hours, 1)),
     notice_helpline: typeof r.notice_helpline === "string" && r.notice_helpline.trim() ? r.notice_helpline.trim().slice(0, 40) : base.notice_helpline,
     low_charge_pct: Math.round(num(r.low_charge_pct, base.low_charge_pct, 0)),
+    verification_prices: normalizeVerificationPrices(r.verification_prices, base.verification_prices ?? DEFAULT_VERIFICATION_PRICES),
+    full_file_charge: num(r.full_file_charge, base.full_file_charge ?? 300),
+    default_charge_mode: isChargeMode(r.default_charge_mode) ? r.default_charge_mode : (base.default_charge_mode ?? "step"),
   };
 }
 
@@ -89,12 +119,23 @@ export interface DealerPriceOverrides {
   access_months?: number | null;
   overdue_days?: number | null;
   min_credit_score?: number | null;
+  /** E-408 — NULL = Settings default_charge_mode. */
+  charge_mode?: string | null;
+  full_file_charge?: string | number | null;
+  /** E-408 — partial map; a missing key = the universal price. */
+  verification_prices?: unknown;
 }
 
 /** The prices that apply to ONE dealer: global defaults with the dealer's overrides. */
 export interface EffectivePrices extends OtherFinancePrices {
-  /** processing + disbursal — what one fully disbursed file costs. */
+  /** What one fully disbursed file costs in the dealer's charge mode. */
   per_file: number;
+  /** The dealer's charge mode (own choice, else the Settings default). */
+  charge_mode: ChargeMode;
+  /** Step-by-step total: every check + credit report (processing) + disbursal. */
+  step_total: number;
+  /** What a new file needs in the wallet before KYC Submit. */
+  upfront: number;
   overridden: Array<keyof OtherFinancePrices>;
 }
 
@@ -116,7 +157,29 @@ export function mergePrices(global: OtherFinancePrices, dealer: DealerPriceOverr
     overdue_days: pick("overdue_days", dealer?.overdue_days),
     min_credit_score: pick("min_credit_score", dealer?.min_credit_score),
   };
-  return { ...out, per_file: out.processing_charge + out.disbursal_charge, overridden };
+  const vp = normalizeVerificationPrices(dealer?.verification_prices, global.verification_prices);
+  if (dealer?.verification_prices && typeof dealer.verification_prices === "object" && Object.keys(dealer.verification_prices as object).length) overridden.push("verification_prices");
+  out.verification_prices = vp;
+  if (dealer?.full_file_charge !== null && dealer?.full_file_charge !== undefined && dealer.full_file_charge !== "" && Number.isFinite(Number(dealer.full_file_charge))) {
+    out.full_file_charge = Number(dealer.full_file_charge);
+    overridden.push("full_file_charge");
+  }
+  const charge_mode: ChargeMode = isChargeMode(dealer?.charge_mode) ? dealer!.charge_mode as ChargeMode : global.default_charge_mode;
+  const step_total = VERIFICATION_TYPES.reduce((a, t) => a + vp[t], 0) + out.processing_charge + out.disbursal_charge;
+  const per_file = charge_mode === "full_file" ? out.full_file_charge : step_total;
+  // Step mode: nothing is taken at Submit itself; each check is charged when it succeeds.
+  // The Submit gate still asks for the pre-dispatch part so a file never stalls half-way.
+  const upfront = charge_mode === "full_file" ? out.full_file_charge : step_total - out.disbursal_charge;
+  return { ...out, per_file, charge_mode, step_total, upfront, overridden };
+}
+
+/** Itemised price list a dealer sees (wallet Pricing card, Submit gate). */
+export function priceLines(p: EffectivePrices): Array<{ key: string; label: string; amount: number; when: string }> {
+  return [
+    ...VERIFICATION_TYPES.map((t) => ({ key: t, label: VERIFICATION_LABELS[t], amount: p.verification_prices[t], when: "when the check succeeds" })),
+    { key: "credit_report", label: "Credit report (CIBIL)", amount: p.processing_charge, when: "when the report comes back" },
+    { key: "disbursal", label: "Disbursal (tracking, EMI tools)", amount: p.disbursal_charge, when: "at dispatch" },
+  ];
 }
 
 export interface WalletSummaryCore {
@@ -147,7 +210,9 @@ export function summarize(
     prices,
     files_left,
     low: perFile > 0 && files_left < prices.low_balance_files,
-    blocked: prices.processing_charge > 0 && balance < prices.processing_charge,
+    blocked: prices.charge_mode === "full_file"
+      ? prices.full_file_charge > 0 && balance < prices.full_file_charge
+      : prices.processing_charge > 0 && balance < prices.processing_charge,
     last_recharge,
   };
 }

@@ -8,9 +8,10 @@
  *   down payment & dispatch → EMI schedule.
  */
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { BatteryCharging, CheckCircle2, MessageSquare, PartyPopper, Pencil, Receipt } from 'lucide-react';
+import { BatteryCharging, CheckCircle2, ChevronDown, ChevronRight, MessageSquare, PartyPopper, Pencil, Receipt } from 'lucide-react';
+import { paymentsByInstallment } from '@/lib/other-finance/payment-history';
 import PlanHowItWorks from './PlanHowItWorks';
 import { AgedChip, api, Btn, Card, EmptyState, Field, fmtDate, inputCls, MODE_LABELS, money, OfApiError, Pills, todayIso, type FileRowView, type Prices } from './shared';
 
@@ -26,7 +27,7 @@ export type PlanRow = {
 };
 export type Verification = { credit_report_mode: string; credit_report_status: string | null; credit_score: number | null; credit_report_run_at: string | null; credit_report_runs: number; credit_report_error: string | null; results_ready_at: string | null; decision: string | null; decision_reason: string | null; requested_doc: string | null; decided_by_name: string | null; decided_at: string | null } | null;
 export type Aged = { id: string; seq: number; due_date: string; amount: string; principal_part: string | null; interest_part: string | null; amount_paid: string; status: string; paid_at: string | null; aged: { status: string; overdue_days: number; remaining: number; label: string }; amount_num: number; paid_num: number };
-export type Payment = { id: string; kind: string; amount: string; mode: string; reference: string | null; paid_on: string; note: string | null; recorded_by_name: string | null; channel: string; recorded_at: string; reversed_at: string | null; reversal_reason: string | null };
+export type Payment = { id: string; kind: string; amount: string; mode: string; reference: string | null; paid_on: string; note: string | null; recorded_by_name: string | null; channel: string; recorded_at: string; reversed_at: string | null; reversal_reason: string | null; allocations?: Array<{ installment_id: string; seq: number; amount: number; after?: string; remaining_after?: number }> | null };
 export type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; created_at: string };
 export type Detail = {
     file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'verified' | 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
@@ -55,8 +56,11 @@ export function PlanTab({ d, reload, onRecord }: { d: Detail; reload: () => void
 }
 
 const METHOD_LABEL: Record<string, string> = { reducing: 'Reducing balance', flat: 'Flat', none: 'No interest' };
-const FREQ_LABEL: Record<string, string> = { monthly: 'Monthly', fortnightly: 'Every 2 weeks', weekly: 'Weekly' };
-const FREQ_UNIT: Record<string, string> = { monthly: 'month', fortnightly: 'fortnight', weekly: 'week' };
+const FREQ_LABEL: Record<string, string> = { monthly: 'Monthly', fortnightly: 'Every 2 weeks', weekly: 'Weekly', daily: 'Daily' };
+const FREQ_UNIT: Record<string, string> = { monthly: 'month', fortnightly: 'fortnight', weekly: 'week', daily: 'day' };
+/** Keep in sync with INSTALMENTS_MAX in src/lib/other-finance/schedule.ts. */
+const INSTALMENTS_MAX = 365;
+const QUICK_COUNTS: Record<string, readonly number[]> = { fortnightly: [8, 12, 26, 52], weekly: [8, 12, 26, 52], daily: [30, 60, 90, 180] };
 type DealerPlanMeta = { method?: string; frequency?: string; custom?: boolean };
 const dealerPlanOf = (p: PlanRow): DealerPlanMeta | null => p.battery_snapshot?.dealer_plan ?? null;
 
@@ -99,7 +103,7 @@ function PlanForm({ d, reload }: { d: Detail; reload: () => void }) {
     const [price, setPrice] = useState('');
     const [down, setDown] = useState('');
     const [count, setCount] = useState('12');
-    const [frequency, setFrequency] = useState<'monthly' | 'fortnightly' | 'weekly'>('monthly');
+    const [frequency, setFrequency] = useState<'monthly' | 'fortnightly' | 'weekly' | 'daily'>('monthly');
     const [method, setMethod] = useState<'reducing' | 'flat' | 'none'>('reducing');
     const [rate, setRate] = useState('18');
     const [firstDue, setFirstDue] = useState(nextMonth5th());
@@ -194,11 +198,11 @@ function PlanForm({ d, reload }: { d: Detail; reload: () => void }) {
 
                     {!custom ? (
                         <>
-                            <Field label="How often the customer pays"><Pills options={['monthly', 'fortnightly', 'weekly'] as const} value={frequency} onChange={setFrequency} render={(f) => FREQ_LABEL[f]} /></Field>
-                            <Field label="Number of instalments" hint={`Any number from 1 to 60 ${FREQ_UNIT[frequency]}s`}>
+                            <Field label="How often the customer pays"><Pills options={['monthly', 'fortnightly', 'weekly', 'daily'] as const} value={frequency} onChange={setFrequency} render={(f) => FREQ_LABEL[f]} /></Field>
+                            <Field label="Number of instalments" hint={`Any number from 1 to ${INSTALMENTS_MAX} ${FREQ_UNIT[frequency]}s`}>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <input className={`${inputCls} w-28`} type="number" inputMode="numeric" min={1} max={60} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} />
-                                    {(frequency === 'monthly' ? d.options.tenures : [8, 12, 26, 52]).map((m) => <button key={m} type="button" onClick={() => setCount(String(m))} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${String(m) === count ? 'bg-[#0047AB] text-white' : 'bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-[#0047AB]'}`}>{m}</button>)}
+                                    <input className={`${inputCls} w-28`} type="number" inputMode="numeric" min={1} max={INSTALMENTS_MAX} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} />
+                                    {(frequency === 'monthly' ? d.options.tenures : QUICK_COUNTS[frequency]).map((m) => <button key={m} type="button" onClick={() => setCount(String(m))} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${String(m) === count ? 'bg-[#0047AB] text-white' : 'bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-[#0047AB]'}`}>{m}</button>)}
                                 </div>
                             </Field>
                             <Field label="Interest"><Pills options={['reducing', 'flat', 'none'] as const} value={method} onChange={setMethod} render={(m) => METHOD_LABEL[m]} /></Field>
@@ -223,7 +227,7 @@ function PlanForm({ d, reload }: { d: Detail; reload: () => void }) {
                                 ))}
                             </div>
                             <div className="mt-3 flex items-center justify-between text-xs">
-                                <button type="button" onClick={addRow} disabled={custom.length >= 60} className="font-semibold text-[#0047AB] disabled:opacity-40">+ Add instalment</button>
+                                <button type="button" onClick={addRow} disabled={custom.length >= INSTALMENTS_MAX} className="font-semibold text-[#0047AB] disabled:opacity-40">+ Add instalment</button>
                                 <span className={customTotal >= loanNow ? 'text-emerald-700' : 'text-rose-600'}>Total {money(customTotal)} · {customTotal >= loanNow ? `interest ${money(customTotal - loanNow)}` : `${money(loanNow - customTotal)} short of the loan`}</span>
                             </div>
                         </div>
@@ -302,7 +306,7 @@ function OtpCard({ d, reload }: { d: Detail; reload: () => void }) {
     );
 }
 
-function DispatchCard({ d, reload }: { d: Detail; reload: () => void }) {
+export function DispatchCard({ d, reload }: { d: Detail; reload: () => void }) {
     const p = d.plan;
     const [received, setReceived] = useState(true);
     const [amount, setAmount] = useState(String(Math.round(Number(p.down_payment ?? 0))));
@@ -348,8 +352,11 @@ function DispatchCard({ d, reload }: { d: Detail; reload: () => void }) {
     );
 }
 
-function ScheduleTable({ d, onRecord }: { d: Detail; onRecord: () => void }) {
+/** EMI schedule; each instalment opens (+) to the transactions that paid it — 10 Dec, Kartik review. */
+export function ScheduleTable({ d, onRecord }: { d: Detail; onRecord: () => void }) {
     const rows = d.schedule; const pr = d.file.progress;
+    const txns = useMemo(() => paymentsByInstallment(d.payments ?? []), [d.payments]);
+    const [open, setOpen] = useState<Record<string, boolean>>({});
     return (
         <Card>
             <div className="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -358,20 +365,55 @@ function ScheduleTable({ d, onRecord }: { d: Detail; onRecord: () => void }) {
             </div>
             <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                    <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500"><tr><th className="px-5 py-3">#</th><th className="px-3 py-3">Due</th><th className="px-3 py-3 text-right">EMI</th><th className="hidden px-3 py-3 text-right sm:table-cell">Paid</th><th className="px-3 py-3 text-right">Remaining</th><th className="px-3 py-3">Status</th></tr></thead>
+                    <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500"><tr><th className="w-8 py-3 pl-3" /><th className="px-3 py-3">#</th><th className="px-3 py-3">Due</th><th className="px-3 py-3 text-right">EMI</th><th className="hidden px-3 py-3 text-right sm:table-cell">Paid</th><th className="px-3 py-3 text-right">Remaining</th><th className="px-3 py-3">Status</th></tr></thead>
                     <tbody className="divide-y divide-gray-50">
-                        {rows.map((r) => (
-                            <tr key={r.id} className={r.aged.overdue_days > 0 && r.aged.remaining > 0 ? 'bg-rose-50/40' : ''}>
-                                <td className="px-5 py-2.5 text-gray-500">{r.seq}</td>
+                        {rows.map((r) => {
+                            const list = txns.get(r.id) ?? [];
+                            const isOpen = !!open[r.id];
+                            return (
+                            <Fragment key={r.id}>
+                            <tr className={r.aged.overdue_days > 0 && r.aged.remaining > 0 ? 'bg-rose-50/40' : ''}>
+                                <td className="py-2.5 pl-3">
+                                    {list.length > 0 && (
+                                        <button type="button" onClick={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))} aria-expanded={isOpen} title={isOpen ? 'Hide payments' : `Show ${list.length} payment${list.length > 1 ? 's' : ''}`} className="flex h-6 w-6 items-center justify-center rounded-md text-[#0047AB] hover:bg-blue-50">
+                                            {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                                        </button>
+                                    )}
+                                </td>
+                                <td className="px-3 py-2.5 text-gray-500">{r.seq}{list.length > 1 && <div className="text-[10px] font-semibold text-[#0047AB]">{list.length} parts</div>}</td>
                                 <td className="whitespace-nowrap px-3 py-2.5">{fmtDate(r.due_date)}{r.aged.overdue_days > 0 && r.aged.remaining > 0 && <div className="text-[11px] font-semibold text-rose-600">{r.aged.overdue_days} d late</div>}</td>
                                 <td className="px-3 py-2.5 text-right font-medium">{money(r.amount_num)}</td>
                                 <td className="hidden px-3 py-2.5 text-right text-gray-600 sm:table-cell">{r.paid_num ? money(r.paid_num) : '—'}</td>
                                 <td className="px-3 py-2.5 text-right font-semibold text-gray-900">{r.aged.remaining ? money(r.aged.remaining) : <span className="text-emerald-600">✓</span>}</td>
                                 <td className="px-3 py-2.5"><AgedChip status={r.aged.status} label={r.aged.label} /></td>
                             </tr>
-                        ))}
+                            {isOpen && (
+                                <tr className="bg-blue-50/30">
+                                    <td />
+                                    <td colSpan={6} className="px-3 pb-3 pt-1">
+                                        <table className="w-full text-xs">
+                                            <thead className="text-left text-[10px] font-semibold uppercase tracking-wide text-gray-500"><tr><th className="py-1 pr-2">Paid on</th><th className="py-1 pr-2 text-right">Towards this EMI</th><th className="py-1 pr-2">Mode</th><th className="hidden py-1 pr-2 sm:table-cell">Reference</th><th className="hidden py-1 pr-2 sm:table-cell">Recorded by</th><th className="py-1 text-right">EMI left after</th></tr></thead>
+                                            <tbody>
+                                                {list.map((t, i) => (
+                                                    <tr key={`${t.payment_id}-${i}`} className="border-t border-blue-100/70">
+                                                        <td className="py-1.5 pr-2 whitespace-nowrap">{fmtDate(t.paid_on)}</td>
+                                                        <td className="py-1.5 pr-2 text-right font-semibold">{money(t.amount)}{t.payment_amount !== t.amount && <span className="block text-[10px] font-normal text-gray-500">of a {money(t.payment_amount)} payment</span>}</td>
+                                                        <td className="py-1.5 pr-2">{MODE_LABELS[t.mode] ?? t.mode}</td>
+                                                        <td className="hidden py-1.5 pr-2 sm:table-cell">{t.reference || '—'}</td>
+                                                        <td className="hidden py-1.5 pr-2 sm:table-cell">{t.recorded_by_name || '—'}{t.channel === 'whatsapp' ? ' · WhatsApp' : ''}</td>
+                                                        <td className="py-1.5 text-right">{t.remaining_after == null ? '—' : t.remaining_after > 0 ? money(t.remaining_after) : <span className="text-emerald-700">paid</span>}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </td>
+                                </tr>
+                            )}
+                            </Fragment>
+                            );
+                        })}
                     </tbody>
-                    {pr && <tfoot className="bg-gray-50 text-sm font-semibold"><tr><td className="px-5 py-3" colSpan={2}>Total</td><td className="px-3 py-3 text-right">{money(pr.total)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{money(pr.paid)}</td><td className="px-3 py-3 text-right">{money(pr.outstanding)}</td><td /></tr></tfoot>}
+                    {pr && <tfoot className="bg-gray-50 text-sm font-semibold"><tr><td className="px-5 py-3" colSpan={3}>Total</td><td className="px-3 py-3 text-right">{money(pr.total)}</td><td className="hidden px-3 py-3 text-right sm:table-cell">{money(pr.paid)}</td><td className="px-3 py-3 text-right">{money(pr.outstanding)}</td><td /></tr></tfoot>}
                 </table>
             </div>
         </Card>

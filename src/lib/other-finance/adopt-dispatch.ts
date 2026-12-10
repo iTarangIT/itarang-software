@@ -175,7 +175,8 @@ export async function adoptDispatchedSale(leadId: string): Promise<AdoptResult> 
 
   // Disbursal charge — after the commit; a short wallet never undoes the sale.
   let charged = 0;
-  if (prices.disbursal_charge > 0 && !plan.disbursal_charge_ledger_id) {
+  const coveredByFileFee = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
+  if (!coveredByFileFee && prices.disbursal_charge > 0 && !plan.disbursal_charge_ledger_id) {
     try {
       const line = await postDealerCharge({
         dealerCode: plan.dealer_code,

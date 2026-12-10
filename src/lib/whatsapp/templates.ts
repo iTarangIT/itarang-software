@@ -26,6 +26,8 @@
  * queue, because a stage can go live before its bespoke template exists.
  */
 
+import type { WhatsAppLanguage } from "./language";
+
 export type WaTemplateKey =
   | "lead_action"
   | "dispatch_otp"
@@ -33,12 +35,21 @@ export type WaTemplateKey =
   | "dispatch_done"
   | "kyc_update"
   | "callback_missed"
-  | "fi_visit_link";
+  | "fi_visit_link"
+  | "vkyc_link";
 
 export interface WaTemplateSpec {
   /** Name registered in Meta Business Manager. */
   name: string;
+  /** Default language code — used when no CRM language preference applies. */
   lang: string;
+  /**
+   * Every language this name is registered in on Meta, when there is more than
+   * one (or the only one is not `lang`). The CRM language setting picks from
+   * this list; a language Meta has not approved for this name is never sent,
+   * because Meta answers that with 132001 "template does not exist".
+   */
+  langs?: readonly string[];
   /** Ordered body parameters. The names document; the ORDER is the contract. */
   params: readonly string[];
   /** Env var that overrides `name`, for a sandbox WABA with different names. */
@@ -115,19 +126,51 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
   /**
    * Field Investigation — the single-use field-form link to the NBFC's FI agent
    * (lib/nbfc/fi-dispatch). An agent has almost never messaged our number, so
-   * the 24h window is shut and only a template reaches them. Body (Utility, en):
-   * "Hello {{1}}, you have a field verification visit for {{2}}. Open this link
-   * on your phone at the customer's address: {{3}} The link expires on {{4}} IST.
-   * - iTarang"
+   * the 24h window is shut and only a template reaches them. Registered 10 Dec
+   * 2026 on the onboarding WABA in Hindi only (Utility): agent, customer, link,
+   * expiry. Add "en" to `langs` once an English/Hinglish version is approved.
    */
   fi_visit_link: {
     name: "itarang_fi_visit_link",
-    lang: "en",
+    lang: "hi",
+    langs: ["hi"],
     params: ["agentName", "customerName", "link", "expiresAt"],
     envOverride: "WA_FI_VISIT_TEMPLATE",
     envLangOverride: "WA_FI_VISIT_TEMPLATE_LANG",
   },
+  /**
+   * NBFC passive Video KYC — the single-use capture link to the CUSTOMER
+   * (lib/nbfc/vkyc-whatsapp). Registered 10 Dec 2026 on the onboarding WABA in
+   * Hindi only (Utility): customer, link, expiry. Worded without "verification"
+   * — Meta's checker files that under the OTP-only Authentication category.
+   */
+  vkyc_link: {
+    name: "itarang_vkyc_link",
+    lang: "hi",
+    langs: ["hi"],
+    params: ["customerName", "link", "expiresAt"],
+    envOverride: "WA_VKYC_TEMPLATE",
+    envLangOverride: "WA_VKYC_TEMPLATE_LANG",
+  },
 };
+
+/** CRM WhatsApp language setting → Meta language code (Hinglish is Latin script → "en"). */
+export function metaLangFor(language: WhatsAppLanguage): string {
+  return language === "hindi" ? "hi" : "en";
+}
+
+/**
+ * Pick the language to send a template in: the CRM setting's language when
+ * this template is registered in it, otherwise the template's default. Pure.
+ */
+export function pickTemplateLang(spec: WaTemplateSpec, preferred?: WhatsAppLanguage): string {
+  const available = spec.langs && spec.langs.length > 0 ? spec.langs : [spec.lang];
+  if (preferred) {
+    const want = metaLangFor(preferred);
+    if (available.includes(want)) return want;
+  }
+  return available.includes(spec.lang) ? spec.lang : available[0];
+}
 
 export interface ResolvedTemplate {
   name: string;
@@ -141,15 +184,22 @@ export interface ResolvedTemplate {
  * approved yet — signalled by WA_TEMPLATES_APPROVED not listing the key. The
  * caller must treat null as "we cannot reach this customer right now" rather
  * than falling back to a free-form send Meta will reject with 131047.
+ *
+ * `preferred` is the CRM WhatsApp language setting (Settings → WhatsApp →
+ * Language). It only picks among the languages in the spec's `langs`; the
+ * `*_LANG` env override, when set, still wins.
  */
-export function resolveTemplate(key: WaTemplateKey): ResolvedTemplate | null {
+export function resolveTemplate(
+  key: WaTemplateKey,
+  preferred?: WhatsAppLanguage,
+): ResolvedTemplate | null {
   const spec = WA_TEMPLATES[key];
   const override = process.env[spec.envOverride]?.trim();
   const name = override || (isApproved(key) ? spec.name : "");
   if (!name) return null;
   return {
     name,
-    lang: process.env[spec.envLangOverride]?.trim() || spec.lang,
+    lang: process.env[spec.envLangOverride]?.trim() || pickTemplateLang(spec, preferred),
   };
 }
 

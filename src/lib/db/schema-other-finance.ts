@@ -108,6 +108,10 @@ export const otherFinanceDealerConfigs = pgTable("other_finance_dealer_configs",
   // E-405 — { sms, whatsapp, kinds } and the battery alert switches.
   reminder_settings: jsonb("reminder_settings"),
   alert_prefs: jsonb("alert_prefs"),
+  // E-408 — 'step' | 'full_file'; NULL = Settings default. Price overrides, NULL = universal.
+  charge_mode: varchar("charge_mode", { length: 12 }),
+  full_file_charge: numeric("full_file_charge", { precision: 14, scale: 2 }),
+  verification_prices: jsonb("verification_prices"),
   updated_by: uuid("updated_by"),
   created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -155,6 +159,10 @@ export const otherFinancePlans = pgTable(
     renewal_ledger_id: uuid("renewal_ledger_id"),
     immobilised_at: timestamp("immobilised_at", { withTimezone: true }),
     mobilised_at: timestamp("mobilised_at", { withTimezone: true }),
+    // E-408 — mode frozen at Submit; full-file fee ledger id; { aadhaar|pan|bank|rc: ledger id } = already paid.
+    charge_mode: varchar("charge_mode", { length: 12 }),
+    full_file_charge_ledger_id: uuid("full_file_charge_ledger_id"),
+    verification_charges: jsonb("verification_charges").default({}),
     created_by: uuid("created_by"),
     created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

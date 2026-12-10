@@ -8,6 +8,7 @@
  *   reminders    customer due / overdue reminders (dealers with the switch on), from 09:00 IST
  *   recharge     auto-recharge debit when balance < threshold (once a day per wallet)
  *   statements   previous month's statements on the 1st–3rd
+ *   digilocker   fetch Aadhaar results for customers who finished DigiLocker (E-408, ≤ 48 h old)
  *
  *   ?task=expire,access   run a subset        ?dry=1  compute without sending
  *
@@ -21,7 +22,7 @@ import { isMissingTable } from "@/lib/other-finance/errors";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALL = ["expire", "access", "alerts", "reminders", "recharge", "statements"] as const;
+const ALL = ["expire", "access", "alerts", "reminders", "recharge", "statements", "digilocker"] as const;
 type Task = (typeof ALL)[number];
 
 async function run(req: NextRequest) {
@@ -55,6 +56,9 @@ async function run(req: NextRequest) {
         } else if (t === "recharge") {
           const { runAutoRecharge } = await import("@/lib/other-finance/auto-recharge");
           results.recharge = await runAutoRecharge(now, dry);
+        } else if (t === "digilocker") {
+          const { pollPendingDigilockers } = await import("@/lib/other-finance/auto-verify");
+          results.digilocker = dry ? "dry" : await pollPendingDigilockers();
         } else if (t === "statements") {
           const day = now.getUTCDate();
           if (day > 3 && !only.length) results.statements = "not the 1st–3rd";

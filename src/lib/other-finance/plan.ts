@@ -120,7 +120,10 @@ export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<
   const lead = await leadSummary(plan.lead_id);
   if (!lead) throw new OfError("Lead not found", 404, "not_found");
   const prices = await effectivePrices(plan.dealer_code);
-  await assertDealerChargeable(plan.dealer_code, prices.disbursal_charge);
+  // E-408: a full-file file paid everything at KYC Submit — no disbursal charge.
+  const fullFile = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
+  const disbursalCharge = fullFile ? 0 : prices.disbursal_charge;
+  await assertDealerChargeable(plan.dealer_code, disbursalCharge);
 
   const saved = savedDealerPlan(plan);
   const schedule = saved
@@ -175,19 +178,19 @@ export async function dispatchPlan(planId: string, args: DispatchArgs): Promise<
     }
     let charged = 0;
     let ledgerId: string | null = null;
-    if (prices.disbursal_charge > 0) {
+    if (disbursalCharge > 0) {
       const line = await postDealerCharge({
         tx,
         dealerCode: plan.dealer_code,
         chargeType: "disbursal",
-        amount: prices.disbursal_charge,
+        amount: disbursalCharge,
         description: `Disbursal charge · ${plan.file_no} · ${prices.access_months} months access`,
         planId: plan.id,
         leadId: plan.lead_id,
         postedBy: args.by,
       });
       if (line) {
-        charged = prices.disbursal_charge;
+        charged = disbursalCharge;
         ledgerId = line.id;
       }
     }

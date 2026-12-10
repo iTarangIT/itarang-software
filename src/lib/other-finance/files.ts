@@ -128,6 +128,9 @@ export async function openFile(args: OpenFileArgs): Promise<PlanRow> {
   if (!cfg.enabled) throw new OfError("Other/Self Finance is not enabled for this dealer. Ask iTarang to switch it on.", 403, "dealer_not_enabled");
 
   const fileNo = await nextFileNo();
+  // E-408 — stamp the dealer's current charge mode (re-stamped at Submit while nothing is charged).
+  const { effectivePrices } = await import("./settings");
+  const chargeMode = (await effectivePrices(args.dealerCode, cfg)).charge_mode;
   const [plan] = await db
     .insert(otherFinancePlans)
     .values({
@@ -136,6 +139,7 @@ export async function openFile(args: OpenFileArgs): Promise<PlanRow> {
       dealer_code: args.dealerCode,
       status: "checks_pending",
       channel: args.channel,
+      charge_mode: chargeMode,
       created_by: args.createdBy ?? null,
     })
     .onConflictDoNothing({ target: otherFinancePlans.lead_id })
@@ -346,7 +350,14 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
   }
 
   // Gate 4 — wallet must cover the processing charge before the report runs.
-  const alreadyCharged = !!plan.processing_charge_ledger_id;
+  // E-408: a full-file file is paid once at KYC Submit — no report before that,
+  // and nothing more to cover after it.
+  const { isFullFilePlan } = await import("./verification-charge");
+  const fullFile = isFullFilePlan(plan);
+  if (fullFile && !plan.full_file_charge_ledger_id) {
+    return { plan, verification, stage: "no_change", message: "Waiting for KYC Submit — the one-time file fee is taken then." };
+  }
+  const alreadyCharged = fullFile || !!plan.processing_charge_ledger_id;
   if (!alreadyCharged) {
     const cover = await canCover(plan.dealer_code, prices.processing_charge);
     if (!cover.ok) {

@@ -2,7 +2,8 @@
  * EMI payments on one file.
  *   GET                      → instalments (aged) + payments
  *   GET ?preview=<amount>    → oldest-first allocation preview
- *   POST { amount, mode, reference?, paid_on?, receipt_url?, note? } → record
+ *   POST { amount, mode, reference?, paid_on?, receipt_url?, note?, confirm_duplicate? } → record
+ *                            (409 possible_duplicate when it looks like an earlier payment)
  *   PATCH { payment_id, mode?, reference?, paid_on?, amount? }       → edit within 48 h
  */
 import { z } from "zod";
@@ -42,9 +43,11 @@ export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: st
       paid_on: iso.optional().nullable(),
       receipt_url: z.string().trim().max(500).optional().nullable(),
       note: z.string().trim().max(500).optional().nullable(),
+      confirm_duplicate: z.boolean().optional(),
     })
     .parse(await readJson(req));
-  const r = await recordPayment(id, { ...data, paidOn: data.paid_on, receiptUrl: data.receipt_url, by: user.id, byName: user.name, channel: "web" });
+  // 409 possible_duplicate → the modal shows the earlier payment and re-sends with confirm_duplicate.
+  const r = await recordPayment(id, { ...data, paidOn: data.paid_on, receiptUrl: data.receipt_url, by: user.id, byName: user.name, channel: "web", confirmDuplicate: data.confirm_duplicate === true });
   return ok(r, 201);
 });
 

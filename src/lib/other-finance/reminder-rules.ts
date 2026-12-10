@@ -9,8 +9,18 @@ import type { EmiMessageKind } from "@/lib/emi-messages/rules";
 
 export type ReminderKind = EmiMessageKind;
 
-/** Days from the due date → the kind that fires on that day (null = nothing today). */
-export function kindForOffset(daysFromDue: number): Exclude<ReminderKind, "received"> | null {
+/**
+ * Days from the due date → the kind that fires on that day (null = nothing today).
+ * Daily plans have an instalment every day, so the 3-days-before and 1/3-day overdue
+ * messages would pile up on top of each other — they get only "due today" and the
+ * 7-day overdue notice.
+ */
+export function kindForOffset(daysFromDue: number, frequency?: string | null): Exclude<ReminderKind, "received"> | null {
+  if (frequency === "daily") {
+    if (daysFromDue === 0) return "due_today";
+    if (daysFromDue === 7) return "overdue_7";
+    return null;
+  }
   switch (daysFromDue) {
     case -3: return "due_3d";
     case 0: return "due_today";
