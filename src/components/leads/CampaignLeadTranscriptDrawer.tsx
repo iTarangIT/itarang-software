@@ -44,6 +44,7 @@ import {
 
 import { onFreshFileClick } from "@/lib/storage/freshFileLink";
 import { InfoTip } from "@/components/ui/info-tip";
+import { conversationTurnText } from "@/lib/leads/conversationTurnText";
 // Legacy 6-dimension analysis (pre-band rows). Kept only so old
 // follow_up_history rows still render their bars.
 type SubScores = {
@@ -112,6 +113,9 @@ type RawTurn = {
   message?: string;
   text?: string;
   transcript?: string;
+  // Sarvam: English and Indic text of the same turn.
+  en_text?: string;
+  indic_text?: string;
   time_in_call_secs?: number;
   timestamp?: string | number;
   start_time?: number;
@@ -223,7 +227,9 @@ function pickTime(t: RawTurn): number | null {
 }
 
 function pickText(t: RawTurn): string {
-  return (t.content || t.message || t.text || t.transcript || "").trim();
+  // Covers Sarvam's en_text / indic_text too — without it every Sarvam turn
+  // read as "" and the drawer showed no transcript.
+  return conversationTurnText(t);
 }
 
 // Build the chat turns. The structured `conversation` array is the source of
