@@ -771,7 +771,18 @@ const FEATURE_REQUESTS_SECTION = {
 const roleNavigation: Record<string, any[]> = {
   product_head: [FEATURE_REQUESTS_SECTION],
   tech_head: [FEATURE_REQUESTS_SECTION],
-  developer: [FEATURE_REQUESTS_SECTION],
+  developer: [
+    FEATURE_REQUESTS_SECTION,
+    // 20 Dec 2026 (user): the partner directory, view and download only —
+    // PARTNER_DIRECTORY_ROLES admits developer on the pages and their APIs.
+    {
+      section: "DIRECTORY",
+      items: [
+        { id: "dev-dealer-directory", label: "Dealer directory", icon: Building2, href: "/partner/dealers" },
+        { id: "dev-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/partner/customer-kyc" },
+      ],
+    },
+  ],
   ceo: [
     {
       section: "OVERVIEW",
