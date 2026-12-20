@@ -5,6 +5,7 @@ import { BUYBACK_ADMIN_ROLES } from "@/lib/buyback/roles";
 import { NEODOVE_ADMIN_ROLES } from "@/lib/neodove/roles";
 import { staffPageRolesFor } from "@/lib/auth/staffPageRoles";
 import { DEALER_VALIDATION_PAGE_ROLES } from "@/lib/auth/dealerValidationRules";
+import { PARTNER_DIRECTORY_ROLES } from "@/lib/partner/directoryRules";
 import { detectThreat, detectBodyThreat, type ThreatSignal } from "@/lib/security/detect";
 import { trackRequest, type RateSignal } from "@/lib/security/rate-watch";
 import { postSecurityEvent, SECURITY_INGEST_PATH } from "@/lib/security/report-event";
@@ -710,6 +711,11 @@ export async function middleware(request: NextRequest) {
     // this row only decides who can open the pages. CEO removed: the module is
     // parked (tracker ID 140, 10 Oct) and its seats are switched off.
     "/feature-requests": ["product_head", "tech_head", "developer"],
+    // Partner directory (Dealer directory / Customer KYC) — same list the pages'
+    // requireRole and their APIs use. Without these rows the "/partner" prefix
+    // below bounces every non-partner (the developer login, 20 Dec 2026).
+    "/partner/dealers": [...PARTNER_DIRECTORY_ROLES],
+    "/partner/customer-kyc": [...PARTNER_DIRECTORY_ROLES],
     // ID 166 item 11: Admin and the dealer account's owner read the page too;
     // the API narrows an owner to its own applications and keeps the actions
     // with the Sales Head and the CEO.

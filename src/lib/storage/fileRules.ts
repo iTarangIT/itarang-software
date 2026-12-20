@@ -112,7 +112,9 @@ export const BUYBACK_FILE_ROLES = ["admin", "ceo", "sales_head", "partner"] as c
  * (/partner/dealers, /partner/customer-kyc). Read only, and only these kinds:
  * recordings, bills, the NBFC store and Aadhaar autofill scans stay closed.
  */
-export const PARTNER_DIRECTORY_FILE_ROLES = ["partner"] as const;
+// 20 Dec 2026 (user): the developer login reads the same directory, so it
+// opens the same three kinds and nothing else.
+export const PARTNER_DIRECTORY_FILE_ROLES = ["partner", "developer"] as const;
 const PARTNER_DIRECTORY_FILE_KINDS: readonly FileKind["kind"][] = [
     "customer_lead",
     "dealer_onboarding",
