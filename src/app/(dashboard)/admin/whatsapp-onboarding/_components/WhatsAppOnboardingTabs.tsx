@@ -12,13 +12,21 @@ import type { ConversationSummary } from "./types";
 const TAB_VALUES = ["live", "leads", "team", "multi"] as const;
 type TabValue = (typeof TAB_VALUES)[number];
 
-export function WhatsAppOnboardingTabs({ viewerRole }: { viewerRole: string }) {
+export function WhatsAppOnboardingTabs({
+    viewerRole,
+    trontek = false,
+}: {
+    viewerRole: string;
+    /** E-410 — on Trontek's page: links stay inside /trontek, iTarang-only parts are left out. */
+    trontek?: boolean;
+}) {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [summary, setSummary] = useState<ConversationSummary | null>(null);
 
     const param = searchParams.get("tab");
-    const active: TabValue = TAB_VALUES.includes(param as TabValue)
+    const active: TabValue =
+        TAB_VALUES.includes(param as TabValue) && !(trontek && param === "multi")
         ? (param as TabValue)
         : "live";
 
@@ -44,16 +52,16 @@ export function WhatsAppOnboardingTabs({ viewerRole }: { viewerRole: string }) {
                     },
                     { value: "leads", label: "Customer leads" },
                     { value: "team", label: "Onboarding team" },
-                    { value: "multi", label: "Multiple dealer" },
+                    ...(trontek ? [] : [{ value: "multi", label: "Multiple dealer" }]),
                 ]}
             />
 
             {active === "live" && (
-                <LiveConversationsView onSummary={setSummary} />
+                <LiveConversationsView onSummary={setSummary} trontek={trontek} />
             )}
-            {active === "leads" && <CustomerLeadsView />}
+            {active === "leads" && <CustomerLeadsView trontek={trontek} />}
             {active === "team" && (
-                <WhatsAppOperatorsView viewerRole={viewerRole} />
+                <WhatsAppOperatorsView viewerRole={viewerRole} trontek={trontek} />
             )}
             {active === "multi" && (
                 <MultiDealerNumbersView viewerRole={viewerRole} />

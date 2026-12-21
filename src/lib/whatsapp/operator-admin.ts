@@ -100,19 +100,21 @@ export async function moveOperatorNumber(tx: Tx, operatorId: string, waPhone: st
  * the foreign key would blank it.
  */
 export async function deleteOperator(operatorId: string): Promise<{ name: string }> {
-  return db.transaction(async (tx) => {
-    const op = await lockOperator(tx, operatorId);
-    const [files] = await tx
-      .select({ n: count() })
-      .from(dealerOnboardingApplications)
-      .where(eq(dealerOnboardingApplications.onboarding_operator_id, operatorId));
-    if (files.n > 0) {
-      throw new OperatorError(
-        `${op.name} has ${files.n} dealer file(s), and deleting would lose who onboarded them. Deactivate this number instead.`,
-      );
-    }
-    await releaseChat(tx, op.waPhone);
-    await tx.delete(whatsappOperators).where(eq(whatsappOperators.id, operatorId));
-    return { name: op.name };
-  });
+  return db.transaction((tx) => deleteOperatorIn(tx, operatorId));
+}
+
+export async function deleteOperatorIn(tx: Tx, operatorId: string): Promise<{ name: string }> {
+  const op = await lockOperator(tx, operatorId);
+  const [files] = await tx
+    .select({ n: count() })
+    .from(dealerOnboardingApplications)
+    .where(eq(dealerOnboardingApplications.onboarding_operator_id, operatorId));
+  if (files.n > 0) {
+    throw new OperatorError(
+      `${op.name} has ${files.n} dealer file(s), and deleting would lose who onboarded them. Deactivate this number instead.`,
+    );
+  }
+  await releaseChat(tx, op.waPhone);
+  await tx.delete(whatsappOperators).where(eq(whatsappOperators.id, operatorId));
+  return { name: op.name };
 }

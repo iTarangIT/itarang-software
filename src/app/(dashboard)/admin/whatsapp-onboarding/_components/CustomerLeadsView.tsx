@@ -23,7 +23,7 @@ const INTEREST_TONE: Record<string, string> = {
     cold: "bg-info/10 text-info",
 };
 
-export function CustomerLeadsView() {
+export function CustomerLeadsView({ trontek = false }: { trontek?: boolean }) {
     const qc = useQueryClient();
     const [search, setSearch] = useState("");
     const [applied, setApplied] = useState("");
@@ -64,10 +64,13 @@ export function CustomerLeadsView() {
                     <p className="text-xs text-ink-muted">
                         {scope === "house"
                             ? "With the iTarang house dealer (any channel) and not yet sent for KYC review. Push a file to a dealer before the customer signs consent."
-                            : "Started by a dealer over WhatsApp and not yet sent to iTarang for KYC review."}
+                            : trontek
+                              ? "Started on WhatsApp by a sales executive or dealer and not yet sent for KYC review."
+                              : "Started by a dealer over WhatsApp and not yet sent to iTarang for KYC review."}
                     </p>
                 </div>
 
+                {!trontek && (
                 <div className="ml-2 inline-flex rounded-md border border-border p-0.5 text-xs">
                     {(
                         [
@@ -92,6 +95,7 @@ export function CustomerLeadsView() {
                         </button>
                     ))}
                 </div>
+                )}
 
                 <form
                     className="relative ml-4"
@@ -274,7 +278,7 @@ export function CustomerLeadsView() {
                                                 />
                                             )}
                                             <a
-                                                href={`/admin/kyc-review/${r.leadId}`}
+                                                href={`${trontek ? "/trontek/customer-kyc" : "/admin/kyc-review"}/${r.leadId}`}
                                                 className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                             >
                                                 <ExternalLink className="h-3.5 w-3.5" />

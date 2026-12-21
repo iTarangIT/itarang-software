@@ -35,10 +35,10 @@ describe("what a Trontek login may open", () => {
   it("reaches the verification screens and APIs, not iTarang's", () => {
     expect(trontekMayOpenPage("/trontek/verification/x")).toBe(true);
     expect(trontekMayOpenPage("/admin/dealer-verification")).toBe(false);
-    for (const p of ["/api/admin/dealer-verifications/x/approve", "/api/admin/kyc/l1/case-review", "/api/kyc/l1/timeline"]) {
+    for (const p of ["/api/admin/dealer-verifications/x/approve", "/api/admin/kyc/l1/case-review", "/api/kyc/l1/timeline", "/api/admin/whatsapp-onboarding/conversations", "/api/admin/whatsapp-onboarding/conversations/a1", "/api/admin/whatsapp-onboarding/customer-leads", "/api/admin/whatsapp-operators", "/api/admin/whatsapp-operators/o1/pipeline", "/api/admin/whatsapp-operators/sessions/s1/messages"]) {
       expect(trontekMayCallApi(p), p).toBe(true);
     }
-    for (const p of ["/api/admin/dealers", "/api/admin/accounts", "/api/admin/trontek/members", "/api/leads", "/api/nbfc-uploads/x", "/api/kyc/l1/send-consent", "/api/kyc/a/b/timeline", "/api/admin/kyc-reviews", "/api/admin/lead/l1/sanction", "/api/admin/nbfc-requests"]) {
+    for (const p of ["/api/admin/dealers", "/api/admin/accounts", "/api/admin/trontek/members", "/api/leads", "/api/nbfc-uploads/x", "/api/kyc/l1/send-consent", "/api/kyc/a/b/timeline", "/api/admin/kyc-reviews", "/api/admin/lead/l1/sanction", "/api/admin/nbfc-requests", "/api/admin/whatsapp-operators/o1", "/api/admin/whatsapp-operators/applications/a1/resend-credentials", "/api/admin/dealer-extra-numbers"]) {
       expect(trontekMayCallApi(p), p).toBe(false);
     }
   });

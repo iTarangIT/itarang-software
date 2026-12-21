@@ -6,7 +6,7 @@ import { nextCode } from "./codes";
 import { employeeKey, type KnownMembers, type MasterData } from "./masterData";
 import { hasTrontekTables } from "./tables";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** A refusal whose message may be shown as is. withErrorHandler honours `.status`. */
 export class TeamError extends Error {
@@ -62,10 +62,10 @@ export async function knownMembers(orgId: string): Promise<KnownMembers> {
 }
 
 /** One team edit at a time: two at once could hand out the same code or strand an executive. */
-const lockTeam = (tx: Tx) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('trontek-team'))`);
+export const lockTeam = (tx: Tx) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('trontek-team'))`);
 
 /** Close the current manager row and open a new one. History is kept. No-op when unchanged. */
-async function setManager(tx: Tx, p: { executiveId: string; managerId: string; by: string; reason: string }) {
+export async function setManager(tx: Tx, p: { executiveId: string; managerId: string; by: string; reason: string }) {
   const [open] = await tx
     .select({ id: partnerMemberManagers.id, managerId: partnerMemberManagers.manager_id })
     .from(partnerMemberManagers)
@@ -80,7 +80,7 @@ async function setManager(tx: Tx, p: { executiveId: string; managerId: string; b
 const takenCodes = async (tx: Tx) =>
   (await tx.select({ code: partnerMembers.code }).from(partnerMembers)).flatMap((r) => (r.code ? [r.code] : []));
 
-async function requireActiveManager(tx: Tx, orgId: string, managerId: string | null | undefined): Promise<string> {
+export async function requireActiveManager(tx: Tx, orgId: string, managerId: string | null | undefined): Promise<string> {
   const [mgr] = managerId
     ? await tx
         .select({ id: partnerMembers.id })
@@ -114,11 +114,16 @@ export async function addMember(orgId: string, by: string, m: NewMember) {
   return db.transaction(async (tx) => {
     await lockTeam(tx);
     const [dup] = await tx
-      .select({ id: partnerMembers.id })
+      .select({ active: partnerMembers.is_active })
       .from(partnerMembers)
       .where(and(eq(partnerMembers.org_id, orgId), sql`upper(${partnerMembers.employee_id}) = ${employeeKey(m.employeeId)}`))
       .limit(1);
-    if (dup) throw new TeamError("This employee ID is already in the team.", 409);
+    if (dup) {
+      throw new TeamError(
+        dup.active ? "This employee ID is already in the team." : "This employee ID belongs to someone who was deleted. Restore them instead.",
+        409,
+      );
+    }
     const managerId = m.kind === "executive" ? await requireActiveManager(tx, orgId, m.managerId) : null;
 
     const [row] = await tx

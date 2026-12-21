@@ -54,8 +54,10 @@ type Response = {
 
 export function LiveConversationsView({
     onSummary,
+    trontek = false,
 }: {
     onSummary?: (s: ConversationSummary) => void;
+    trontek?: boolean;
 }) {
     const qc = useQueryClient();
     const [search, setSearch] = useState("");
@@ -250,6 +252,7 @@ export function LiveConversationsView({
                 <ProspectDetailDrawer
                     applicationId={detail.applicationId}
                     title={detail.displayName}
+                    reviewHref={`${trontek ? "/trontek/verification" : "/admin/dealer-verification"}/${detail.applicationId}`}
                     onClose={() => setDetail(null)}
                     onOpenTranscript={setTranscript}
                 />

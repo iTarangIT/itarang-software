@@ -304,6 +304,12 @@ export async function isTrontekAccount(accountId: string): Promise<boolean> {
   return !!row;
 }
 
+/** The company name a dealer sees, e.g. "Trontek Finance". iTarang when it can't be read. */
+export async function companyOf(accountId: string | null | undefined): Promise<"iTarang" | "Trontek"> {
+  if (!accountId) return "iTarang";
+  return (await isTrontekAccount(accountId).catch(() => false)) ? "Trontek" : "iTarang";
+}
+
 /** After approval: which account the application became. */
 export async function linkPartnerAccount(ex: Executor, applicationId: string, accountId: string): Promise<void> {
   await ex

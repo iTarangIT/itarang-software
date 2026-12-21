@@ -32,8 +32,14 @@ const APIS = [
   // Customer KYC of Trontek's own dealers (requireAdminAppUserForLead).
   "/api/admin/kyc",
 ];
-/** The one customer-file API outside /api/admin/kyc that the review screen reads. */
-const KYC_HISTORY = /^\/api\/kyc\/[^/]+\/timeline$/;
+/** Single APIs whose neighbours stay closed. */
+const EXACT_APIS = [
+  // The one customer-file API outside /api/admin/kyc that the review screen reads.
+  /^\/api\/kyc\/[^/]+\/timeline$/,
+  // The WhatsApp console's reads (whatsappConsoleScope).
+  /^\/api\/admin\/whatsapp-onboarding\/(conversations(\/[^/]+)?|customer-leads)$/,
+  /^\/api\/admin\/whatsapp-operators(\/[^/]+\/pipeline|\/sessions\/[^/]+\/messages)?$/,
+];
 
 export function isTrontekRole(role: string | null | undefined): role is TrontekRole {
   return (TRONTEK_ROLES as readonly string[]).includes((role ?? "").trim().toLowerCase());
@@ -57,5 +63,5 @@ export function trontekMayOpenPage(path: string): boolean {
 }
 
 export function trontekMayCallApi(path: string): boolean {
-  return under(path, APIS) || KYC_HISTORY.test(path);
+  return under(path, APIS) || EXACT_APIS.some((re) => re.test(path));
 }

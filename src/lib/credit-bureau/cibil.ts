@@ -27,7 +27,9 @@ function num(v: unknown): number | null {
 
 function isEnvelopeError(env: DecentroEnvelope): boolean {
   const key = env?.responseKey ?? '';
-  return key.startsWith('error_') || env?.status === 'FAILURE';
+  // A refusal at the gateway (e.g. "IP address not allowed") is only a message.
+  const refused = !!env?.message && !key && !env.status && !env.data;
+  return key.startsWith('error_') || env?.status === 'FAILURE' || refused;
 }
 
 function extractBureauErrorDesc(envelope: DecentroEnvelope): string | null {

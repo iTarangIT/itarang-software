@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
@@ -12,7 +13,7 @@ import type { OperatorRow, StaffOption, TranscriptTarget } from "./types";
 
 const WRITE_ROLES = new Set(["admin", "sales_head"]);
 
-export function WhatsAppOperatorsView({ viewerRole }: { viewerRole: string }) {
+export function WhatsAppOperatorsView({ viewerRole, trontek = false }: { viewerRole: string; trontek?: boolean }) {
     const qc = useQueryClient();
     const canWrite = WRITE_ROLES.has(viewerRole);
 
@@ -64,6 +65,11 @@ export function WhatsAppOperatorsView({ viewerRole }: { viewerRole: string }) {
                         >
                             <RefreshCw className="h-4 w-4" />
                         </Button>
+                        {trontek && (
+                            <Link href="/trontek" className="text-sm font-medium text-primary hover:underline">
+                                Add or edit people
+                            </Link>
+                        )}
                         {canWrite && (
                             <Button size="sm" onClick={() => setAddOpen(true)}>
                                 <Plus className="h-4 w-4 mr-1.5" />
@@ -83,6 +89,8 @@ export function WhatsAppOperatorsView({ viewerRole }: { viewerRole: string }) {
                         staff={staff}
                         loading={query.isLoading}
                         canWrite={canWrite}
+                        trontek={trontek}
+                        onOpenTranscript={setTranscript}
                         selectedId={selected?.id ?? null}
                         onSelect={setSelected}
                         onChanged={refresh}

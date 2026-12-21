@@ -18,6 +18,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db/index";
 import { auditLogs, consentRecords, kycDocuments, leadDealerReviews, leads } from "@/lib/db/schema";
 import { dealerDisplayNames, LEAD_PUSHED_TO_DEALER } from "@/lib/leads/pushGuards";
+import { companyOf } from "@/lib/trontek/applications";
 
 /** customer-lead.ts's placeholder name for a lead created before the name was asked. */
 const PENDING_CUSTOMER_NAME = "Customer";
@@ -148,12 +149,12 @@ function dealerCheckLabel(status: string | null | undefined): string | null {
   return null;
 }
 
-function humanPayment(pm: string | null | undefined): string {
+function humanPayment(pm: string | null | undefined, company: string): string {
   const p = String(pm ?? "").toLowerCase();
   if (!p) return "not set";
   if (p === "cash" || p === "upfront") return "Cash";
   if (p === "other_finance") return "Other finance";
-  return "iTarang finance";
+  return `${company} finance`;
 }
 
 export interface OperatorLeadCard {
@@ -223,7 +224,7 @@ export async function operatorLeadCard(leadId: string): Promise<OperatorLeadCard
     `📱 ${maskMobile(l.mobile || l.ownerContact)}`,
     `🆔 ${l.referenceId ?? l.id}`,
     `🏪 Dealer: ${dealerName}`,
-    `🔥 Interest: ${l.interest ?? "not set"} · 💳 ${humanPayment(l.paymentMethod)}`,
+    `🔥 Interest: ${l.interest ?? "not set"} · 💳 ${humanPayment(l.paymentMethod, await companyOf(l.dealerId))}`,
     "",
     `📍 *Stage:* ${kycStageLabel(l.kycStatus)}`,
     ...(check ? [`🏠 ${check}`] : []),

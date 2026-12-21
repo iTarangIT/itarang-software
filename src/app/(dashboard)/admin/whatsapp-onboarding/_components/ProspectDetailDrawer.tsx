@@ -23,11 +23,13 @@ const SOURCE_LABEL: Record<string, string> = {
 export function ProspectDetailDrawer({
     applicationId,
     title,
+    reviewHref,
     onClose,
     onOpenTranscript,
 }: {
     applicationId: string;
     title: string;
+    reviewHref: string;
     onClose: () => void;
     onOpenTranscript: (t: TranscriptTarget) => void;
 }) {
@@ -298,7 +300,7 @@ export function ProspectDetailDrawer({
                             {detail.application.submittedAt && (
                                 <section>
                                     <a
-                                        href={`/admin/dealer-verification/${detail.application.applicationId}`}
+                                        href={reviewHref}
                                         className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
                                     >
                                         <ExternalLink className="h-3.5 w-3.5" />

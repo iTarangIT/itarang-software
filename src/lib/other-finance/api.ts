@@ -9,7 +9,9 @@ import { db } from "@/lib/db";
 import { dealers } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth-utils";
 import { resolveDealerCode } from "@/lib/auth/requireLeadAccess";
-import { OfError, isMissingTable } from "./errors";
+import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from "@/lib/trontek/leads";
+import { OfError, forbidden, isMissingTable } from "./errors";
+import { requirePlan } from "./files";
 import { InsufficientFundsError } from "./wallet";
 
 export const OF_ADMIN_ROLES = ["admin", "sales_head", "ceo"] as const;
@@ -30,6 +32,14 @@ export async function dealerCaller(): Promise<DealerCaller> {
 export async function adminCaller() {
   const user = await requireRole([...OF_ADMIN_ROLES]);
   return { id: user.id, name: user.name ?? null, role: user.role, email: user.email };
+}
+
+/** adminCaller for a step that CHANGES one file: iTarang staff only view a Trontek customer's (E-410). */
+export async function adminCallerForFile(planId: string) {
+  const user = await adminCaller();
+  const plan = await requirePlan(planId);
+  if (await trontekKycViewOnly(user.role, plan.lead_id)) throw forbidden(TRONTEK_KYC_VIEW_ONLY);
+  return user;
 }
 
 export function ok(data: unknown, status = 200) {
