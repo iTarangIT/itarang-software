@@ -3,9 +3,10 @@
  * same menu iTarang's salespersons use) linked to their Trontek record. They have
  * no CRM login; the number is their sign-in.
  */
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  dealerExtraNumbers,
   dealerOnboardingApplications,
   dealers,
   partnerApplications,
@@ -19,6 +20,7 @@ import {
 import { closedDealerCodes, type PushTargetDealer } from "@/lib/leads/dealerByMobile";
 import { resolveWhatsAppDealer } from "@/lib/whatsapp/dealer-identity";
 import { resolveSalesperson } from "@/lib/whatsapp/salesperson-identity";
+import { TRONTEK_DIRECT } from "./direct";
 import { hasTrontekWhatsapp } from "./tables";
 import { TeamError } from "./team";
 
@@ -85,7 +87,7 @@ export async function allowWhatsapp(p: { executiveId: string; mobile: string; by
       .from(partnerMembers)
       .where(eq(partnerMembers.id, p.executiveId))
       .for("update");
-    if (!m || m.kind !== "executive" || !m.active) throw new TeamError("Pick an active ASM or sales executive.", 404);
+    if (!m || m.kind !== "executive" || !m.active) throw new TeamError("Pick an active sales executive.", 404);
     await switchOff(tx, p.executiveId, p.by);
     const now = new Date();
     const [mine] = await tx
@@ -136,19 +138,59 @@ export async function stopWhatsapp(executiveId: string, by: string): Promise<voi
   if (await hasTrontekWhatsapp()) await switchOff(db, executiveId, by);
 }
 
-/** The approved dealers this executive may start a customer KYC for: their own, or one of them. */
-export async function executiveDealers(executiveId: string, dealerCode?: string): Promise<PushTargetDealer[]> {
+/** This executive's own approved dealers: the ones their customer KYC list shows. */
+export async function executiveDealers(executiveId: string): Promise<PushTargetDealer[]> {
+  return approvedDealers(eq(partnerApplications.executive_id, executiveId));
+}
+
+/**
+ * Any approved dealer of the executive's company, by code or mobile ("Other
+ * dealer"). Never an iTarang one. The file stays credited to that dealer's own
+ * executive, so it goes to their manager.
+ */
+export async function companyDealers(executiveId: string, by: { code: string } | { mobile: string }): Promise<PushTargetDealer[]> {
+  const digits = (column: SQLWrapper) => sql`right(regexp_replace(COALESCE(${column}, ''), '\\D', '', 'g'), 10)`;
+  let match: SQL | undefined;
+  if ("code" in by) match = eq(dealers.dealer_id, by.code);
+  else {
+    const ten = by.mobile.replace(/\D/g, "").slice(-10);
+    if (ten.length !== 10) return [];
+    // E-279 extra numbers; tolerate a database without the table.
+    const extra = await db
+      .select({ code: dealerExtraNumbers.dealer_code })
+      .from(dealerExtraNumbers)
+      .where(and(eq(dealerExtraNumbers.is_active, true), sql`${digits(dealerExtraNumbers.wa_phone)} = ${ten}`))
+      .catch(() => [] as { code: string }[]);
+    match = or(
+      sql`${digits(dealers.owner_phone)} = ${ten}`,
+      inArray(
+        dealers.dealer_id,
+        db
+          .select({ code: users.dealer_id })
+          .from(users)
+          .where(and(eq(users.role, "dealer"), eq(users.is_active, true), sql`${digits(users.phone)} = ${ten}`)),
+      ),
+      extra.length ? inArray(dealers.dealer_id, extra.map((e) => e.code)) : undefined,
+    );
+  }
+  return approvedDealers(
+    and(
+      match,
+      ne(dealers.dealer_id, TRONTEK_DIRECT),
+      inArray(
+        partnerApplications.org_id,
+        db.select({ id: partnerMembers.org_id }).from(partnerMembers).where(eq(partnerMembers.id, executiveId)),
+      ),
+    ),
+  );
+}
+
+async function approvedDealers(where: SQL | undefined): Promise<PushTargetDealer[]> {
   const rows = await db
     .select({ dealerId: dealers.dealer_id, name: dealers.company_name, financeEnabled: dealers.finance_enabled })
     .from(partnerApplications)
     .innerJoin(dealers, eq(dealers.dealer_id, partnerApplications.account_id))
-    .where(
-      and(
-        eq(partnerApplications.executive_id, executiveId),
-        eq(dealers.onboarding_status, "active"),
-        dealerCode ? eq(dealers.dealer_id, dealerCode) : undefined,
-      ),
-    )
+    .where(and(where, eq(dealers.onboarding_status, "active")))
     .orderBy(asc(dealers.company_name));
   const closed = await closedDealerCodes(rows.map((r) => r.dealerId ?? ""));
   return rows.flatMap((r) =>
