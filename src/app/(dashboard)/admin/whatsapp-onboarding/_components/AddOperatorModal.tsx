@@ -6,18 +6,22 @@ import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { OperatorRow } from "./types";
 
+/** Add a number, or edit `operator` when one is given. */
 export function AddOperatorModal({
+    operator,
     onClose,
-    onAdded,
+    onSaved,
 }: {
+    operator?: OperatorRow;
     onClose: () => void;
-    onAdded: () => void;
+    onSaved: () => void;
 }) {
-    const [displayName, setDisplayName] = useState("");
-    const [waPhone, setWaPhone] = useState("");
-    const [email, setEmail] = useState("");
-    const [notes, setNotes] = useState("");
+    const [displayName, setDisplayName] = useState(operator?.displayName ?? "");
+    const [waPhone, setWaPhone] = useState(operator?.waPhone ?? "");
+    const [email, setEmail] = useState(operator?.email ?? "");
+    const [notes, setNotes] = useState(operator?.notes ?? "");
     const [saving, setSaving] = useState(false);
     // Set after the API rejects a number that is already a dealer, so a second
     // submit is a deliberate confirmation rather than an accident.
@@ -27,14 +31,14 @@ export function AddOperatorModal({
         e.preventDefault();
         setSaving(true);
         try {
-            const res = await fetch("/api/admin/whatsapp-operators", {
-                method: "POST",
+            const res = await fetch(`/api/admin/whatsapp-operators${operator ? `/${operator.id}` : ""}`, {
+                method: operator ? "PATCH" : "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     displayName,
                     waPhone,
-                    email: email || undefined,
-                    notes: notes || undefined,
+                    email,
+                    notes,
                     allowDealerNumber: confirmDealer,
                 }),
             });
@@ -45,13 +49,13 @@ export function AddOperatorModal({
                 if (res.status === 409 && /already belongs to dealer/i.test(message)) {
                     setConfirmDealer(true);
                 }
-                throw new Error(message || "Couldn't add this number");
+                throw new Error(message || "Couldn't save this number");
             }
-            toast.success(`${displayName} can now onboard dealers on WhatsApp`);
-            onAdded();
+            toast.success(operator ? "Changes saved" : `${displayName} can now onboard dealers on WhatsApp`);
+            onSaved();
         } catch (err) {
             toast.error(
-                err instanceof Error ? err.message : "Couldn't add this number",
+                err instanceof Error ? err.message : "Couldn't save this number",
             );
         } finally {
             setSaving(false);
@@ -63,7 +67,7 @@ export function AddOperatorModal({
             <div className="w-full max-w-md rounded-xl border border-border bg-surface shadow-xl">
                 <div className="flex items-center justify-between border-b border-border px-5 py-3">
                     <h3 className="text-sm font-semibold text-ink">
-                        Add an onboarding number
+                        {operator ? "Edit team member" : "Add an onboarding number"}
                     </h3>
                     <button
                         onClick={onClose}
@@ -91,14 +95,17 @@ export function AddOperatorModal({
                         <Input
                             id="op-phone"
                             value={waPhone}
-                            onChange={(e) => setWaPhone(e.target.value)}
+                            onChange={(e) => {
+                                setWaPhone(e.target.value);
+                                setConfirmDealer(false);
+                            }}
                             placeholder="9876543210"
                             required
                         />
                         <p className="text-xs text-ink-muted">
-                            This is the number they will chat from. They message
-                            the iTarang business number as usual — nothing to set
-                            up on their phone.
+                            {operator
+                                ? "If you change it, the old number stops working and their open dealer files move to the new one."
+                                : "This is the number they will chat from. They message the iTarang business number as usual — nothing to set up on their phone."}
                         </p>
                     </div>
 
@@ -126,7 +133,7 @@ export function AddOperatorModal({
                     {confirmDealer && (
                         <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-ink">
                             This number already belongs to a dealer. Submitting
-                            again adds it anyway — they&apos;ll reach their own
+                            again saves it anyway — they&apos;ll reach their own
                             dealer console from the operator menu.
                         </div>
                     )}
@@ -144,7 +151,9 @@ export function AddOperatorModal({
                             {saving && (
                                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
                             )}
-                            {confirmDealer ? "Add anyway" : "Add number"}
+                            {operator
+                                ? confirmDealer ? "Save anyway" : "Save"
+                                : confirmDealer ? "Add anyway" : "Add number"}
                         </Button>
                     </div>
                 </form>

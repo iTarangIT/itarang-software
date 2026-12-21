@@ -17,6 +17,7 @@ export function WhatsAppOperatorsView({ viewerRole }: { viewerRole: string }) {
     const canWrite = WRITE_ROLES.has(viewerRole);
 
     const [addOpen, setAddOpen] = useState(false);
+    const [editing, setEditing] = useState<OperatorRow | null>(null);
     const [selected, setSelected] = useState<OperatorRow | null>(null);
     const [transcript, setTranscript] = useState<TranscriptTarget | null>(null);
 
@@ -85,24 +86,34 @@ export function WhatsAppOperatorsView({ viewerRole }: { viewerRole: string }) {
                         selectedId={selected?.id ?? null}
                         onSelect={setSelected}
                         onChanged={refresh}
+                        onEdit={setEditing}
+                        onDeleted={(id) => {
+                            if (selected?.id === id) setSelected(null);
+                            refresh();
+                        }}
                     />
                 )}
             </div>
 
             {selected && (
                 <OperatorPipelinePanel
-                    operator={selected}
+                    operator={operators.find((o) => o.id === selected.id) ?? selected}
                     canWrite={canWrite}
                     onClose={() => setSelected(null)}
                     onOpenTranscript={setTranscript}
                 />
             )}
 
-            {addOpen && (
+            {(addOpen || editing) && (
                 <AddOperatorModal
-                    onClose={() => setAddOpen(false)}
-                    onAdded={() => {
+                    operator={editing ?? undefined}
+                    onClose={() => {
                         setAddOpen(false);
+                        setEditing(null);
+                    }}
+                    onSaved={() => {
+                        setAddOpen(false);
+                        setEditing(null);
                         refresh();
                     }}
                 />

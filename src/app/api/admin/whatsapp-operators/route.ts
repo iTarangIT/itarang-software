@@ -21,6 +21,7 @@ import {
   withErrorHandler,
 } from "@/lib/api-utils";
 import { resolveWhatsAppDealer } from "@/lib/whatsapp/dealer-identity";
+import { trontekOperatorIds } from "@/lib/whatsapp/operator-admin";
 import { toWaPhone } from "@/lib/whatsapp/operator-identity";
 import { staffOptions } from "@/lib/users/staff-options";
 
@@ -68,12 +69,16 @@ export const GET = withErrorHandler(async () => {
     byOperator.set(c.operatorId, bucket);
   }
 
+  const trontek = await trontekOperatorIds();
+
   return successResponse({
     operators: operators.map((o) => {
       const c = byOperator.get(o.id) ?? {};
       const total = Object.values(c).reduce((a, b) => a + b, 0);
       return {
         ...o,
+        // E-411 — a Trontek salesperson; edited by their Trontek manager.
+        trontek: trontek.has(o.id),
         counts: {
           draft: c.draft ?? 0,
           submitted: c.submitted ?? 0,

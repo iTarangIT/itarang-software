@@ -7,7 +7,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { requireRole } from "@/lib/auth-utils";
 import { db } from "@/lib/db";
-import { partnerMemberManagers, partnerMembers } from "@/lib/db/schema";
+import { partnerMemberManagers, partnerMembers, users } from "@/lib/db/schema";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
 import { webLink, whatsappLink } from "@/lib/trontek/codes";
 import { trontekScopeFor } from "@/lib/trontek/scope";
@@ -15,6 +15,7 @@ import { hasTrontekTables, hasTrontekWhatsapp } from "@/lib/trontek/tables";
 import { whatsappNumbers } from "@/lib/trontek/whatsappTeam";
 import AddPerson from "./AddPerson";
 import CopyLink from "./CopyLink";
+import ManagerLogin from "./ManagerLogin";
 import WhatsappAccess from "./WhatsappAccess";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,17 @@ export default async function TrontekHomePage() {
   const managers =
     scope?.kind === "all"
       ? await db
-          .select({ id: partnerMembers.id, name: partnerMembers.full_name })
+          .select({
+            id: partnerMembers.id,
+            name: partnerMembers.full_name,
+            employeeId: partnerMembers.employee_id,
+            mobile: partnerMembers.mobile,
+            territory: partnerMembers.territory,
+            email: partnerMembers.email,
+            loginEmail: users.email,
+          })
           .from(partnerMembers)
+          .leftJoin(users, eq(users.id, partnerMembers.user_id))
           .where(and(eq(partnerMembers.kind, "manager"), eq(partnerMembers.is_active, true)))
           .orderBy(asc(partnerMembers.full_name))
       : null;
@@ -51,6 +61,7 @@ export default async function TrontekHomePage() {
             territory: partnerMembers.territory,
             code: partnerMembers.code,
             designation: partnerMembers.designation,
+            managerId: manager.id,
             managerName: manager.full_name,
           })
           .from(partnerMembers)
@@ -83,18 +94,54 @@ export default async function TrontekHomePage() {
   return (
     <main className="mx-auto max-w-6xl p-6">
       <h1 className="text-2xl font-bold text-slate-900">{scope?.kind === "team" ? "My team" : "Trontek team"}</h1>
-      <p className="mt-1 text-sm text-slate-500">ASMs and sales executives, and the codes they share with dealers.</p>
+      <p className="mt-1 text-sm text-slate-500">{managers ? "Sales managers, their ASMs and sales executives, and the codes shared with dealers." : "ASMs and sales executives, and the codes they share with dealers."}</p>
 
       {scope && (
         <div className="mt-4">
-          <AddPerson managers={managers} />
+          <AddPerson managers={managers?.map((m) => ({ id: m.id, name: m.name })) ?? null} />
         </div>
       )}
 
+      {managers && (
+        <section className="mt-6">
+          <h2 className="text-lg font-semibold text-slate-900">Sales managers ({managers.length})</h2>
+          {managers.length === 0 ? (
+            <p className="mt-2 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No sales managers yet. Add one first, so ASMs and sales executives have someone to report to.</p>
+          ) : (
+            <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500">
+                  <tr>
+                    {["Name", "Employee ID", "Mobile", "Territory", "Team", "Login"].map((h) => (
+                      <th key={h} className="px-4 py-3 font-semibold">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {managers.map((m) => (
+                    <tr key={m.id}>
+                      <td className="px-4 py-3 font-medium text-slate-900">{m.name}</td>
+                      <td className="px-4 py-3">{m.employeeId}</td>
+                      <td className="px-4 py-3 tabular-nums">{m.mobile ?? "—"}</td>
+                      <td className="px-4 py-3">{m.territory ?? "—"}</td>
+                      <td className="px-4 py-3 tabular-nums">{team.filter((e) => e.managerId === m.id).length}</td>
+                      <td className="px-4 py-3">
+                        <ManagerLogin id={m.id} name={m.name} email={m.loginEmail ?? m.email} hasLogin={!!m.loginEmail} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h2 className="mt-6 text-lg font-semibold text-slate-900">ASMs and sales executives ({team.length})</h2>
+        </section>
+      )}
+
       {message ? (
-        <p className="mt-6 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">{message}</p>
+        <p className={`${managers ? "mt-2" : "mt-6"} rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600`}>{message}</p>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className={`${managers ? "mt-2" : "mt-6"} overflow-x-auto rounded-xl border border-slate-200 bg-white`}>
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs text-slate-500">
               <tr>
