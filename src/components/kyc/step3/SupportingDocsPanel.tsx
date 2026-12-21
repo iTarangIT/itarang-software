@@ -35,6 +35,7 @@ interface Props {
   docs: SupportingDoc[];
   onRefresh: () => void;
   onRequestDocs?: () => void;
+  readOnly?: boolean;
 }
 
 function fmt(ts: string | null): string {
@@ -54,6 +55,7 @@ export default function SupportingDocsPanel({
   docs,
   onRefresh,
   onRequestDocs,
+  readOnly = false,
 }: Props) {
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [rejectionDrafts, setRejectionDrafts] = useState<
@@ -208,7 +210,7 @@ export default function SupportingDocsPanel({
                       View
                     </button>
                   )}
-                  {d.uploadToken && !hasFile && (
+                  {d.uploadToken && !hasFile && !readOnly && (
                     <button
                       type="button"
                       onClick={() => copyLink(d)}
@@ -226,7 +228,7 @@ export default function SupportingDocsPanel({
                 </div>
               )}
 
-              {!isFinal && hasFile && (
+              {!isFinal && hasFile && !readOnly && (
                 <div className="space-y-3">
                   <div>
                     <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">

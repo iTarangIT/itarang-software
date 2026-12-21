@@ -52,6 +52,8 @@ export const EXTERNAL_ROLES = new Set([
   "scrap_vendor",
   "nbfc_partner",
   "refurbisher", // E-292 — refurbishment partner, not staff
+  "trontek_management", // E-410 — Trontek's own people, not staff
+  "trontek_manager",
 ]);
 
 /**

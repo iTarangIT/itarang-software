@@ -43,8 +43,11 @@ import {
   signedConsentLeadIds,
   type DetachResult,
 } from "@/lib/leads/pushGuards";
+import { isTrontekLead } from "@/lib/trontek/leads";
 
 export const dynamic = "force-dynamic";
+
+const TRONTEK_NOT_PUSHABLE = "This customer belongs to a Trontek dealer, so the file cannot be pushed to another dealer.";
 
 const bodySchema = z
   .object({
@@ -86,7 +89,9 @@ export const GET = withErrorHandler(async (_req: Request, { params }: { params: 
   const currentDealerName = lead.dealerId ? names.get(lead.dealerId) ?? lead.dealerId : null;
 
   // Same rules as POST, minus the target-specific ones (finance, same dealer).
-  const blockedReason: string | null = !house
+  const blockedReason: string | null = (await isTrontekLead(lead.id))
+    ? TRONTEK_NOT_PUSHABLE
+    : !house
     ? "The iTarang house dealer is not set up on this environment."
     : (pushBlockedReason({
         actorRole: user.role,
@@ -125,6 +130,9 @@ export const POST = withErrorHandler(async (req: Request, { params }: { params: 
 
   const lead = await loadFile((await params).id);
   if (!lead) return errorResponse("Lead not found", 404);
+
+  // E-410: moving it would take the customer away from Trontek.
+  if (await isTrontekLead(lead.id)) return errorResponse(TRONTEK_NOT_PUSHABLE, 409);
 
   // Resolve the dealer: a dealer picked from search wins over a typed mobile.
   let target = dealer_id ? await findActiveDealerById(dealer_id) : null;

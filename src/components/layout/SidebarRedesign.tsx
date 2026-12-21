@@ -284,6 +284,7 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
             ...both("gdrive-mirror"),
             // ID 182 — Admin and Sales Head (16 Oct): one id in both menus.
             "house-team-logins",
+            "admin-trontek",
             // Anything else the Sales Head's Settings section gains later.
             { section: "Settings" },
         ],

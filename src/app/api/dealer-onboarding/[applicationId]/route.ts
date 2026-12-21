@@ -8,6 +8,8 @@ import {
 import { eq } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { mayOpenOnboardingApplication } from "@/lib/auth/dealerValidationRules";
+import { getPartnerTag } from "@/lib/trontek/applications";
+import { hasTrontekTables } from "@/lib/trontek/tables";
 
 type RouteContext = {
   params: Promise<{ applicationId: string }>;
@@ -71,9 +73,13 @@ export async function GET(_req: NextRequest, context: RouteContext) {
           .where(eq(dealerOnboardingDocuments.application_id, applicationId))
       : [];
 
+    // E-410 — Trontek's application? null = iTarang; left out when unknown.
+    const tag = application && (await hasTrontekTables()) ? await getPartnerTag(application.id) : undefined;
+    const partner = tag ? { code: tag.enteredCode, executiveName: tag.executiveName } : tag;
+
     return NextResponse.json({
       success: true,
-      application,
+      application: application && { ...application, partner },
       documents,
     });
   } catch (error: any) {

@@ -5,6 +5,14 @@ import { BUYBACK_ADMIN_ROLES } from "@/lib/buyback/roles";
 import { NEODOVE_ADMIN_ROLES } from "@/lib/neodove/roles";
 import { staffPageRolesFor } from "@/lib/auth/staffPageRoles";
 import { DEALER_VALIDATION_PAGE_ROLES } from "@/lib/auth/dealerValidationRules";
+import { PARTNER_DIRECTORY_ROLES } from "@/lib/partner/directoryRules";
+import {
+  isTrontekRole,
+  TRONTEK_HOME,
+  TRONTEK_PAGE_ROLES,
+  trontekMayCallApi,
+  trontekMayOpenPage,
+} from "@/lib/trontek/accessRules";
 import { detectThreat, detectBodyThreat, type ThreatSignal } from "@/lib/security/detect";
 import { trackRequest, type RateSignal } from "@/lib/security/rate-watch";
 import { postSecurityEvent, SECURITY_INGEST_PATH } from "@/lib/security/report-event";
@@ -408,6 +416,20 @@ export async function middleware(request: NextRequest) {
   // API call. Outcome is identical: these paths were public (unauthenticated)
   // and fell through to finalize() (authenticated) before this early exit.
   if (path.startsWith("/api") || path.startsWith("/_next") || path === "/favicon.ico") {
+    // E-410 — Trontek logins belong to another company and get an allow-list.
+    // Without this, every route that checks only "signed in" would answer them.
+    // The role comes from the session token, so this adds no query, and no other
+    // role is affected.
+    if (user && path.startsWith("/api")) {
+      const tokenRole =
+        (user.app_metadata as { role?: string } | undefined)?.role ||
+        (user.user_metadata as { role?: string } | undefined)?.role;
+      if (isTrontekRole(tokenRole) && !trontekMayCallApi(path)) {
+        return finalize(
+          NextResponse.json({ success: false, error: { message: "Forbidden" } }, { status: 403 }),
+        );
+      }
+    }
     // ── API login gate (tracker ID 118). An /api request with no session, on
     // a path that is not deliberately public (src/lib/security/publicApi.ts),
     // is refused here before any route code runs — or only logged, in the
@@ -434,6 +456,10 @@ export async function middleware(request: NextRequest) {
   }
 
   const roleDashboards: Record<string, string> = {
+    // E-410 — Trontek managers and management. The "/trontek" sharedRouteAccess
+    // row below admits both (same reason as the /feature-requests logins).
+    trontek_management: TRONTEK_HOME,
+    trontek_manager: TRONTEK_HOME,
     ceo: "/ceo",
     business_head: "/business-head",
     sales_head: "/sales-head",
@@ -624,6 +650,13 @@ export async function middleware(request: NextRequest) {
     });
   }
 
+  // E-410 — the page half of the Trontek allow-list (see the /api half above).
+  // Must run before every rule below: the last line of this function renders
+  // any page nobody listed.
+  if (isTrontekRole(role) && !trontekMayOpenPage(path)) {
+    return finalize(NextResponse.redirect(new URL(TRONTEK_HOME, request.url)));
+  }
+
   // First-login forced password reset for NBFC partners. Activation route sets
   // users.must_change_password=true; /api/auth/change-password clears it.
   if (
@@ -701,6 +734,8 @@ export async function middleware(request: NextRequest) {
 
   // Shared access routes
   const sharedRouteAccess: Record<string, string[]> = {
+    // E-410 — Trontek's own pages; iTarang admin, Sales Head and CEO read them too.
+    "/trontek": [...TRONTEK_PAGE_ROLES],
     // NBFC Risk Head dashboard — the second-approver surface of the
     // battery-immobilisation gate. All NBFC users sign in as `nbfc_partner`;
     // the layout does the fine-grained nbfc_users.role === 'nbfc_risk_head'
@@ -710,6 +745,11 @@ export async function middleware(request: NextRequest) {
     // this row only decides who can open the pages. CEO removed: the module is
     // parked (tracker ID 140, 10 Oct) and its seats are switched off.
     "/feature-requests": ["product_head", "tech_head", "developer"],
+    // Partner directory (Dealer directory / Customer KYC) — same list the pages'
+    // requireRole and their APIs use. Without these rows the "/partner" prefix
+    // below bounces every non-partner (the developer login, 20 Dec 2026).
+    "/partner/dealers": [...PARTNER_DIRECTORY_ROLES],
+    "/partner/customer-kyc": [...PARTNER_DIRECTORY_ROLES],
     // ID 166 item 11: Admin and the dealer account's owner read the page too;
     // the API narrows an owner to its own applications and keeps the actions
     // with the Sales Head and the CEO.

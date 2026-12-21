@@ -35,6 +35,10 @@ type LeadReview = {
     owner_name: string;
     dealer_name: string;
     dealer_id?: string | null;
+    /** E-410 — a Trontek dealer's customer; the Trontek manager reviews it. */
+    trontek?: boolean;
+    /** Trontek reviews this customer; this user may only look. */
+    view_only?: boolean;
     city?: string | null;
     submitted_at?: string | null;
     reviewed_at?: string | null;
@@ -433,7 +437,7 @@ export default function AdminKYCReviewPage() {
                                         </div>
                                         <div className="text-left">
                                             <div className="font-bold text-gray-900">{lead.owner_name}</div>
-                                            <div className="text-xs text-gray-500">Lead: {lead.lead_id} · Dealer: {lead.dealer_name}</div>
+                                            <div className="text-xs text-gray-500">Lead: {lead.lead_id} · Dealer: {lead.dealer_name}{lead.trontek && <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">Trontek</span>}</div>
                                             {lead.latest_rejection_reason && (
                                                 <div
                                                     className="text-xs text-red-600 mt-0.5 truncate max-w-[420px]"
@@ -541,7 +545,7 @@ export default function AdminKYCReviewPage() {
                                                                         <Eye className="w-3.5 h-3.5" />
                                                                     </a>
                                                                 )}
-                                                                {reviewOnCasePage ? (
+                                                                {lead.view_only ? null : reviewOnCasePage ? (
                                                                     doc.status !== 'verified' && (
                                                                         <a
                                                                             href={`/admin/kyc-review/${lead.lead_id}`}

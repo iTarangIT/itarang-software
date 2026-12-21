@@ -1,5 +1,6 @@
 "use client";
 
+import CompanyChoice from "../CompanyChoice";
 import FileUploadCard from "../FileUploadCard";
 import { useOnboardingStore } from "@/store/onboardingStore";
 import { DEALER_TYPE_OPTIONS } from "@/lib/dealer/dealer-type";
@@ -17,6 +18,8 @@ export default function StepCompany() {
   return (
     <div className="rounded-3xl border border-[#E3E8EF] bg-white p-6 shadow-sm md:p-8">
       <h2 className="mb-8 text-2xl font-bold text-[#173F63]">Business Details</h2>
+
+      <CompanyChoice />
 
       {/* Dealer type — New / Scrap / Both. Drives later agreement & dashboard
           branching (E-202); for now it is captured on the application. */}

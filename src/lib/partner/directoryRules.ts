@@ -5,8 +5,13 @@
 // browser pages, the CSV routes and the tests share one copy. Filtering in one
 // place is what makes "Download CSV" return exactly the rows on screen.
 
-/** Who may open the directory pages and their APIs (all GET only). */
-export const PARTNER_DIRECTORY_ROLES = ["partner", "admin", "ceo"] as const;
+/**
+ * Who may open the directory pages and their APIs (all GET only).
+ * 20 Dec 2026 (user): the developer login reads them too, view and download
+ * only. Aadhaar / PAN / bank stay masked for it: developer is not in
+ * FULL_ID_ROLES (seesFullDealerIds).
+ */
+export const PARTNER_DIRECTORY_ROLES = ["partner", "admin", "ceo", "developer"] as const;
 
 export type Tone = "good" | "wait" | "bad" | "idle";
 

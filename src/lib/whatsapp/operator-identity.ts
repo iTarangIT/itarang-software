@@ -26,6 +26,8 @@ export interface WhatsAppOperator {
   /** Optional CRM login link; null for operators with no dashboard account. */
   userId: string | null;
   email: string | null;
+  /** E-411 — set by runOperatorTurn when the number is a Trontek salesperson's. */
+  trontek?: { executiveId: string; code: string };
 }
 
 /**

@@ -263,12 +263,22 @@ export async function setKycAutoApprovalSettings(
     patch: Partial<KycAutoApprovalSettings> | Record<string, unknown>,
 ): Promise<KycAutoApprovalSettings> {
     const current = await getKycAutoApprovalSettings();
-    const next = normalizeKycAutoApprovalSettings(patch, current);
+    return saveKycAutoApprovalSettings(
+        SETTINGS_KEY,
+        normalizeKycAutoApprovalSettings(patch, current),
+    );
+}
+
+/** Store a complete settings object under its key (iTarang's, or one of Trontek's). */
+export async function saveKycAutoApprovalSettings(
+    key: string,
+    next: KycAutoApprovalSettings,
+): Promise<KycAutoApprovalSettings> {
     const now = new Date();
 
     await db
         .insert(appSettings)
-        .values({ key: SETTINGS_KEY, value: next, updated_at: now })
+        .values({ key, value: next, updated_at: now })
         .onConflictDoUpdate({
             target: appSettings.key,
             set: { value: next, updated_at: now },
@@ -296,26 +306,29 @@ export function scopedToLead(
 }
 
 /**
- * `scopedToLead` for callers that only have the lead id. Never throws: a
+ * The settings that govern ONE lead: iTarang's, or for a Trontek dealer's
+ * customer Trontek's own (E-410), scoped with `scopedToLead`. Never throws: a
  * failed lookup is treated as "not covered" (enabled: false), the safe
  * direction — the case waits for a human.
  */
 export async function getKycAutoApprovalSettingsForLead(
     leadId: string,
 ): Promise<KycAutoApprovalSettings> {
-    const settings = await getKycAutoApprovalSettings();
-    if (!settings.enabled) return settings;
     try {
         const [lead] = await db
-            .select({ payment_method: leads.payment_method })
+            .select({ payment_method: leads.payment_method, dealer_id: leads.dealer_id })
             .from(leads)
             .where(eq(leads.id, leadId))
             .limit(1);
-        if (!lead) return { ...settings, enabled: false };
+        if (!lead) return { ...DEFAULT_KYC_AUTO_APPROVAL_SETTINGS };
+        // Imported here because that module reads this one.
+        const { trontekKycSettingForDealer } = await import("@/lib/trontek/kycAutomation");
+        const settings =
+            (await trontekKycSettingForDealer(lead.dealer_id)) ?? (await getKycAutoApprovalSettings());
         return scopedToLead(settings, lead.payment_method);
     } catch (err) {
         console.error(`[kyc-auto-approval] failed to read lead ${leadId} for scope:`, err);
-        return { ...settings, enabled: false };
+        return { ...DEFAULT_KYC_AUTO_APPROVAL_SETTINGS };
     }
 }
 

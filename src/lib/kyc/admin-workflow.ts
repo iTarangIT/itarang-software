@@ -10,6 +10,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { createClient } from "@/lib/supabase/server";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
 
 export const ADMIN_KYC_OPEN_STATUSES = [
   "pending_itarang_verification",
@@ -129,10 +130,23 @@ export async function requireAdminAppUser(): Promise<AppUser | null> {
  * refuse, exactly like requireAdminAppUser.
  */
 export async function requireAdminAppUserForLead(leadId: string): Promise<AppUser | null> {
-  const appUser = await requireAdminAppUser();
-  if (!appUser || !leadId) return null;
+  const appUser = await getAuthenticatedAppUser();
+  // E-410: a Trontek login passes only for its own dealers' customers (below).
+  if (!appUser || !leadId || !(ADMIN_ROLES.has(appUser.role) || isTrontekRole(appUser.role))) return null;
   const { backOfficeMayReachLead } = await import("@/lib/auth/requireLeadAccess");
   return (await backOfficeMayReachLead(appUser, leadId)) ? appUser : null;
+}
+
+/**
+ * E-410: requireAdminAppUserForLead for a step that CHANGES the customer's KYC.
+ * iTarang staff only view a Trontek customer's. Every action route under
+ * /api/admin/kyc/[leadId] uses this; loan-stage routes keep the gate above.
+ */
+export async function requireKycReviewerForLead(leadId: string): Promise<AppUser | null> {
+  const appUser = await requireAdminAppUserForLead(leadId);
+  if (!appUser) return null;
+  const { trontekKycViewOnly } = await import("@/lib/trontek/leads");
+  return (await trontekKycViewOnly(appUser.role, leadId)) ? null : appUser;
 }
 
 export async function requireDealerAppUser(): Promise<AppUser | null> {

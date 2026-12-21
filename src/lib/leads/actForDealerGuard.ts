@@ -30,6 +30,7 @@ import { loadHolidays } from "@/lib/calendar/holidays";
 import { officeHoursResolver } from "@/lib/calendar/officeHoursStore";
 import { houseDealerCode } from "@/lib/leads/dealerByMobile";
 import { dealerDisplayNames, houseOriginatedLeadIds } from "@/lib/leads/pushGuards";
+import { isTrontekLead } from "@/lib/trontek/leads";
 
 import {
   ACTED_FOR_DEALER,
@@ -258,6 +259,10 @@ export async function gateLeadActor(
       ok: true,
       actor: { kind: "dealer", userId: user.id, userName: user.name ?? "", role, leadId: lead.id, leadDealerId: lead.dealer_id, housePushed: false },
     };
+  }
+  // E-410: iTarang does not work a Trontek dealer's file for them.
+  if (kind === "itarang" && opts.write && (await isTrontekLead(lead.id))) {
+    return { ok: false, status: 403, message: "This is a Trontek dealer's customer. You can view the file but not act on it." };
   }
   const housePushed = kind === "house" ? true : await isHousePushedFile(lead.id);
 

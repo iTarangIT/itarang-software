@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { dealerOnboardingApplications } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { createClient } from "@supabase/supabase-js";
-import { requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
 import { isS3Backend, putObject, filesProxyPath } from "@/lib/storage/s3";
 
 type RouteContext = {
@@ -21,7 +21,7 @@ function basicAuthHeader(clientId: string, clientSecret: string) {
 }
 
 export async function POST(_req: NextRequest, context: RouteContext) {
-  const auth = await requireSalesHead();
+  const auth = await requireDealerVerifier((await context.params).dealerId);
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

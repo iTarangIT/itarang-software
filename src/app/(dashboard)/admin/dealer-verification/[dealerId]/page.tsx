@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import RequestCorrectionDialog from "@/components/admin/dealer-verification/RequestCorrectionDialog";
 import DealerTypeBadge from "@/components/admin/dealer-verification/DealerTypeBadge";
 import { LeadMatchPanel } from "@/components/admin/dealer-verification/LeadMatchPanel";
+import TrontekPanel, { type TrontekInfo } from "@/components/admin/dealer-verification/TrontekPanel";
 import { dealerTypeLabel } from "@/lib/dealer/dealer-type";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
 import { OVERRIDE_REASON_MIN } from "@/lib/agreement/executedAgreementCheck";
@@ -188,6 +189,10 @@ type DealerReviewData = {
   salesManagerMobile?: string;
   /** ID 66 (E-321) — users.id of the salesperson; approval is blocked while empty. */
   salespersonUserId?: string | null;
+  /** E-410 — set for a Trontek dealer, null for an iTarang one. */
+  trontek?: TrontekInfo | null;
+  /** iTarang staff looking at a Trontek dealer: no edits, no actions. The APIs refuse them too. */
+  viewOnly?: boolean;
   partners?: OwnershipPerson[];
   directors?: OwnershipPerson[];
   agreementLanguage?: string;   // ✅ NEW
@@ -550,6 +555,7 @@ function GstAddressCard({
   onToggleRole,
   onRemove,
   removable,
+  readOnly = false,
 }: {
   address: GstAddressUI;
   editing: boolean;
@@ -557,6 +563,7 @@ function GstAddressCard({
   onToggleRole: (role: AddressRoleUI) => void;
   onRemove?: () => void;
   removable?: boolean;
+  readOnly?: boolean;
 }) {
   const roles = Array.isArray(address.roles) ? address.roles : [];
   return (
@@ -588,7 +595,7 @@ function GstAddressCard({
         <InfoField label="Address" value={addressDisplay(address)} />
       )}
 
-      {/* Role checkboxes — always interactive (no edit mode needed). The admin
+      {/* Role checkboxes — interactive without edit mode, unless view-only. The admin
           can tick one or several (Billing / Dispatch / Other) per address. */}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -604,6 +611,7 @@ function GstAddressCard({
               <input
                 type="checkbox"
                 checked={active}
+                disabled={readOnly}
                 onChange={() => onToggleRole(opt.value)}
                 className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-200"
               />
@@ -842,6 +850,7 @@ function ActionCard({
   branchAck, setBranchAck,
   hasSalesperson,
   onSetSalesperson,
+  executiveMissing = false,
   leadMatchBlocked = false,
 }: {
   remarks: string;
@@ -864,6 +873,8 @@ function ActionCard({
   onSetSalesperson?: (salespersonUserId: string) => Promise<boolean>;
   branchAck: boolean;
   setBranchAck: (value: boolean) => void;
+  /** E-410 — a Trontek dealer whose sales executive is not known yet. */
+  executiveMissing?: boolean;
   /** ID 214 — the lead is not confirmed yet. */
   leadMatchBlocked?: boolean;
 }) {
@@ -888,7 +899,7 @@ function ActionCard({
   // ID 66 — every onboarding names its salesperson before approval.
   const salespersonBlock = !hasSalesperson;
   const approvalBlocked =
-    financeGateBlock || duplicateBlock || submissionGateBlock || branchAckBlock || salespersonBlock ||
+    financeGateBlock || duplicateBlock || submissionGateBlock || branchAckBlock || salespersonBlock || executiveMissing ||
     (leadMatchBlocked && !submissionGateBlock);
   const [quickSalesperson, setQuickSalesperson] = useState("");
   const [quickSalespersonSaving, setQuickSalespersonSaving] = useState(false);
@@ -961,6 +972,12 @@ function ActionCard({
             </p>
           </div>
         </div>
+      )}
+
+      {executiveMissing && !submissionGateBlock && (
+        <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Approval waits for the sales executive. It is set in the Trontek sales team section.
+        </p>
       )}
 
       {salespersonBlock && !submissionGateBlock && (
@@ -1142,6 +1159,14 @@ export default function DealerReviewPage() {
   const [branchAck, setBranchAck] = useState(false);
   // ID 214: approval waits until the lead is confirmed (LeadMatchPanel).
   const [leadMatchBlocked, setLeadMatchBlocked] = useState(false);
+  // E-410 — the same screen serves /trontek/verification.
+  const onTrontek = usePathname().startsWith("/trontek");
+  const viewOnly = data?.viewOnly === true;
+  const queueHref = onTrontek
+    ? "/trontek/verification"
+    : data?.trontek
+      ? "/admin/dealer-verification?company=trontek"
+      : "/admin/dealer-verification";
 
   // ✅ NEW — edit state
   const [isEditing, setIsEditing]   = useState(false);
@@ -1190,7 +1215,8 @@ export default function DealerReviewPage() {
   // the application loads. Only fills when the fields are still empty, so an
   // admin edit is never clobbered; the values remain editable before initiating.
   useEffect(() => {
-    if ((data?.source || "").toLowerCase() !== "whatsapp") return;
+    // E-410: not for a Trontek dealer, whose counter-signer is Trontek's.
+    if ((data?.source || "").toLowerCase() !== "whatsapp" || data?.trontek) return;
     setItarangSigner((s) =>
       s.name || s.email || s.mobile
         ? s
@@ -1200,7 +1226,8 @@ export default function DealerReviewPage() {
             mobile: "8796278200",
           },
     );
-  }, [data?.source]);
+  }, [data?.source, data?.trontek]);
+  const firm = data?.trontek ? "Trontek" : "iTarang";
   const [tracking, setTracking]             = useState<AgreementTrackingResponse | null>(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [auditTrailLoading, setAuditTrailLoading] = useState(false);
@@ -1973,7 +2000,7 @@ export default function DealerReviewPage() {
             </a>
           ))}
       </div>
-      {pendingOverride.canDecide ? (
+      {viewOnly ? null : pendingOverride.canDecide ? (
         <>
           <input
             type="text"
@@ -2161,11 +2188,11 @@ export default function DealerReviewPage() {
       const isPhone = (v?: string | null) => !!v && v.replace(/[^\d]/g, "").length >= 10;
 
       if (!itarang1?.name || !isEmail(itarang1?.email) || !isPhone(itarang1?.mobile)) {
-        toast.error("Enter the iTarang Signer 1 name, a valid email, and a 10-digit phone before initiating.");
+        toast.error(`Enter the ${firm} Signer 1 name, a valid email, and a 10-digit phone before initiating.`);
         return;
       }
       if (itarang2Started && (!itarang2?.name || !isEmail(itarang2?.email) || !isPhone(itarang2?.mobile))) {
-        toast.error("iTarang Signer 2 is optional, but if added it needs a valid name, email, and 10-digit phone.");
+        toast.error(`${firm} Signer 2 is optional, but if added it needs a valid name, email, and 10-digit phone.`);
         return;
       }
     }
@@ -2254,7 +2281,7 @@ export default function DealerReviewPage() {
           json?.details?.canUploadAuditTrail ? { duration: 20_000 } : undefined);
         return;
       }
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while approving");
     } finally { setSubmitting(false); }
@@ -2285,7 +2312,7 @@ export default function DealerReviewPage() {
         return;
       }
       toast.success(json?.emailSent ? "Dealer approved — welcome credentials sent." : "Dealer approved.");
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while approving");
     } finally { setSubmitting(false); }
@@ -2309,7 +2336,7 @@ export default function DealerReviewPage() {
         toast.error(json?.message || `Reject failed (HTTP ${res.status})`);
         return;
       }
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while rejecting");
     } finally { setSubmitting(false); }
@@ -2334,7 +2361,7 @@ export default function DealerReviewPage() {
   }
 
   // ✅ NEW — Edit / Save / Cancel button cluster for the section header
-  const companyCardHeaderRight = (
+  const companyCardHeaderRight = viewOnly ? null : (
     <div className="flex items-center gap-2">
       {isEditing ? (
         <>
@@ -2411,16 +2438,21 @@ export default function DealerReviewPage() {
               </span>
             ) : null}
             {data.financeEnabled ? <AgreementBadge value={agreementStatusForUi} /> : null}
-            <a
+            {!data.trontek && <a
               href={`/admin/dealer-verification/${dealerId}/nbfcs`}
               className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
               title="NBFCs explicitly blocked for this dealer. By default, all geo-matched NBFCs auto-enroll into Section G."
             >
               <Landmark className="h-3.5 w-3.5" />
               Excluded NBFCs
-            </a>
+            </a>}
+            {data.trontek && (
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                Trontek{viewOnly ? " · View only" : ""}
+              </span>
+            )}
             {/* TEST-ONLY: skip agreement + signing, approve dealer directly. */}
-            <button
+            {!onTrontek && !viewOnly && <button
               type="button"
               onClick={handleDevApprove}
               disabled={submitting || isRejected}
@@ -2432,7 +2464,7 @@ export default function DealerReviewPage() {
               <span className="rounded-full bg-violet-100/80 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-violet-500">
                 Test
               </span>
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -2444,14 +2476,14 @@ export default function DealerReviewPage() {
                 <p className="font-semibold">Correction Requested</p>
                 <p className="mt-1">Admin has requested corrections for this application. Update the required details and save the form for re-validation.</p>
                 {data?.correctionRemarks && <p className="mt-2 text-xs"><strong>Remarks:</strong> {data.correctionRemarks}</p>}
-                <button
+                {!viewOnly && <button
                   type="button"
                   onClick={handleCancelCorrection}
                   disabled={cancellingCorrection}
                   className="mt-3 inline-flex items-center gap-2 rounded-full border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-700 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {cancellingCorrection ? "Cancelling…" : "Cancel correction request"}
-                </button>
+                </button>}
               </div>
             </div>
           </div>
@@ -2603,7 +2635,7 @@ export default function DealerReviewPage() {
             {gstAddressCards.length > 0 && (
               <>
                 <SubsectionHeading label="GST Places of Business" />
-                <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+                {!viewOnly && <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
                   Tick the role(s) for each address — Billing, Dispatch and/or
                   Other. You can tick one or several; changes save automatically.
                   {gstSaving && (
@@ -2611,8 +2643,8 @@ export default function DealerReviewPage() {
                       <Loader2 className="h-3 w-3 animate-spin" /> Saving…
                     </span>
                   )}
-                </p>
-                {gstRoleWarning && (
+                </p>}
+                {gstRoleWarning && !viewOnly && (
                   <div className="mb-3 flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50/70 px-4 py-3">
                     <AlertTriangle className="h-4 w-4 text-amber-600" />
                     <p className="text-sm font-medium text-amber-700">
@@ -2628,6 +2660,7 @@ export default function DealerReviewPage() {
                       editing={isEditing}
                       onFieldChange={handleGstFieldChange(gstAddresses.principal.id)}
                       onToggleRole={handleGstToggleRole(gstAddresses.principal.id)}
+                      readOnly={viewOnly}
                     />
                   )}
                   {gstAddresses?.additional.map((addr) => (
@@ -2637,6 +2670,7 @@ export default function DealerReviewPage() {
                       editing={isEditing}
                       onFieldChange={handleGstFieldChange(addr.id)}
                       onToggleRole={handleGstToggleRole(addr.id)}
+                      readOnly={viewOnly}
                       removable
                       onRemove={() => handleRemoveGstAddress(addr.id)}
                     />
@@ -2714,6 +2748,8 @@ export default function DealerReviewPage() {
               )}
             </div>
 
+            {/* E-410 — a Trontek dealer has TrontekPanel instead. */}
+            {!data.trontek && <>
             <SubsectionHeading label="Salesperson" />
             {!data.salespersonUserId && (
               <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -2747,6 +2783,7 @@ export default function DealerReviewPage() {
                 </>
               )}
             </div>
+            </>}
 
             {/* Read-only partner / director roster — admins can request
                 corrections on these via the existing correction flow. */}
@@ -2845,7 +2882,7 @@ export default function DealerReviewPage() {
             )}
 
             {/* Admin add / replace document */}
-            {!isRejected && (
+            {!isRejected && !viewOnly && (
               <div className="mt-6 rounded-2xl border border-blue-200 bg-blue-50/50 p-5">
                 <div className="flex items-start gap-3">
                   <UploadCloud className="mt-0.5 h-5 w-5 text-blue-600" />
@@ -2974,11 +3011,12 @@ export default function DealerReviewPage() {
                     </span>
                   )}
                 </div>
-                <p className="mb-3 text-xs text-slate-500">
+                {!viewOnly && <p className="mb-3 text-xs text-slate-500">
                   Select the language for the dealer agreement document.
-                </p>
+                </p>}
                 <select
                   value={agreementLanguage}
+                  disabled={viewOnly}
                   onChange={(e) => handleLanguageChange(e.target.value)}
                   className="h-11 w-full max-w-xs rounded-2xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 cursor-pointer"
                 >
@@ -3015,7 +3053,7 @@ export default function DealerReviewPage() {
                   created in a different Digio environment that 404s here. Shown
                   for any initiated-but-not-completed agreement. Upload the final
                   PDFs to mark it completed and unblock approval. */}
-              {(isManualAgreement || hasInitiatedAgreement) && !isAgreementCompleted && !isRejected && (
+              {(isManualAgreement || hasInitiatedAgreement) && !isAgreementCompleted && !isRejected && !viewOnly && (
                 <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/60 p-5">
                   <div className="flex items-start gap-3">
                     <UploadCloud className="mt-0.5 h-5 w-5 text-amber-600" />
@@ -3139,7 +3177,7 @@ export default function DealerReviewPage() {
               {/* ID 55 — after completion, more audit trails (or a clearer
                   signed copy) can be added. They are read and checked the same
                   way; the status and dates never change again. */}
-              {isAgreementCompleted && !isRejected && (
+              {isAgreementCompleted && !isRejected && !viewOnly && (
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-900">Add agreement documents</p>
                   <p className="mt-1 text-xs text-slate-500">
@@ -3189,15 +3227,15 @@ export default function DealerReviewPage() {
                   initiate; the dealer signer is auto-filled from the owner
                   contact on the backend. WhatsApp-only: web dealers carry their
                   iTarang signatory from the Step-5 wizard config. */}
-              {isWhatsAppDealer && !hasInitiatedAgreement && !isRejected && (
+              {isWhatsAppDealer && !hasInitiatedAgreement && !isRejected && !viewOnly && (
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="mb-1 flex items-center gap-2">
                     <FileSignature className="h-4 w-4 text-slate-500" />
-                    <p className="text-sm font-semibold text-slate-800">iTarang Signer 1</p>
+                    <p className="text-sm font-semibold text-slate-800">{firm} Signer 1</p>
                     <span className="text-xs text-rose-500">*required</span>
                   </div>
                   <p className="mb-3 text-xs text-slate-500">
-                    The iTarang authorized signatory who counter-signs this agreement.
+                    The {firm} authorized signatory who counter-signs this agreement.
                     They&apos;ll be notified by <strong>email</strong>.
                     {(data.source || "web").toLowerCase() === "whatsapp"
                       ? " The dealer receives their sign link on WhatsApp."
@@ -3234,13 +3272,13 @@ export default function DealerReviewPage() {
                       onClick={() => setShowSigner2(true)}
                       className="mt-5 inline-flex items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600"
                     >
-                      <Plus className="h-4 w-4" /> Add iTarang Signer 2
+                      <Plus className="h-4 w-4" /> Add {firm} Signer 2
                     </button>
                   ) : (
                     <div className="mt-5 border-t border-slate-100 pt-4">
                       <div className="mb-1 flex items-center gap-2">
                         <FileSignature className="h-4 w-4 text-slate-400" />
-                        <p className="text-sm font-semibold text-slate-700">iTarang Signer 2</p>
+                        <p className="text-sm font-semibold text-slate-700">{firm} Signer 2</p>
                         <span className="text-xs text-slate-400">optional</span>
                         <button
                           type="button"
@@ -3251,7 +3289,7 @@ export default function DealerReviewPage() {
                         </button>
                       </div>
                       <p className="mb-3 text-xs text-slate-500">
-                        Second iTarang authorized signatory. Also notified by <strong>email</strong>.
+                        Second {firm} authorized signatory. Also notified by <strong>email</strong>.
                       </p>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                         <input
@@ -3288,7 +3326,7 @@ export default function DealerReviewPage() {
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5">
                   <div className="mb-3 flex items-center gap-2">
                     <FileSignature className="h-4 w-4 text-slate-500" />
-                    <p className="text-sm font-semibold text-slate-800">iTarang Signers</p>
+                    <p className="text-sm font-semibold text-slate-800">{firm} Signers</p>
                     <span className="text-xs text-slate-400">locked after initiation</span>
                   </div>
                   <div className="space-y-3">
@@ -3320,7 +3358,7 @@ export default function DealerReviewPage() {
                   Digio document to initiate, refresh or re-initiate — the
                   server refuses all three (E-225) — so showing them would only
                   offer the admin buttons that 400. */}
-              {!isManualAgreement && (
+              {!isManualAgreement && !viewOnly && (
               <div className="mt-5 flex flex-wrap gap-3">
                 {!hasInitiatedAgreement && (
                   <button onClick={() => handleAgreementAction("initiate")}
@@ -3406,6 +3444,7 @@ export default function DealerReviewPage() {
                             <td className="px-6 py-4">
                               {(() => {
                                 const hasSigned = (signer.signerStatus || "").toLowerCase() === "signed";
+                                if (viewOnly) return <span className="text-slate-400">View only</span>;
                                 if (tracking?.canReInitiate) {
                                   return (
                                     <button onClick={() => handleAgreementAction("reinitiate")}
@@ -3488,24 +3527,40 @@ export default function DealerReviewPage() {
             <CorrectionResponsePanel
               dealerId={data.id}
               round={data.correctionRound}
+              readOnly={viewOnly}
               onApplied={reloadDealer}
             />
           ) : null}
 
           {/* ID 214 — the lead this onboarding is on; approval waits for Confirm. */}
-          {data.onboardingStatus !== "approved" && (
+          {data.trontek && <TrontekPanel dealerId={data.id} info={data.trontek} onChanged={reloadDealer} />}
+          {data.onboardingStatus !== "approved" && !data.trontek && (
             <LeadMatchPanel dealerId={data.id} readOnly={isRejected} onBlockedChange={setLeadMatchBlocked} />
           )}
         </div>
 
-        <ActionCard
+        {viewOnly ? (
+          <aside className="sticky top-6 self-start rounded-[28px] border border-slate-200 bg-white p-6 shadow-sm">
+            <h3 className="text-lg font-semibold text-slate-900">View only</h3>
+            <p className="mt-2 text-sm text-slate-600">
+              This is a Trontek dealer. Trontek verifies and approves it, so nothing can be changed here.
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push(queueHref)}
+              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" /> Back to Queue
+            </button>
+          </aside>
+        ) : <ActionCard
           remarks={remarks}
           setRemarks={setRemarks}
           submitting={submitting || isRejected}
           onApprove={handleApprove}
           onCorrection={handleCorrection}
           onReject={handleReject}
-          onBack={() => router.push("/admin/dealer-verification")}
+          onBack={() => router.push(queueHref)}
           financeEnabled={data.financeEnabled}
           agreementStatus={agreementStatusForUi}
           isManualAgreement={isManualAgreement}
@@ -3514,15 +3569,16 @@ export default function DealerReviewPage() {
           onboardingStatus={data.onboardingStatus}
           branchAck={branchAck}
           setBranchAck={setBranchAck}
-          hasSalesperson={!!data.salespersonUserId}
+          hasSalesperson={!!data.trontek || !!data.salespersonUserId}
+          executiveMissing={!!data.trontek && !data.trontek.executiveId}
           onSetSalesperson={handleQuickSetSalesperson}
           leadMatchBlocked={data.onboardingStatus !== "approved" && leadMatchBlocked}
-        />
+        />}
 
         {/* Finance enablement for a dealer already approved WITHOUT it. Not
             shown pre-approval — until then finance is decided by the normal
             approve path. */}
-        {data.onboardingStatus === "approved" && !isRejected && (
+        {data.onboardingStatus === "approved" && !isRejected && !viewOnly && (
           <FinanceEnablementCard
             financeEnabled={data.financeEnabled}
             financeLive={data.financeLive}

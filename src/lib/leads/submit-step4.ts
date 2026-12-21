@@ -112,6 +112,14 @@ export async function submitStep4ProductSelection(opts: {
     }
   }
 
+  // E-410: whatever the page, chat or rule asked for, a file stays with its own company's lenders.
+  const { assertLendersAllowed } = await import("@/lib/trontek/lenders");
+  await assertLendersAllowed({
+    dealerCode,
+    nbfcIds: (body.selectedNbfcs ?? []).map((p) => Number(p.nbfc_id)).filter(Number.isFinite),
+    outsideLender: !!body.externalLender,
+  });
+
   const productSelectionId = await generateId("PS");
   const now = new Date();
 

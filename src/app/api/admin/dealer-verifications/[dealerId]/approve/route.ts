@@ -21,7 +21,10 @@ import { ensureDealerAuditTrailUrl } from "@/lib/digio/ensure-audit-trail";
 import { ensureDealerSignedAgreementUrl } from "@/lib/digio/ensure-signed-agreement";
 import { refreshDealerAgreementFromDigio } from "@/lib/agreement/refresh-dealer-agreement";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
+import { getPartnerTag, linkPartnerAccount } from "@/lib/trontek/applications";
+import { numberIsWithItarang } from "@/lib/trontek/whatsappTeam";
 import { leadMatchApprovalBlock } from "@/lib/onboarding/leadMatch";
 import { classifyGstinConflict } from "@/lib/dealer/duplicate-check";
 import { checkCustomerGstin, GSTIN_CHECK_MESSAGE } from "@/lib/leads/gstin";
@@ -40,8 +43,8 @@ type RouteContext = {
 };
 
 /** ID 238: unique, never-matchable GSTIN placeholder for an account with no GSTIN. */
-function pendingGstinPlaceholder(): string {
-  return `PENDING-${Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, "0")}`;
+function pendingGstinPlaceholder(prefix = "PENDING"): string {
+  return `${prefix}-${Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, "0")}`;
 }
 
 function generateDealerCode() {
@@ -164,7 +167,7 @@ function resolveDealerLoginUrl(req: NextRequest): string {
 
 
 export async function POST(req: NextRequest, context: RouteContext) {
-  const auth = await requireSalesHead();
+  const auth = await requireDealerVerifier((await context.params).dealerId);
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;
@@ -179,7 +182,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // finance dealer can be approved without going through initiate → sign →
     // refresh. Everything else (credentials, DB writes, welcome email/WhatsApp)
     // runs identically. Absent/false → byte-for-byte the normal production flow.
-    const devBypassAgreement = body?.devBypassAgreement === true;
+    // E-410: never for a Trontek login, which must not skip the agreement.
+    const devBypassAgreement = body?.devBypassAgreement === true && !isTrontekRole(auth.user.role);
 
     const resolvedLoginUrl = resolveDealerLoginUrl(req);
 
@@ -214,10 +218,20 @@ export async function POST(req: NextRequest, context: RouteContext) {
       );
     }
 
+    // E-410: null = an iTarang dealer. A Trontek dealer names a Trontek sales
+    // executive instead of the salesperson, and has no iTarang lead to credit.
+    const trontek = await getPartnerTag(application.id);
+    if (trontek && !trontek.executiveId) {
+      return NextResponse.json(
+        { success: false, message: "Set the Trontek sales executive on this onboarding before approving it." },
+        { status: 422 }
+      );
+    }
+
     // ID 66 (E-321): every onboarding names its salesperson — an active ISR,
     // ASM or Sales Head — before it can be approved. Covers WhatsApp-bot and
     // self-service onboardings, where nobody was asked.
-    if (!application.salesperson_user_id) {
+    if (!trontek && !application.salesperson_user_id) {
       return NextResponse.json(
         {
           success: false,
@@ -228,7 +242,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     }
 
     // ID 214: Admin confirms the lead, its owner and the credit first.
-    const leadBlock = await leadMatchApprovalBlock(application.id);
+    const leadBlock = trontek ? null : await leadMatchApprovalBlock(application.id);
     if (leadBlock) {
       return NextResponse.json({ success: false, message: leadBlock }, { status: 422 });
     }
@@ -243,6 +257,25 @@ export async function POST(req: NextRequest, context: RouteContext) {
         },
         { status: 400 }
       );
+    }
+
+    // E-410: the two companies' accounts never share a login ID. Without this
+    // the approval would move an existing login onto the Trontek account.
+    if (trontek) {
+      const [taken] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`lower(btrim(${users.email})) = ${dealerLoginEmail.trim().toLowerCase()}`)
+        .limit(1);
+      if (taken) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `${dealerLoginEmail} is already a login ID. Ask the dealer for a different email for their Trontek account, then edit it here.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // E-225 — this gate is an E-SIGN gate, and two of its three conditions are
@@ -386,7 +419,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       Boolean(application.is_branch_dealer) && !isBranchDealer;
     const dealerCode =
       sharedAccountId ||
-      (staleBranchCode ? null : application.dealer_code) ||
+      // E-410: always a new account. A code typed into the form, or left by a
+      // signed-in iTarang dealer, belongs to their iTarang account.
+      (staleBranchCode || trontek ? null : application.dealer_code) ||
       generateDealerCode();
 
     // Pre-flight: for finance-enabled dealers, guarantee BOTH the signed
@@ -542,7 +577,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       const metaRole = typeof meta.role === "string" ? meta.role : null;
       const metaDealerCode =
         typeof meta.dealer_code === "string" ? meta.dealer_code : null;
-      const existingAppDealerUserId = application.dealer_user_id || null;
+      const existingAppDealerUserId = trontek ? null : application.dealer_user_id || null;
 
       let isThisDealer =
         metaRole === "dealer" &&
@@ -801,7 +836,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
           // ("PENDING-<6 hex>", 14 chars) — a second GST-less dealer no longer
           // collides on one shared "PENDING". It fails the GSTIN shape, so every
           // GSTIN-missing rule (gstinMissingSql) still reads it as missing.
-          gstin: application.gst_number || pendingGstinPlaceholder(),
+          // E-410: a Trontek account keeps its real GSTIN on `dealers` only, so
+          // it can never block or be matched as the same dealer's iTarang account.
+          gstin: trontek ? pendingGstinPlaceholder("TRONTEK") : application.gst_number || pendingGstinPlaceholder(),
           pan: application.pan_number || null,
           dealer_code: dealerCode,
           contact_name: application.owner_name || application.company_name || "Dealer",
@@ -821,6 +858,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
       }
       } // end: if (!isBranchDealer)
+
+      if (trontek) await linkPartnerAccount(tx, application.id, dealerCode);
 
       const existingUserRows = await tx
         .select()
@@ -879,11 +918,14 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // ID 67 / P1-4 + P1-1: link this onboarding to its lead by phone (before
     // the conversion below, so a WhatsApp / self-service onboarding converts
     // its lead too), and record how the account came in. Best-effort.
-    await onDealerAccountApproved({ applicationId: application.id, accountId: dealerCode, approvedBy: auth.user.id });
+    // E-410: none of this for a Trontek dealer. No iTarang lead, owner or credit.
+    if (!trontek) {
+      await onDealerAccountApproved({ applicationId: application.id, accountId: dealerCode, approvedBy: auth.user.id });
+    }
 
     // ID 74: the lead this onboarding came from becomes Converted now — the
     // rep's Mark Won only set Won. Post-commit and best-effort.
-    await convertLeadOnOnboardingApproval(dealerId, auth.user.id);
+    if (!trontek) await convertLeadOnOnboardingApproval(dealerId, auth.user.id);
 
     // ID 84.1: a dealer approved with no agreement at all (finance off, not a
     // manual-agreement dealer type) reads "Not needed" on the lead — not
@@ -1036,11 +1078,14 @@ export async function POST(req: NextRequest, context: RouteContext) {
       // slower phone-matched console gate.
       let dealerSessionId = application.wa_session_id ?? null;
       try {
-        dealerSessionId = await bindDealerSession(
-          application.id as string,
-          application.wa_phone as string,
-          (application.owner_name || application.company_name) as string | null,
-        );
+        // E-411: a dealer who also uses this number with iTarang keeps their iTarang chat.
+        if (!trontek || !(await numberIsWithItarang(application.wa_phone as string, dealerCode))) {
+          dealerSessionId = await bindDealerSession(
+            application.id as string,
+            application.wa_phone as string,
+            (application.owner_name || application.company_name) as string | null,
+          );
+        }
       } catch (bindErr) {
         console.error("[approve] dealer session bind failed:", bindErr);
       }

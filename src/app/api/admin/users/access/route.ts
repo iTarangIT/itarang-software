@@ -35,7 +35,7 @@ export const GET = withErrorHandler(async () => {
                ${hasMeta ? sql`(SELECT m.password_changed_at::text FROM user_password_meta m WHERE m.user_id = u.id::text)` : sql`NULL::text`} AS password_changed_at,
                (SELECT MAX(d.created_at)::text FROM data_download_log d WHERE d.user_id = u.id::text) AS last_download_at
           FROM users u
-         WHERE lower(u.role) NOT IN ('dealer', 'nbfc_partner', 'vendor', 'refurbisher')
+         WHERE lower(u.role) NOT IN ('dealer', 'nbfc_partner', 'vendor', 'refurbisher', 'trontek_management', 'trontek_manager')
          ORDER BY (u.is_active IS NOT FALSE) DESC, u.name
     `).catch(() =>
         // data_download_log missing (E-312): the same list without it.
@@ -44,7 +44,7 @@ export const GET = withErrorHandler(async () => {
                    COALESCE(u.must_change_password, false) AS must_change_password,
                    NULL::text AS password_changed_at, NULL::text AS last_download_at
               FROM users u
-             WHERE lower(u.role) NOT IN ('dealer', 'nbfc_partner', 'vendor', 'refurbisher')
+             WHERE lower(u.role) NOT IN ('dealer', 'nbfc_partner', 'vendor', 'refurbisher', 'trontek_management', 'trontek_manager')
              ORDER BY (u.is_active IS NOT FALSE) DESC, u.name`),
     );
     return successResponse({ rows, can_edit: EDIT_ROLES.includes(me.role) });

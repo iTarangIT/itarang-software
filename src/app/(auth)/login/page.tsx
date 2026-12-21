@@ -1,5 +1,6 @@
 'use client';
 
+import { isTrontekRole, TRONTEK_HOME } from "@/lib/trontek/accessRules";
 import { useEffect, useState } from 'react';
 import { Mail, Lock, Loader2, Eye, EyeOff } from 'lucide-react';
 import Image from 'next/image';
@@ -185,6 +186,8 @@ export default function LoginPage() {
                 navigateTo('/operations');
             } else if (appUser.role === 'partner') {
                 navigateTo('/partner');
+            } else if (isTrontekRole(appUser.role)) {
+                navigateTo(TRONTEK_HOME);
             } else if (['product_head', 'tech_head', 'developer'].includes(appUser.role)) {
                 // E-316 — Feature Request module logins.
                 navigateTo('/feature-requests');

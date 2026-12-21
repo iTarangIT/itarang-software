@@ -41,6 +41,12 @@ interface CaseReviewProps {
   leadId: string;
   /** ID 183: Admin / Sales Head only — the CEO is refused by send-consent, so the button is hidden for him. */
   canRegenerateConsent?: boolean;
+  /** Where "Back to Queue" goes. */
+  queueHref?: string;
+  /** False where the viewer has no access to lender requests, so an empty tab would mislead. */
+  showLenderTab?: boolean;
+  /** E-410: iTarang staff on a Trontek customer. Every action is hidden; the APIs refuse them too. */
+  readOnly?: boolean;
 }
 
 interface LeadInfo {
@@ -471,7 +477,7 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   ...Object.fromEntries(OPTIONAL_EXTRA_DOCS.map((d) => [d.key, d.label])),
 };
 
-export default function CaseReview({ leadId, canRegenerateConsent = true }: CaseReviewProps) {
+export default function CaseReview({ leadId, canRegenerateConsent = true, queueHref = "/admin/kyc-review", showLenderTab = true, readOnly = false }: CaseReviewProps) {
   const [data, setData] = useState<CaseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -663,7 +669,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
     const signedUrl = consentPdfOverrides[c.id] ?? c.signedConsentUrl;
 
     if (!signedUrl) {
-      if (c.esignTransactionId) {
+      if (c.esignTransactionId && !readOnly) {
         handleFetchPdf(c);
       } else {
         setConsentActionError("Consent hasn't been sent for signature yet — no signed PDF to review.");
@@ -672,7 +678,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
     }
 
     setViewingConsent({ ...c, signedConsentUrl: signedUrl });
-    if (c.adminViewedAt) return;
+    if (c.adminViewedAt || readOnly) return;
     try {
       const res = await fetch(`/api/admin/kyc/${leadId}/consent/${c.id}/view`, {
         method: "POST",
@@ -815,6 +821,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
     for (const c of data.consent) {
       const signedUrl = consentPdfOverrides[c.id] ?? c.signedConsentUrl;
       if (
+        !readOnly &&
         !signedUrl &&
         c.consentFor === "primary" &&
         c.esignTransactionId &&
@@ -826,7 +833,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
         break;
       }
     }
-  }, [data?.consent, consentPdfOverrides, fetchingPdfId, handleFetchPdf, autoFetchAttempted]);
+  }, [data?.consent, consentPdfOverrides, fetchingPdfId, handleFetchPdf, autoFetchAttempted, readOnly]);
 
   const getVerification = (type: string) =>
     data?.verificationCards.find((v) => v.type === type) || null;
@@ -1449,10 +1456,10 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
                       // Signed PDF is pullable any time an eSign transaction
                       // exists — covers the case where the webhook didn't fire
                       // but DigiO already has the signed document.
-                      const canFetchSigned = !pdfUrl && !!c.esignTransactionId;
-                      const canDecide = !isVerified && !isRejected && (isViewable || isEsignCompleted);
+                      const canFetchSigned = !readOnly && !pdfUrl && !!c.esignTransactionId;
+                      const canDecide = !readOnly && !isVerified && !isRejected && (isViewable || isEsignCompleted);
                       // Re-issue a fresh consent after rejection or an Aadhaar mismatch/failure.
-                      const canRegenerate = canRegenerateConsent && (isRejected || isMismatch);
+                      const canRegenerate = !readOnly && canRegenerateConsent && (isRejected || isMismatch);
                       const isRegeneratingThis = consentActionLoading === `${c.id}:regenerate`;
                       const isConfirmingReject = pendingRejectId === c.id;
                       const isApprovingThis = consentActionLoading === `${c.id}:approve`;
@@ -1665,7 +1672,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
             activeTab === "documents" ? "bg-teal-100 text-teal-700" : "bg-gray-200 text-gray-600"
           }`}>{documents.length}</span>
         </button>
-        <button onClick={() => setActiveTab("nbfc")}
+        {showLenderTab && <button onClick={() => setActiveTab("nbfc")}
           className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
             activeTab === "nbfc"
               ? "bg-white text-teal-700 shadow-md ring-1 ring-teal-100"
@@ -1673,12 +1680,15 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
           }`}>
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
           NBFC Actions
-        </button>
+        </button>}
       </div>
 
       {/* Verification Cards */}
       {activeTab === "verifications" && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+        <fieldset
+          disabled={readOnly}
+          className={`grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-5 items-start ${readOnly ? "[&_button]:hidden" : ""}`}
+        >
           {/* Aadhaar */}
           <AadhaarCard
             leadId={leadId}
@@ -1791,7 +1801,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
             onActionComplete={fetchData}
           />
 
-        </div>
+        </fieldset>
       )}
 
       {/* Step 3 — Panel 2: Document Requests card (BRD §2.9.3). Always
@@ -1802,7 +1812,8 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
           leadId={leadId}
           docs={data.supportingDocs}
           onRefresh={fetchData}
-          onRequestDocs={() => setShowGlobalDocsModal(true)}
+          onRequestDocs={readOnly ? undefined : () => setShowGlobalDocsModal(true)}
+          readOnly={readOnly}
         />
       )}
 
@@ -1827,6 +1838,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
           leadId={leadId}
           coBorrower={data.coBorrower as CoBorrowerData}
           onRefresh={fetchData}
+          readOnly={readOnly}
         />
       )}
 
@@ -1854,7 +1866,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
       )}
 
       {/* Request Co-Borrower Banner — shown when no co-borrower exists yet */}
-      {activeTab === "verifications" && !data.coBorrower && (
+      {activeTab === "verifications" && !data.coBorrower && !readOnly && (
         <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4">
           <div className="flex-shrink-0 w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center">
             <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2078,7 +2090,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
             </div>
             <div>
               <h2 className="text-lg font-bold text-gray-900">Final Decision</h2>
-              <p className="text-xs text-gray-500">Submit your verdict for this KYC case</p>
+              <p className="text-xs text-gray-500">{readOnly ? "Trontek decides this KYC case" : "Submit your verdict for this KYC case"}</p>
             </div>
           </div>
           {isFinalDecided && metadata?.finalDecision && (
@@ -2096,7 +2108,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
               Already {metadata.finalDecision.toUpperCase()}
             </span>
           )}
-          {isFinalDecided && !reopenDecision && (
+          {isFinalDecided && !reopenDecision && !readOnly && (
             <button type="button"
               onClick={() => { setReopenDecision(true); setDecisionResult(null); }}
               className="ml-2 inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors">
@@ -2134,7 +2146,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
           </div>
         )}
 
-        {!isFinalDecided || reopenDecision ? (
+        {!readOnly && (!isFinalDecided || reopenDecision) ? (
           <div className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* Approve */}
@@ -2266,7 +2278,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
                   Resolve before rejecting:{"\n• "}{rejectBlockers.join("\n• ")}
                 </p>
               )}
-              <Link href="/admin/kyc-review"
+              <Link href={queueHref}
                 className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl text-sm font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                 Back to Queue
@@ -2291,7 +2303,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true }: Case
           </div>
         ) : (
           <div className="flex gap-3">
-            <Link href="/admin/kyc-review"
+            <Link href={queueHref}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white shadow-lg shadow-teal-500/30 transition-all">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
               Back to Queue

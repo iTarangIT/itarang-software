@@ -9,7 +9,7 @@ import {
 } from "@/lib/db/schema";
 import {
   createWorkflowId,
-  requireAdminAppUserForLead,
+  requireKycReviewerForLead,
 } from "@/lib/kyc/admin-workflow";
 import {
   autoPushNbfcIfAllVerified,
@@ -36,7 +36,7 @@ export async function POST(
   }: { params: Promise<{ leadId: string; requestId: string }> },
 ) {
   try {
-    const appUser = await requireAdminAppUserForLead((await params).leadId);
+    const appUser = await requireKycReviewerForLead((await params).leadId);
     if (!appUser) {
       return NextResponse.json(
         { success: false, error: { message: "Unauthorized" } },

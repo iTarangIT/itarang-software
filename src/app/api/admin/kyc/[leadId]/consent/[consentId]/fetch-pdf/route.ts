@@ -6,6 +6,8 @@ import { fetchAndStoreSignedConsent } from "@/lib/digio/fetch-signed-consent";
 import { getDigioBaseUrl, getDigioBasicAuth } from "@/lib/digio/client";
 import { guardApi } from "@/lib/auth/apiGuard";
 import { backOfficeMayReachLead } from "@/lib/auth/requireLeadAccess";
+import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from "@/lib/trontek/leads";
 
 const SIGNED_STATES = new Set(["signed", "completed", "executed", "success"]);
 const PENDING_STATES = new Set([
@@ -37,7 +39,7 @@ export async function POST(
     { params }: { params: Promise<{ leadId: string; consentId: string }> }
 ) {
     // ID 118: signed in, with a role that reaches this screen.
-    const authGate = await guardApi(["admin", "ceo", "business_head", "sales_head", "sales_manager", "sales_executive"]);
+    const authGate = await guardApi(["admin", "ceo", "business_head", "sales_head", "sales_manager", "sales_executive", ...TRONTEK_ROLES]);
     if (!authGate.ok) return authGate.response;
     try {
         const { leadId, consentId } = await params;
@@ -48,6 +50,10 @@ export async function POST(
                 { success: false, error: { message: "Forbidden: Insufficient permissions" } },
                 { status: 403 }
             );
+        }
+
+        if (await trontekKycViewOnly(authGate.user.role, leadId)) {
+            return NextResponse.json({ success: false, error: { message: TRONTEK_KYC_VIEW_ONLY } }, { status: 403 });
         }
 
         // The consent must belong to the lead in the URL, or the owner check
