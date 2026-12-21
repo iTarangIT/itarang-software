@@ -92,6 +92,8 @@ export interface ActiveDealer {
     /** E-390 — open the iTarang admin's dealer check when the lead is created. */
     dealerCheck?: { reasonKind: string; candidates: Array<{ dealerId: string; name: string }>; waPhone: string | null };
   };
+  /** E-412 — a Trontek customer with no dealer: the salesperson the new lead is credited to. */
+  trontekDirectBy?: string;
 }
 
 /**
@@ -198,7 +200,11 @@ export async function resolvePushedCustomerDealer(target: {
   // stops being reachable. The file is the dealer's own from the start.
   if (target.trontekExecutiveId) {
     const { dealerLoginId, executiveDealers } = await import("@/lib/trontek/whatsappTeam");
-    const [own] = await executiveDealers(target.trontekExecutiveId, target.dealerCode);
+    const { trontekDirectDealer, TRONTEK_DIRECT } = await import("@/lib/trontek/direct");
+    const direct = target.dealerCode === TRONTEK_DIRECT;
+    const own = direct
+      ? await trontekDirectDealer(target.trontekExecutiveId)
+      : (await executiveDealers(target.trontekExecutiveId, target.dealerCode))[0];
     const uploaderId = own ? await dealerLoginId(own.dealerId) : null;
     if (!own || !uploaderId) return null;
     return {
@@ -207,6 +213,7 @@ export async function resolvePushedCustomerDealer(target: {
       dealerName: own.name,
       financeEnabled: own.financeEnabled,
       actor: { role: "dealer", displayName: `${target.byName} (Trontek)` },
+      ...(direct ? { trontekDirectBy: target.trontekExecutiveId } : {}),
     };
   }
   const house = await resolveHouseDealer();
@@ -366,6 +373,11 @@ export async function createCustomerLead(
       id: crypto.randomUUID(),
       lead_id: leadId,
     });
+
+    if (dealer.trontekDirectBy) {
+      const { creditDirectLead } = await import("@/lib/trontek/direct");
+      await creditDirectLead(tx, leadId, dealer.trontekDirectBy);
+    }
 
     if (dealer.pushedBy) {
       await tx.insert(auditLogs).values({

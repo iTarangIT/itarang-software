@@ -316,15 +316,15 @@ export async function getKycAutoApprovalSettingsForLead(
 ): Promise<KycAutoApprovalSettings> {
     try {
         const [lead] = await db
-            .select({ payment_method: leads.payment_method, dealer_id: leads.dealer_id })
+            .select({ payment_method: leads.payment_method })
             .from(leads)
             .where(eq(leads.id, leadId))
             .limit(1);
         if (!lead) return { ...DEFAULT_KYC_AUTO_APPROVAL_SETTINGS };
         // Imported here because that module reads this one.
-        const { trontekKycSettingForDealer } = await import("@/lib/trontek/kycAutomation");
+        const { trontekKycSettingForLead } = await import("@/lib/trontek/kycAutomation");
         const settings =
-            (await trontekKycSettingForDealer(lead.dealer_id)) ?? (await getKycAutoApprovalSettings());
+            (await trontekKycSettingForLead(leadId)) ?? (await getKycAutoApprovalSettings());
         return scopedToLead(settings, lead.payment_method);
     } catch (err) {
         console.error(`[kyc-auto-approval] failed to read lead ${leadId} for scope:`, err);

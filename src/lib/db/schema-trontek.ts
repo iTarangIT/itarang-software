@@ -190,6 +190,18 @@ export const partnerIncentiveLedger = pgTable(
   }),
 );
 
+/** E-412: a customer sent in with no dealer, and by whom. No row = the dealer's salesperson. */
+export const partnerLeads = pgTable(
+  "partner_leads",
+  {
+    lead_id: varchar("lead_id", { length: 255 }).primaryKey().notNull(),
+    org_id: uuid("org_id").notNull().references(() => partnerOrgs.id),
+    executive_id: uuid("executive_id").notNull().references(() => partnerMembers.id),
+    created_at: createdAt(),
+  },
+  (t) => ({ executiveIdx: index("partner_leads_executive_idx").on(t.executive_id) }),
+);
+
 /** E-411: whatsapp_operators rows that are a Trontek executive's number. No row = iTarang's. */
 export const partnerOperators = pgTable(
   "partner_operators",

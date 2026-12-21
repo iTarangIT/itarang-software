@@ -3,20 +3,21 @@ import { and, eq, inArray, isNull, sql, type SQL, type SQLWrapper } from "drizzl
 import { db } from "@/lib/db";
 import { accounts, leads, partnerApplications } from "@/lib/db/schema";
 import { trontekDealerViewOnly } from "./accessRules";
-import { partnerVerifierUserIds } from "./applications";
+import { managerUserIds } from "./applications";
+import { leadExecutive, TRONTEK_DIRECT } from "./direct";
 import { trontekScopeFor } from "./scope";
 import type { TrontekScope } from "./scopeRules";
-import { hasTrontekTables } from "./tables";
+import { hasTrontekDirect, hasTrontekTables } from "./tables";
 
 /**
  * WHERE clause on a leads.id column: files of Trontek's dealers in this scope. A
  * file is Trontek's when the dealer account it belongs to is (leads.dealer_id).
  */
-export function trontekLeadsWhere(scope: TrontekScope, leadIdColumn: SQLWrapper): SQL {
+export async function trontekLeadsWhere(scope: TrontekScope, leadIdColumn: SQLWrapper): Promise<SQL> {
   if (scope.kind === "team" && !scope.executiveIds.length) return sql`false`;
   const team =
     scope.kind === "team"
-      ? sql`WHERE tpa.executive_id IN (${sql.join(scope.executiveIds.map((id) => sql`${id}::uuid`), sql`, `)})`
+      ? sql`WHERE ${await leadExecutive()} IN (${sql.join(scope.executiveIds.map((id) => sql`${id}::uuid`), sql`, `)})`
       : sql``;
   return sql`${leadIdColumn} IN (
     SELECT tl.id FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id ${team})`;
@@ -29,7 +30,7 @@ export async function trontekCoversLead(user: { id: string; role: string | null 
   const [row] = await db
     .select({ id: leads.id })
     .from(leads)
-    .where(sql`${leads.id} = ${leadId} AND ${trontekLeadsWhere(scope, leads.id)}`)
+    .where(sql`${leads.id} = ${leadId} AND ${await trontekLeadsWhere(scope, leads.id)}`)
     .limit(1);
   return !!row;
 }
@@ -68,11 +69,17 @@ export async function trontekCustomerFiles(scope: TrontekScope) {
     SELECT 1 FROM kyc_verifications kv WHERE kv.lead_id = ${leads.id}
       AND kv.verification_type IN ('video_kyc', 'active_video_kyc')
       AND kv.status = 'admin_review_pending' AND kv.admin_action IS NULL)`;
+  // A direct file has no dealer; show who sent it.
+  const dealer = (await hasTrontekDirect())
+    ? sql<string | null>`CASE WHEN ${leads.dealer_id} = ${TRONTEK_DIRECT} THEN 'Direct: ' || COALESCE((
+        SELECT m.full_name FROM partner_leads pl JOIN partner_members m ON m.id = pl.executive_id WHERE pl.lead_id = ${leads.id}), 'salesperson not known')
+        ELSE ${accounts.business_entity_name} END`
+    : accounts.business_entity_name;
   return db
     .select({
       leadId: leads.id,
       customer: leads.owner_name,
-      dealer: accounts.business_entity_name,
+      dealer,
       dealerId: leads.dealer_id,
       kycStatus: leads.kyc_status,
       submittedAt: submittedAt.mapWith((v: string | Date | null) => (v ? new Date(v) : null)),
@@ -82,7 +89,7 @@ export async function trontekCustomerFiles(scope: TrontekScope) {
     .leftJoin(accounts, eq(accounts.id, leads.dealer_id))
     .where(
       and(
-        trontekLeadsWhere(scope, leads.id),
+        await trontekLeadsWhere(scope, leads.id),
         isNull(leads.deleted_by_admin_at),
         sql`(${videoWaiting} OR EXISTS (SELECT 1 FROM admin_verification_queue q WHERE q.lead_id = ${leads.id}))`,
       ),
@@ -101,14 +108,12 @@ export async function trontekAccountsOf(accountIds: Array<string | null | undefi
   return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
 }
 
-/** Who reviews this customer file: the dealer's Trontek manager, else management. Empty for iTarang's. */
+/** Who reviews this customer file: its salesperson's manager, else management. Empty for iTarang's. */
 export async function trontekReviewerUserIds(leadId: string): Promise<string[]> {
   if (!(await hasTrontekTables())) return [];
-  const [row] = await db
-    .select({ applicationId: partnerApplications.application_id })
-    .from(leads)
-    .innerJoin(partnerApplications, eq(partnerApplications.account_id, leads.dealer_id))
-    .where(eq(leads.id, leadId))
-    .limit(1);
-  return row ? partnerVerifierUserIds(row.applicationId) : [];
+  const [row] = (await db.execute(sql`
+    SELECT ${await leadExecutive()} AS executive_id
+      FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
+     WHERE tl.id = ${leadId} LIMIT 1`)) as unknown as Array<{ executive_id: string | null }>;
+  return row ? managerUserIds(row.executive_id) : [];
 }

@@ -71,6 +71,7 @@ import {
 } from "@/lib/leads/pushToDealer";
 import { findTrontekDuplicate, tagApplication } from "@/lib/trontek/applications";
 import { webLink } from "@/lib/trontek/codes";
+import { trontekDirectDealer } from "@/lib/trontek/direct";
 import { executiveDealers, numberIsWithItarang, trontekOperator } from "@/lib/trontek/whatsappTeam";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
@@ -397,7 +398,7 @@ function helpText(operator: WhatsAppOperator): string {
       "documents here. Or tap *Invite Dealer* and they upload from their own WhatsApp.\n\n" +
       "✅ When the file is complete it goes to your Trontek manager for verification.\n\n" +
       "📂 *Open Files* — carry on with a dealer you started.\n\n" +
-      "👤 *Customer KYC* — start a customer's KYC for one of your approved dealers. It also goes to your manager.\n\n" +
+      "👤 *Customer KYC* — start a customer's KYC for one of your approved dealers, or with no dealer. It also goes to your manager.\n\n" +
       "📋 *My Leads* — the customers you started from this number, with their stage.\n\n" +
       "Type *menu* at any point to come back here."
     );
@@ -439,8 +440,12 @@ async function askCustomerDealer(hub: SessionRow, operator?: WhatsAppOperator): 
   });
 
   // E-411 — a Trontek salesperson picks from their own approved dealers only.
+  // E-412 — or sends the customer straight to Trontek, with no dealer.
   if (operator?.trontek) {
     const own = await executiveDealers(operator.trontek.executiveId);
+    const direct = await trontekDirectDealer(operator.trontek.executiveId);
+    if (direct && !own.length) return await startWithCustomerDealer(hub, operator, direct, { reasonKind: "", candidates: [] });
+    if (direct) return await showCustomerDealerPick(hub, own, 0, true, true);
     if (!own.length) {
       await reply(hub, "You have no approved dealer yet. Tap *New Dealer* to start one; you can add customers once your manager approves it.");
       return await showOperatorMenu(hub, operator);
@@ -474,10 +479,10 @@ const PICK_MOBILE_ID = "opdl_mobile";
 const PICK_MORE_ID = "opdl_more";
 
 /** E-390 — "Which dealer is this for?" as a list of the dealers the operator owns (or a shared number matches). */
-async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number, ownOnly = false): Promise<void> {
+async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number, ownOnly = false, direct = false): Promise<void> {
   const start = page * DEALER_PICK_PAGE;
   const slice = dealers.slice(start, start + DEALER_PICK_PAGE);
-  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0, ownOnly);
+  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0, ownOnly, direct);
   const rows: ListRow[] = slice.map((d) => ({
     id: `opdl_${d.dealerId}`,
     title: truncate(d.name, 24),
@@ -486,13 +491,14 @@ async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer
   if (start + DEALER_PICK_PAGE < dealers.length) rows.push({ id: PICK_MORE_ID, title: "➡️ More", description: "Next page" });
   if (!ownOnly) rows.push({ id: PICK_MOBILE_ID, title: "📱 Other dealer", description: "Type the dealer's mobile" });
   if (!ownOnly) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "⏭️ Skip", description: "Keep with iTarang House" });
+  if (direct) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "👤 No dealer", description: "Send straight to Trontek" });
   await mergeContext(hub, (ctx) => {
     if (ctx.op) ctx.op.dealerPickPage = page;
   });
   await setSession(hub.id, { current_state: "OP_CUST_DEALER_PICK" });
   await replyList(
     await loadSession(hub.id),
-    "👤 *Customer KYC*\n\nWhich dealer is this customer for? Pick one of your dealers.",
+    "👤 *Customer KYC*\n\nWhich dealer is this customer for? Pick one of your dealers" + (direct ? ", or *No dealer*." : "."),
     "Pick dealer",
     rows,
   );
@@ -503,10 +509,11 @@ async function onCustomerDealerPick(hub: SessionRow, event: InboundEvent, operat
   const ctx = (hub.context ?? {}) as Ctx;
   if (operator.trontek) {
     const own = await executiveDealers(operator.trontek.executiveId);
-    const picked = own.find((d) => choice === `opdl_${d.dealerId}`);
+    const direct = await trontekDirectDealer(operator.trontek.executiveId);
+    const picked = choice === OPERATOR_DEALER_SKIP_ID ? direct : own.find((d) => choice === `opdl_${d.dealerId}`);
     if (picked) return await startWithCustomerDealer(hub, operator, picked, { reasonKind: "", candidates: [] });
     if (!own.length) return await askCustomerDealer(hub, operator);
-    return await showCustomerDealerPick(hub, own, (ctx.op?.dealerPickPage ?? 0) + (choice === PICK_MORE_ID ? 1 : 0), true);
+    return await showCustomerDealerPick(hub, own, (ctx.op?.dealerPickPage ?? 0) + (choice === PICK_MORE_ID ? 1 : 0), true, !!direct);
   }
   const owned = await eligibleDealersForStaff(operator.userId).catch(() => [] as PushTargetDealer[]);
 

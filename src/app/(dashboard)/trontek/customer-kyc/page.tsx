@@ -32,7 +32,7 @@ export default async function TrontekCustomerKycPage({ searchParams }: { searchP
   return (
     <main className="mx-auto max-w-6xl p-6">
       <h1 className="text-2xl font-bold text-slate-900">Customer KYC</h1>
-      <p className="mt-1 text-sm text-slate-500">Customers sent in by Trontek dealers, or by a salesperson for them.</p>
+      <p className="mt-1 text-sm text-slate-500">Customers sent in by Trontek dealers, or by a salesperson, with or without a dealer.</p>
       {files.length > 0 && (
         <form className="mt-4 flex gap-2">
           <input

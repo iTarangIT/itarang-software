@@ -191,15 +191,19 @@ export function inTrontekScope(scope: TrontekScope): SQL {
 export async function partnerVerifierUserIds(applicationId: string): Promise<string[]> {
   if (!UUID_RE.test(applicationId)) return [];
   const tag = await getPartnerTag(applicationId);
-  if (!tag) return [];
-  const [manager] = tag.executiveId
+  return tag ? managerUserIds(tag.executiveId) : [];
+}
+
+/** This executive's manager, or Trontek management when there is none with a login. */
+export async function managerUserIds(executiveId: string | null): Promise<string[]> {
+  const [manager] = executiveId
     ? await db
         .select({ userId: partnerMembers.user_id })
         .from(partnerMemberManagers)
         .innerJoin(partnerMembers, eq(partnerMembers.id, partnerMemberManagers.manager_id))
         .where(
           and(
-            eq(partnerMemberManagers.executive_id, tag.executiveId),
+            eq(partnerMemberManagers.executive_id, executiveId),
             isNull(partnerMemberManagers.effective_to),
             eq(partnerMembers.is_active, true),
           ),

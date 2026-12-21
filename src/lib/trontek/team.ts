@@ -134,6 +134,11 @@ export async function addMember(orgId: string, by: string, m: NewMember) {
   });
 }
 
+/** Undo addMember for someone just added whose login could not be created. */
+export async function dropNewMember(id: string) {
+  await db.delete(partnerMembers).where(and(eq(partnerMembers.id, id), isNull(partnerMembers.user_id)));
+}
+
 export async function changeMember(
   orgId: string,
   by: string,
