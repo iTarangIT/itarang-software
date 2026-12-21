@@ -17,6 +17,10 @@ export interface OfAdminRow {
   dealer_code: string;
   dealer_name: string;
   dealer_owner: string | null;
+  /** E-410 — a Trontek dealer's customer. */
+  trontek?: boolean;
+  /** Trontek reviews this customer; this user may only look. */
+  view_only?: boolean;
   status: string;
   status_label: string;
   channel: string;
@@ -68,7 +72,7 @@ export function OfFilesTable({ rows, showDealer = true, onOpen }: { rows: OfAdmi
               <tr key={r.id} onClick={() => open(r)} className="cursor-pointer border-b border-gray-50 last:border-0 hover:bg-blue-50/40">
                 {showDealer && (
                   <td className="px-4 py-3">
-                    <p className="font-bold text-gray-900">{r.dealer_name}</p>
+                    <p className="font-bold text-gray-900">{r.dealer_name}{r.trontek && <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">Trontek</span>}</p>
                     <p className="text-[11px] text-gray-400">{r.dealer_code}</p>
                   </td>
                 )}
@@ -101,9 +105,9 @@ export function OfFilesTable({ rows, showDealer = true, onOpen }: { rows: OfAdmi
                 <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-2">
                     <Link href={`/admin/kyc-review/${r.lead_id}`} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-50">
-                      <ExternalLink className="h-3.5 w-3.5" /> Open
+                      <ExternalLink className="h-3.5 w-3.5" /> {r.view_only ? "View" : "Open"}
                     </Link>
-                    {r.status === "needs_decision" && (
+                    {r.status === "needs_decision" && !r.view_only && (
                       <Link href={`/admin/kyc-review/${r.lead_id}#other-finance`} className="rounded-lg bg-[#0047AB] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#003a8c]">
                         Decide
                       </Link>

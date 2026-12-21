@@ -38,6 +38,8 @@ type Detail = {
   wallet_balance: number;
   blockers: Blocker[];
   condition: { text: string; min_down_pct?: number | null; max_tenure?: number | null; max_loan?: number | null } | null;
+  /** E-410 — iTarang staff on a Trontek customer: no actions. The APIs refuse them too. */
+  view_only?: boolean;
   dealer: { code: string; name: string; owner: string | null; phone: string | null; auto_credit_report: boolean; enabled: boolean };
 };
 
@@ -165,7 +167,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
             </ul>
           )}
 
-          {DECIDABLE.has(d.plan.status) && (
+          {DECIDABLE.has(d.plan.status) && !d.view_only && (
             <div className="mt-4 space-y-2">
               {rerunBlocker && (
                 <Field label="Reason for running the report again" hint={rerunBlocker.message}>
@@ -269,7 +271,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
                       <span className="font-bold text-gray-900">{inr(p.amount)}</span>
                       <span className="text-gray-500">{p.mode.replace("_", " ")}{p.reference ? ` · ${p.reference}` : ""}</span>
                       <span className="ml-auto text-gray-400">{dmy(p.paid_on)}</span>
-                      {!p.reversed_at && (
+                      {!p.reversed_at && !d.view_only && (
                         <button onClick={() => setReverse({ id: p.id, amount: p.amount })} className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-1.5 py-0.5 text-[10px] font-bold text-gray-600 hover:bg-red-50 hover:text-red-700" title="Admin: reverse this payment">
                           <RotateCcw className="h-3 w-3" /> Reverse
                         </button>

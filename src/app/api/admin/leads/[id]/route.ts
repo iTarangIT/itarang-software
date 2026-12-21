@@ -19,6 +19,7 @@ import { leads } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth-utils";
 import { errorResponse, successResponse, withErrorHandler } from "@/lib/api-utils";
 import { markLeadDeleted } from "@/lib/leads/multi-party-delete";
+import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from "@/lib/trontek/leads";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,9 @@ export const DELETE = withErrorHandler(
   async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
     const user = await requireRole(["admin", "ceo", "sales_head", "business_head"]);
     const { id } = await params;
+
+    // E-410: the admin copy is the one Trontek's reviewers work from.
+    if (await trontekKycViewOnly(user.role, id)) return errorResponse(TRONTEK_KYC_VIEW_ONLY, 403);
 
     const [lead] = await db
       .select({ id: leads.id, deleted_by_admin_at: leads.deleted_by_admin_at })
