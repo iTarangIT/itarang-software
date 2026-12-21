@@ -104,6 +104,24 @@ export function humanizeCibilError(input: HumanizeInput): FriendlyCibilError {
     };
   }
 
+  // Decentro only answers servers it knows
+  if (msg.includes("ip address not allowed")) {
+    return {
+      message: "The credit bureau service refused this computer's internet address.",
+      suggestion: "Run it from crm.itarang.com. It does not work from a local copy of the CRM.",
+      code: "tier_unauthorized",
+    };
+  }
+
+  // The bureau behind Decentro is down
+  if (key === "error_provider_error" || msg.includes("downtime")) {
+    return {
+      message: "The credit bureau is not responding right now.",
+      suggestion: "Try again in a few minutes. Any score or report already received for this PAN is kept.",
+      code: "network",
+    };
+  }
+
   // Network / transport
   if (msg.includes("network") || msg.includes("timeout") || msg.includes("econn")) {
     return {

@@ -84,7 +84,7 @@ export default function CIBILCard({
       // Check if it was a "consumer not found" result
       const d = existingVerification?.apiResponse?.data as Record<string, unknown> | undefined;
       if (d?.consumerNotFound) return "no_history";
-      return existingVerification?.matchScore ? "success" : "no_history";
+      return existingVerification?.matchScore || d?.summary ? "success" : "no_history";
     }
     if (existingVerification?.status === "failed") return "failed";
     return "pending";
@@ -149,9 +149,16 @@ export default function CIBILCard({
         setInterpretation(data.data.interpretation);
         if (data.data.summary) setSummary(data.data.summary);
         setStatus("success");
+      } else if (data.success && data.data?.summary) {
+        // The bureau sent the report but no score
+        setScore(null);
+        setInterpretation(null);
+        setSummary(data.data.summary);
+        setStatus("success");
       } else if (data.data?.consumerNotFound || data.success) {
         // Consumer not found in bureau — valid result, no credit history
         setScore(null);
+        setSummary(null);
         setStatus("no_history");
       } else {
         // Actual API failure — use the friendly error returned by the route
@@ -213,7 +220,7 @@ export default function CIBILCard({
     pending: { bg: "bg-gray-100 text-gray-600", label: "Pending" },
     loading_score: { bg: "bg-blue-100 text-blue-700", label: "Fetching Score..." },
     loading_report: { bg: "bg-blue-100 text-blue-700", label: "Fetching Report..." },
-    success: { bg: "bg-green-100 text-green-700", label: "Score Received" },
+    success: { bg: "bg-green-100 text-green-700", label: score === null && summary ? "Report Received" : "Score Received" },
     no_history: { bg: "bg-amber-100 text-amber-700", label: "No Credit History" },
     failed: { bg: "bg-red-100 text-red-700", label: "Failed" },
   };
@@ -231,7 +238,7 @@ export default function CIBILCard({
     : "HIGH";
 
   const isLoading = status === "loading_score" || status === "loading_report";
-  const hasScoreResults = score !== null && !isLoading;
+  const hasResults = (score !== null || summary !== null) && !isLoading;
 
   // Format phone for display: strip country code prefix for display
   const displayPhone = phone
@@ -418,7 +425,7 @@ export default function CIBILCard({
         )}
 
         {/* SCORE RESULTS */}
-        {hasScoreResults && (
+        {hasResults && (
           <div className="space-y-4">
             <p className="text-xs text-gray-500 uppercase font-semibold tracking-wide">
               Verification Results {summary ? "" : "(Score Only)"}
@@ -428,10 +435,20 @@ export default function CIBILCard({
               {/* Score */}
               <div className="flex items-baseline gap-3">
                 <span className="text-sm text-gray-500 font-semibold">EQUIFAX SCORE:</span>
-                <span className={`text-3xl font-bold ${scoreColor}`}>{score}</span>
+                {score !== null ? (
+                  <span className={`text-3xl font-bold ${scoreColor}`}>{score}</span>
+                ) : (
+                  <span className="text-sm font-semibold text-gray-700">Not given by the bureau</span>
+                )}
               </div>
+              {score === null && (
+                <p className="text-sm text-gray-600">
+                  The report came without a score. Decide from the details below, or try Get Score.
+                </p>
+              )}
 
               {/* Risk Category */}
+              {score !== null && (
               <div className="text-sm">
                 <span className="text-gray-500">Risk Category: </span>
                 <span className={`font-semibold ${
@@ -440,6 +457,7 @@ export default function CIBILCard({
                   "text-red-700"
                 }`}>{riskCategory}</span>
               </div>
+              )}
 
               {/* Report metadata */}
               {reportId && (
@@ -457,6 +475,7 @@ export default function CIBILCard({
               )}
 
               {/* Score Interpretation */}
+              {score !== null && (
               <div className="pt-2 border-t border-gray-200">
                 <p className="text-xs font-semibold text-gray-600 mb-2">Score Interpretation:</p>
                 <div className="space-y-1 text-xs text-gray-600">
@@ -466,6 +485,7 @@ export default function CIBILCard({
                   <p className={score && score < 650 ? "font-bold text-red-700" : ""}>&lt;650 = Poor (High Risk) → Co-borrower needed</p>
                 </div>
               </div>
+              )}
 
               {interpretation?.coBorrowerRequired && (
                 <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700 font-semibold">

@@ -27,6 +27,7 @@ import {
 import { interpretCibilScore } from "@/lib/kyc/cibil-interpreter";
 import { getCreditBureauProvider } from "@/lib/credit-bureau";
 import { createWorkflowId } from "@/lib/kyc/admin-workflow";
+import { keepsStoredResult, storedSummary } from "@/lib/kyc/cibil-outcome";
 
 export type CibilApplicant = "primary" | "co_borrower";
 
@@ -135,11 +136,19 @@ async function resolveScoreInput(
   return { ok: true, name, pan: personal?.pan_no || "", dob, phone, address };
 }
 
+const STORED = {
+  id: kycVerifications.id,
+  status: kycVerifications.status,
+  match_score: kycVerifications.match_score,
+  api_request: kycVerifications.api_request,
+  api_response: kycVerifications.api_response,
+};
+
 // Find the existing shared kyc_verifications row to update (applicant-scoped).
 async function findExistingCibilRow(leadId: string, applicant: CibilApplicant) {
   if (applicant === "co_borrower") {
     return db
-      .select({ id: kycVerifications.id })
+      .select(STORED)
       .from(kycVerifications)
       .where(
         and(
@@ -155,7 +164,7 @@ async function findExistingCibilRow(leadId: string, applicant: CibilApplicant) {
   // Primary: match applicant='primary' OR legacy NULL so a co_borrower row is
   // never hijacked by the primary run.
   return db
-    .select({ id: kycVerifications.id })
+    .select(STORED)
     .from(kycVerifications)
     .where(
       and(
@@ -206,6 +215,17 @@ export async function executeCibilScore(
     const responseData = (decentroRes?.data as Record<string, any>) || {};
     const score = result.score;
     const overallSuccess = result.error === null && score !== null;
+    // An answer without a score still says "fetched successfully"; never show that as the error.
+    const error =
+      result.error ??
+      (overallSuccess
+        ? null
+        : {
+            message: "The credit bureau did not return a score for this customer.",
+            suggestion: "Click 'Get Report' to see their loans and enquiries.",
+            category: "score_not_found",
+          });
+    const failedReason = error ? (result.error && decentroRes?.message) || error.message : null;
 
     const interpretation =
       score !== null && !isNaN(score) ? interpretCibilScore(score) : null;
@@ -225,13 +245,17 @@ export async function executeCibilScore(
       ...(decentroRes as Record<string, unknown>),
       data: {
         ...existingData,
+        // The full report already on file stays with the new score.
+        summary: storedSummary(existingRows[0], pan),
         interpretation,
         reportId: decentroRes?.decentroTxnId || responseData.report_id || null,
         generatedAt: now.toISOString(),
       },
     };
 
-    if (existingRows.length > 0) {
+    if (!overallSuccess && keepsStoredResult(existingRows[0], pan)) {
+      console.warn(`${logLabel} ${leadId}: failed, earlier result kept`);
+    } else if (existingRows.length > 0) {
       await db
         .update(kycVerifications)
         .set({
@@ -239,9 +263,7 @@ export async function executeCibilScore(
           api_provider: "decentro",
           api_request: apiRequest,
           api_response: apiResponseEnriched,
-          failed_reason: overallSuccess
-            ? null
-            : decentroRes?.message || "CIBIL score fetch failed",
+          failed_reason: failedReason,
           match_score: score ? String(score) : null,
           completed_at: now,
           updated_at: now,
@@ -257,9 +279,7 @@ export async function executeCibilScore(
         api_provider: "decentro",
         api_request: apiRequest,
         api_response: apiResponseEnriched,
-        failed_reason: overallSuccess
-          ? null
-          : decentroRes?.message || "CIBIL score fetch failed",
+        failed_reason: failedReason,
         match_score: score ? String(score) : null,
         submitted_at: now,
         completed_at: now,
@@ -276,14 +296,8 @@ export async function executeCibilScore(
         generatedAt: now.toISOString(),
         rawResponse: decentroRes,
       },
-      ...(result.error
-        ? {
-            error: {
-              message: result.error.message,
-              suggestion: result.error.suggestion,
-              code: result.error.category,
-            },
-          }
+      ...(error
+        ? { error: { message: error.message, suggestion: error.suggestion, code: error.category } }
         : {}),
     };
   } catch (error) {
@@ -423,7 +437,17 @@ export async function executeCibilReport(
       responseData;
 
     const score = result.score;
-    const overallSuccess = result.error === null && score !== null;
+    // The bureau can hold someone's loans without giving a score: that is a report, not a failure.
+    const overallSuccess = result.error === null && (score !== null || result.accounts_summary !== null);
+    const error =
+      result.error ??
+      (overallSuccess
+        ? null
+        : {
+            message: "The credit bureau returned no score and no loan details.",
+            suggestion: "Check the PAN, date of birth and mobile, then try again.",
+            category: "unknown",
+          });
     const interpretation =
       score !== null && !isNaN(score) ? interpretCibilScore(score) : null;
 
@@ -580,7 +604,7 @@ export async function executeCibilReport(
       ? null
       : consumerNotFound
         ? "Consumer not found in credit bureau — no credit history"
-        : decentroRes?.message || "CIBIL report fetch failed";
+        : (result.error && decentroRes?.message) || error?.message || "CIBIL report fetch failed";
 
     const apiRequest = {
       name,
@@ -610,7 +634,9 @@ export async function executeCibilReport(
       },
     };
 
-    if (existingRows.length > 0) {
+    if (dbStatus === "failed" && keepsStoredResult(existingRows[0], pan)) {
+      console.warn(`${logLabel} ${leadId}: failed, earlier result kept`);
+    } else if (existingRows.length > 0) {
       await db
         .update(kycVerifications)
         .set({
@@ -655,14 +681,8 @@ export async function executeCibilReport(
         generatedAt: now.toISOString(),
         rawResponse: decentroRes,
       },
-      ...(result.error && !consumerNotFound
-        ? {
-            error: {
-              message: result.error.message,
-              suggestion: result.error.suggestion,
-              code: result.error.category,
-            },
-          }
+      ...(error && !consumerNotFound
+        ? { error: { message: error.message, suggestion: error.suggestion, code: error.category } }
         : {}),
     };
   } catch (error) {
