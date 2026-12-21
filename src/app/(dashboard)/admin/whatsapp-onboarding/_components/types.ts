@@ -23,6 +23,8 @@ export type OperatorRow = {
     deactivatedAt: string | null;
     /** E-411 — a Trontek salesperson: their Trontek manager edits them. */
     trontek?: boolean;
+    /** Their own chat with the bot. Sent to their Trontek team only. */
+    chatSessionId?: string | null;
     counts: OperatorCounts;
 };
 

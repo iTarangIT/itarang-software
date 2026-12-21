@@ -1,27 +1,25 @@
 "use client";
 
-// E-411 — one salesperson's WhatsApp access: on for `active`, or off.
+// E-411 — one salesperson's WhatsApp access, on or off, for the mobile on their record.
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
-export default function WhatsappAccess({ id, mobile, active }: { id: string; mobile: string | null; active: string | null }) {
+import { teamApi } from "./Modal";
+
+export default function WhatsappAccess({ id, name, mobile, active }: { id: string; name: string; mobile: string | null; active: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const save = async (body: { whatsapp: boolean; mobile?: string }) => {
+  const change = async () => {
+    if (!active && !mobile) {
+      toast.error("Add their mobile number first, with Edit.");
+      return;
+    }
     setBusy(true);
     try {
-      const res = await fetch(`/api/trontek/members/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.error?.message ?? "Could not save. Please try again.");
-      toast.success(body.whatsapp ? "WhatsApp access is on" : "WhatsApp access is off");
-      setOpen(false);
+      await teamApi(`members/${id}`, "PATCH", active ? { whatsapp: false } : { whatsapp: true, mobile });
+      toast.success(active ? "WhatsApp access is off" : "WhatsApp access is on");
       router.refresh();
     } catch (err) {
       toast.error((err as Error).message);
@@ -30,32 +28,20 @@ export default function WhatsappAccess({ id, mobile, active }: { id: string; mob
     }
   };
 
-  if (open) {
-    const submit = (e: FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      void save({ whatsapp: true, mobile: String(new FormData(e.currentTarget).get("mobile") ?? "") });
-    };
-    return (
-      <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-        <input
-          name="mobile" required inputMode="numeric" defaultValue={mobile ?? ""} aria-label="WhatsApp mobile number"
-          className="w-32 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900"
-        />
-        <button type="submit" disabled={busy} className="text-sm font-medium text-[#0047AB] disabled:opacity-60">{busy ? "Saving…" : "Allow"}</button>
-        <button type="button" disabled={busy} onClick={() => setOpen(false)} className="text-sm text-slate-500">Cancel</button>
-      </form>
-    );
-  }
   return (
-    <div>
-      <div className={active ? "text-emerald-700" : "text-slate-500"}>{active ? "On" : "Off"}</div>
-      <button
-        type="button" disabled={busy}
-        onClick={() => (active ? void save({ whatsapp: false }) : setOpen(true))}
-        className="text-xs font-medium text-[#0047AB] disabled:opacity-60"
-      >
-        {active ? "Turn off" : "Turn on"}
-      </button>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={active}
+      aria-label={`WhatsApp access for ${name}`}
+      disabled={busy}
+      onClick={() => void change()}
+      className="inline-flex items-center gap-2 text-sm disabled:opacity-60"
+    >
+      <span className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${active ? "bg-emerald-600" : "bg-slate-300"}`}>
+        <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${active ? "translate-x-5" : ""}`} />
+      </span>
+      <span className={active ? "font-medium text-emerald-700" : "text-slate-500"}>{active ? "On" : "Off"}</span>
+    </button>
   );
 }

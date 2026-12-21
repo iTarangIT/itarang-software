@@ -6,7 +6,7 @@
 // The dealer's own session (wa_session_id) is joined separately because after a
 // handoff BOTH exist and the transcript viewer needs to offer both.
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/lib/db/index";
@@ -15,20 +15,24 @@ import {
   whatsappOnboardingSessions,
 } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth-utils";
+import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { inTrontekScope } from "@/lib/trontek/applications";
+import { whatsappConsoleScope } from "@/lib/trontek/whatsappConsole";
 import {
   errorResponse,
   successResponse,
   withErrorHandler,
 } from "@/lib/api-utils";
 
-const READ_ROLES = ["admin", "sales_head", "ceo"];
+const READ_ROLES = ["admin", "sales_head", "ceo", ...TRONTEK_ROLES];
 
 const operatorSession = alias(whatsappOnboardingSessions, "operator_session");
 const dealerSession = alias(whatsappOnboardingSessions, "dealer_session");
 
 export const GET = withErrorHandler(
   async (_req: Request, ctx: { params: Promise<{ operatorId: string }> }) => {
-    await requireRole(READ_ROLES);
+    const user = await requireRole(READ_ROLES);
+    const scope = await whatsappConsoleScope(user);
     const { operatorId } = await ctx.params;
     if (!operatorId) return errorResponse("Operator id required", 400);
 
@@ -66,7 +70,10 @@ export const GET = withErrorHandler(
         eq(dealerSession.id, dealerOnboardingApplications.wa_session_id),
       )
       .where(
-        eq(dealerOnboardingApplications.onboarding_operator_id, operatorId),
+        and(
+          eq(dealerOnboardingApplications.onboarding_operator_id, operatorId),
+          scope ? inTrontekScope(scope) : undefined,
+        ),
       )
       .orderBy(desc(dealerOnboardingApplications.updated_at))
       .limit(200);

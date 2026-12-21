@@ -118,7 +118,7 @@ export async function allowWhatsapp(p: { executiveId: string; mobile: string; by
 
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function switchOff(ex: Executor, executiveId: string, by: string): Promise<void> {
+export async function switchOff(ex: Executor, executiveId: string, by: string): Promise<void> {
   await ex
     .update(whatsappOperators)
     .set({ is_active: false, deactivated_at: new Date(), deactivated_by: by, updated_at: new Date() })

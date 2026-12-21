@@ -24,12 +24,17 @@ import { resolveWhatsAppDealer } from "@/lib/whatsapp/dealer-identity";
 import { trontekOperatorIds } from "@/lib/whatsapp/operator-admin";
 import { toWaPhone } from "@/lib/whatsapp/operator-identity";
 import { staffOptions } from "@/lib/users/staff-options";
+import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { inTrontekScope } from "@/lib/trontek/applications";
+import { operatorsInScope, salespersonChats, whatsappConsoleScope } from "@/lib/trontek/whatsappConsole";
 
-const READ_ROLES = ["admin", "sales_head", "ceo"];
+const READ_ROLES = ["admin", "sales_head", "ceo", ...TRONTEK_ROLES];
 const WRITE_ROLES = ["admin", "sales_head"];
 
 export const GET = withErrorHandler(async () => {
-  await requireRole(READ_ROLES);
+  const user = await requireRole(READ_ROLES);
+  // E-411 — a Trontek login sees its own salespeople and their Trontek files only.
+  const scope = await whatsappConsoleScope(user);
 
   const operators = await db
     .select({
@@ -44,6 +49,7 @@ export const GET = withErrorHandler(async () => {
       deactivatedAt: whatsappOperators.deactivated_at,
     })
     .from(whatsappOperators)
+    .where(scope ? await operatorsInScope(scope) : undefined)
     .orderBy(desc(whatsappOperators.is_active), desc(whatsappOperators.created_at));
 
   // Per-operator file counts by onboarding_status, in one grouped pass rather
@@ -55,7 +61,12 @@ export const GET = withErrorHandler(async () => {
       n: sql<number>`count(*)::int`,
     })
     .from(dealerOnboardingApplications)
-    .where(sql`${dealerOnboardingApplications.onboarding_operator_id} is not null`)
+    .where(
+      and(
+        sql`${dealerOnboardingApplications.onboarding_operator_id} is not null`,
+        scope ? inTrontekScope(scope) : undefined,
+      ),
+    )
     .groupBy(
       dealerOnboardingApplications.onboarding_operator_id,
       dealerOnboardingApplications.onboarding_status,
@@ -70,6 +81,7 @@ export const GET = withErrorHandler(async () => {
   }
 
   const trontek = await trontekOperatorIds();
+  const chats = scope ? await salespersonChats(operators.map((o) => o.id)) : new Map<string, string>();
 
   return successResponse({
     operators: operators.map((o) => {
@@ -77,6 +89,8 @@ export const GET = withErrorHandler(async () => {
       const total = Object.values(c).reduce((a, b) => a + b, 0);
       return {
         ...o,
+        notes: scope ? null : o.notes,
+        chatSessionId: chats.get(o.id) ?? null,
         // E-411 — a Trontek salesperson; edited by their Trontek manager.
         trontek: trontek.has(o.id),
         counts: {
@@ -89,7 +103,7 @@ export const GET = withErrorHandler(async () => {
       };
     }),
     // E-390 — who each operator number can be linked to ("Sales person").
-    staff: await staffOptions(),
+    staff: scope ? [] : await staffOptions(),
   });
 });
 

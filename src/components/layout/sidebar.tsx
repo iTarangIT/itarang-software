@@ -778,6 +778,7 @@ const TRONTEK_MENU = [
       { id: "trontek-team", label: "My team", icon: UserPlus, href: "/trontek", exact: true },
       { id: "trontek-verification", label: "Dealer verification", icon: ShieldCheck, href: "/trontek/verification" },
       { id: "trontek-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/trontek/customer-kyc" },
+      { id: "trontek-whatsapp", label: "WhatsApp", icon: MessageSquare, href: "/trontek/whatsapp" },
       { id: "trontek-kyc-automation", label: "KYC automation", icon: ShieldCheck, href: "/trontek/kyc-automation" },
     ],
   },

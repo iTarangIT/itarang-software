@@ -34,8 +34,11 @@ import { successResponse, withErrorHandler } from "@/lib/api-utils";
 import { houseDealerCode } from "@/lib/leads/dealerByMobile";
 import { pushedBeforeLeadIds, signedConsentLeadIds } from "@/lib/leads/pushGuards";
 import { PUSH_TO_DEALER_INTERNAL_ROLES, pushBlockedReason } from "@/lib/leads/pushToDealer";
+import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { leadExecutiveNames, trontekLeadsWhere } from "@/lib/trontek/leads";
+import { whatsappConsoleScope } from "@/lib/trontek/whatsappConsole";
 
-const READ_ROLES = ["admin", "sales_head", "ceo", "partner"];
+const READ_ROLES = ["admin", "sales_head", "ceo", "partner", ...TRONTEK_ROLES];
 
 /** createCustomerLead's placeholder until the customer's name is known. */
 const PENDING_CUSTOMER_NAME = "Customer";
@@ -55,7 +58,9 @@ export const GET = withErrorHandler(async (req: Request) => {
     Object.fromEntries(url.searchParams),
   );
   const house = await houseDealerCode();
-  const houseOnly = scope === "house";
+  // E-410: a Trontek login sees its own team's customers. iTarang's house files are not theirs.
+  const team = await whatsappConsoleScope(user);
+  const houseOnly = scope === "house" && !team;
 
   const filters = [
     // ID 33: the house scope is channel-agnostic; with no house dealer on
@@ -68,6 +73,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   // ID 33: a web wizard opened and abandoned before Step 1 leaves a literal
   // 'DRAFT' placeholder with no customer on it — nothing to push.
   if (houseOnly) filters.push(sql`coalesce(${leads.owner_name}, '') <> 'DRAFT'`);
+  if (team) filters.push(await trontekLeadsWhere(team, leads.id), isNull(leads.deleted_by_admin_at));
   if (q) {
     const like = `%${q}%`;
     filters.push(
@@ -154,6 +160,8 @@ export const GET = withErrorHandler(async (req: Request) => {
     }
   }
 
+  const executives = team ? await leadExecutiveNames(rows.map((r) => r.leadId)) : new Map<string, string>();
+
   // ID 33: may this viewer push the row now? Batched — two queries per page.
   const canPushRole = (PUSH_TO_DEALER_INTERNAL_ROLES as readonly string[]).includes(user.role);
   const rowIds = rows.map((r) => r.leadId);
@@ -185,7 +193,7 @@ export const GET = withErrorHandler(async (req: Request) => {
       mobile: r.mobile || r.ownerContact || null,
       dealerCode: r.dealerId,
       dealerName: r.dealerName,
-      salespersonName: r.salespersonName,
+      salespersonName: r.salespersonName ?? executives.get(r.leadId) ?? null,
       interest: r.interest,
       paymentMethod: r.paymentMethod,
       consentStatus: r.consentStatus,

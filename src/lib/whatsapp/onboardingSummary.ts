@@ -4,7 +4,7 @@
 // submitted). Lifted out of /api/admin/whatsapp-onboarding/conversations so
 // the menu count (ID 90, /api/admin/nav-counts) reads the very same number.
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/lib/db/index";
@@ -21,8 +21,8 @@ export type WhatsAppOnboardingSummary = {
   byType: Record<string, number>;
 };
 
-/** Unfiltered (no search, no stage) — so it doesn't move as the admin types. */
-export async function whatsappOnboardingSummary(): Promise<WhatsAppOnboardingSummary> {
+/** Unfiltered (no search, no stage) — so it doesn't move as the admin types. `only` narrows it to a Trontek team. */
+export async function whatsappOnboardingSummary(only?: SQL): Promise<WhatsAppOnboardingSummary> {
   const summaryRows = await db
     .select({
       onboardingStatus: dealerOnboardingApplications.onboarding_status,
@@ -34,7 +34,7 @@ export async function whatsappOnboardingSummary(): Promise<WhatsAppOnboardingSum
     .from(dealerOnboardingApplications)
     .leftJoin(dealerSession, eq(dealerSession.id, dealerOnboardingApplications.wa_session_id))
     .leftJoin(operatorSession, eq(operatorSession.id, dealerOnboardingApplications.wa_operator_session_id))
-    .where(eq(dealerOnboardingApplications.source, "whatsapp"));
+    .where(and(eq(dealerOnboardingApplications.source, "whatsapp"), only));
 
   const byStage = {} as Record<WaStage, number>;
   const byType = {} as Record<string, number>;

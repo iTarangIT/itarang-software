@@ -46,8 +46,11 @@ import type { Ctx } from "@/lib/whatsapp/session-store";
 import { whatsappOnboardingSummary } from "@/lib/whatsapp/onboardingSummary";
 import { seesFullDealerIds } from "@/lib/kyc/dealerIdMask";
 import { maskPan } from "@/lib/kyc/panMask";
+import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { inTrontekScope } from "@/lib/trontek/applications";
+import { whatsappConsoleScope } from "@/lib/trontek/whatsappConsole";
 
-const READ_ROLES = ["admin", "sales_head", "ceo", "partner"];
+const READ_ROLES = ["admin", "sales_head", "ceo", "partner", ...TRONTEK_ROLES];
 
 const QuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -78,7 +81,10 @@ const lastActivity = sql<Date>`GREATEST(
 export const GET = withErrorHandler(async (req: Request) => {
   const user = await requireRole(READ_ROLES);
   // ID 119: full PAN only for the full-ID roles (masked for the partner login).
-  const fullIds = seesFullDealerIds(user.role);
+  // E-410: a Trontek login verifies these dealers, so sees theirs in full, and sees only its own team's.
+  const scope = await whatsappConsoleScope(user);
+  const team = scope ? inTrontekScope(scope) : undefined;
+  const fullIds = seesFullDealerIds(user.role) || !!scope;
 
   const url = new URL(req.url);
   const { page, limit, q, stage, type, approvedOnly } = QuerySchema.parse(
@@ -90,6 +96,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   // placeholder dealer application minted at first contact; their LEAD record is
   // what the customer-leads tab lists, which is a different view of them.)
   const filters = [eq(dealerOnboardingApplications.source, "whatsapp")];
+  if (team) filters.push(team);
 
   filters.push(
     approvedOnly
@@ -379,7 +386,7 @@ export const GET = withErrorHandler(async (req: Request) => {
 
   // Unfiltered stage tally for the tab badge, so it doesn't move as the admin
   // types in the search box. Shared with the menu count (ID 90).
-  const summary = await whatsappOnboardingSummary();
+  const summary = await whatsappOnboardingSummary(team);
 
   return successResponse({
     conversations,

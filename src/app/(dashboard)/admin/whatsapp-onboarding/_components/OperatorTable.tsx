@@ -2,16 +2,18 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
-import type { OperatorRow, StaffOption } from "./types";
+import type { OperatorRow, StaffOption, TranscriptTarget } from "./types";
 
 export function OperatorTable({
     operators,
     staff = [],
     loading,
     canWrite,
+    trontek = false,
+    onOpenTranscript,
     selectedId,
     onSelect,
     onChanged,
@@ -23,6 +25,9 @@ export function OperatorTable({
     staff?: StaffOption[];
     loading: boolean;
     canWrite: boolean;
+    /** On Trontek's own page: no iTarang sales person, no company label. */
+    trontek?: boolean;
+    onOpenTranscript: (t: TranscriptTarget) => void;
     selectedId: string | null;
     onSelect: (o: OperatorRow) => void;
     onChanged: () => void;
@@ -138,9 +143,11 @@ export function OperatorTable({
                         <th className="px-4 py-2 font-medium text-right">
                             Approved
                         </th>
-                        <th className="px-4 py-2 font-medium" title="Customer KYC lists the dealers this person owns">
-                            Sales person
-                        </th>
+                        {!trontek && (
+                            <th className="px-4 py-2 font-medium" title="Customer KYC lists the dealers this person owns">
+                                Sales person
+                            </th>
+                        )}
                         <th className="px-4 py-2 font-medium">Status</th>
                         <th className="px-4 py-2" />
                     </tr>
@@ -160,7 +167,7 @@ export function OperatorTable({
                                 <div className="font-medium text-ink">
                                     {op.displayName}
                                 </div>
-                                {op.trontek && (
+                                {op.trontek && !trontek && (
                                     <div className="text-xs text-ink-muted">Trontek</div>
                                 )}
                                 {op.email && (
@@ -181,6 +188,7 @@ export function OperatorTable({
                             <td className="px-4 py-2.5 text-right tabular-nums">
                                 {op.counts.approved}
                             </td>
+                            {!trontek && (
                             <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
                                 {canWrite ? (
                                     <select
@@ -203,6 +211,7 @@ export function OperatorTable({
                                     </span>
                                 )}
                             </td>
+                            )}
                             <td className="px-4 py-2.5">
                                 <span
                                     className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -218,6 +227,22 @@ export function OperatorTable({
                                 className="px-4 py-2.5 text-right"
                                 onClick={(e) => e.stopPropagation()}
                             >
+                                {op.chatSessionId && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            onOpenTranscript({
+                                                sessionId: op.chatSessionId!,
+                                                title: `${op.displayName}'s chat`,
+                                                subtitle: `+${op.waPhone}`,
+                                            })
+                                        }
+                                    >
+                                        <MessageSquare className="mr-1 h-3.5 w-3.5" />
+                                        View chat
+                                    </Button>
+                                )}
                                 {canWrite && (
                                     <div className="flex justify-end gap-2">
                                     {/* A Trontek salesperson is edited by their own manager. */}
