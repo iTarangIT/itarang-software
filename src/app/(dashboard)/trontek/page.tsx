@@ -88,13 +88,13 @@ export default async function TrontekHomePage() {
     : !scope
       ? "Your login is not linked to the Trontek team yet. Please contact iTarang."
       : team.length === 0
-        ? "No ASMs or sales executives have been added yet."
+        ? "No sales executives have been added yet."
         : null;
 
   return (
     <main className="mx-auto max-w-6xl p-6">
       <h1 className="text-2xl font-bold text-slate-900">{scope?.kind === "team" ? "My team" : "Trontek team"}</h1>
-      <p className="mt-1 text-sm text-slate-500">{managers ? "Sales managers, their ASMs and sales executives, and the codes shared with dealers." : "ASMs and sales executives, and the codes they share with dealers."}</p>
+      <p className="mt-1 text-sm text-slate-500">{managers ? "Sales managers, their sales executives, and the codes shared with dealers." : "Sales executives, and the codes they share with dealers."}</p>
 
       {scope && (
         <div className="mt-4">
@@ -106,7 +106,7 @@ export default async function TrontekHomePage() {
         <section className="mt-6">
           <h2 className="text-lg font-semibold text-slate-900">Sales managers ({managers.length})</h2>
           {managers.length === 0 ? (
-            <p className="mt-2 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No sales managers yet. Add one first, so ASMs and sales executives have someone to report to.</p>
+            <p className="mt-2 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No sales managers yet. Add one first, so sales executives have someone to report to.</p>
           ) : (
             <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">
@@ -134,7 +134,7 @@ export default async function TrontekHomePage() {
               </table>
             </div>
           )}
-          <h2 className="mt-6 text-lg font-semibold text-slate-900">ASMs and sales executives ({team.length})</h2>
+          <h2 className="mt-6 text-lg font-semibold text-slate-900">Sales executives ({team.length})</h2>
         </section>
       )}
 
