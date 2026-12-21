@@ -42,6 +42,10 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 13. **A Trontek manager gives an executive WhatsApp access by phone number** (no login). They get
     iTarang's salesperson menu, limited to Trontek: onboard dealers, and do customer KYC for their
     own approved dealers. Never iTarang House, its dealer check, or another executive's dealers.
+14. **An executive may also send a customer with no dealer** (E-412). The file belongs to the one
+    "Trontek (Direct)" account (`ACC-TRONTEK-HOUSE`), and `partner_leads` says who sent it, which
+    decides the reviewing manager. To find a file's executive use `leadExecutive()` in
+    `src/lib/trontek/direct.ts`, never `partner_applications.executive_id` alone.
 
 ## Design rules (recommendations, not in the brief)
 
@@ -62,7 +66,8 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 
 Tables: `drizzle/E-410_trontek_partner.sql` (`src/lib/db/schema-trontek.ts`). Code:
 `src/lib/trontek/`. Read the tables only behind `hasTrontekTables()`, and `partner_operators` (E-411,
-WhatsApp salespersons) behind `hasTrontekWhatsapp()`. Trontek logins are held to an
+WhatsApp salespersons) behind `hasTrontekWhatsapp()`, and `partner_leads` (E-412) behind
+`hasTrontekDirect()`. Trontek logins are held to an
 allow-list in `accessRules.ts`, enforced by middleware for pages and APIs: a new Trontek page or API
 must be added there, and must still narrow to the caller's team with `trontekScopeFor()`.
 
@@ -77,6 +82,7 @@ Assumptions are in use now but unconfirmed. Update this list when one is answere
 | Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories |
 | "Dealers Activated" | Assumed: at least one file entered KYC review |
 | Executive changes manager | Assumed: past results stay with the old manager |
+| Who adds sales managers? | Decided 2026-12-21: Trontek management (or iTarang) on `/trontek`, as many as needed; the login is created in the same step (`src/lib/trontek/logins.ts`). Management logins stay with iTarang |
 | Can iTarang staff still review Trontek customers' KYC? | Decided 2026-12-21: view only. Action routes under `/api/admin/kyc/[leadId]` use `requireKycReviewerForLead` (a contract test checks it). Assumed: the CEO keeps the actions, as for dealers; loan-stage and Other/Self Finance decisions stay with iTarang |
 | Does iTarang's KYC auto-approval timer apply to Trontek customers? | Decided 2026-12-21: no. Trontek has its own (`src/lib/trontek/kycAutomation.ts`, `/trontek/kyc-automation`): management sets the default, each manager may set their own team's. Off until switched on |
 | Distributor | Assumed: a label, not a reporting level |

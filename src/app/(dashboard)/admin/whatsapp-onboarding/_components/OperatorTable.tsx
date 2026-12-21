@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { confirmDialog } from "@/components/ui/confirm-dialog";
 import type { OperatorRow, StaffOption } from "./types";
 
 export function OperatorTable({
@@ -14,6 +15,8 @@ export function OperatorTable({
     selectedId,
     onSelect,
     onChanged,
+    onEdit,
+    onDeleted,
 }: {
     operators: OperatorRow[];
     /** E-390 — iTarang team members a number can be linked to. */
@@ -23,6 +26,8 @@ export function OperatorTable({
     selectedId: string | null;
     onSelect: (o: OperatorRow) => void;
     onChanged: () => void;
+    onEdit: (o: OperatorRow) => void;
+    onDeleted: (id: string) => void;
 }) {
     const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -50,6 +55,28 @@ export function OperatorTable({
                     ? err.message
                     : "Couldn't update this operator",
             );
+        } finally {
+            setBusyId(null);
+        }
+    }
+
+    async function remove(op: OperatorRow) {
+        const ok = await confirmDialog({
+            title: `Delete ${op.displayName}?`,
+            message: `+${op.waPhone} is removed from the onboarding team and can no longer onboard dealers on WhatsApp. This can't be undone.`,
+            confirmText: "Delete",
+            variant: "danger",
+        });
+        if (!ok) return;
+        setBusyId(op.id);
+        try {
+            const res = await fetch(`/api/admin/whatsapp-operators/${op.id}`, { method: "DELETE" });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json?.error?.message || "Couldn't delete this number");
+            toast.success(`${op.displayName} deleted`);
+            onDeleted(op.id);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Couldn't delete this number");
         } finally {
             setBusyId(null);
         }
@@ -133,6 +160,9 @@ export function OperatorTable({
                                 <div className="font-medium text-ink">
                                     {op.displayName}
                                 </div>
+                                {op.trontek && (
+                                    <div className="text-xs text-ink-muted">Trontek</div>
+                                )}
                                 {op.email && (
                                     <div className="text-xs text-ink-muted">
                                         {op.email}
@@ -189,6 +219,18 @@ export function OperatorTable({
                                 onClick={(e) => e.stopPropagation()}
                             >
                                 {canWrite && (
+                                    <div className="flex justify-end gap-2">
+                                    {/* A Trontek salesperson is edited by their own manager. */}
+                                    {!op.trontek && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={busyId === op.id}
+                                            onClick={() => onEdit(op)}
+                                        >
+                                            Edit
+                                        </Button>
+                                    )}
                                     <Button
                                         variant="outline"
                                         size="sm"
@@ -203,6 +245,23 @@ export function OperatorTable({
                                             "Re-activate"
                                         )}
                                     </Button>
+                                    {!op.trontek && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="text-danger"
+                                            disabled={busyId === op.id || op.counts.total > 0}
+                                            title={
+                                                op.counts.total > 0
+                                                    ? `Has ${op.counts.total} dealer file(s). Deactivate instead, so the files keep who onboarded them.`
+                                                    : undefined
+                                            }
+                                            onClick={() => void remove(op)}
+                                        >
+                                            Delete
+                                        </Button>
+                                    )}
+                                    </div>
                                 )}
                             </td>
                         </tr>

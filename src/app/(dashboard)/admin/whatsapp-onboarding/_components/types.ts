@@ -21,6 +21,8 @@ export type OperatorRow = {
     notes: string | null;
     createdAt: string;
     deactivatedAt: string | null;
+    /** E-411 — a Trontek salesperson: their Trontek manager edits them. */
+    trontek?: boolean;
     counts: OperatorCounts;
 };
 

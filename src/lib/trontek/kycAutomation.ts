@@ -5,14 +5,15 @@
  * replaces the default for that manager's team. iTarang's row never applies to a
  * Trontek customer, nor Trontek's to an iTarang one. Off until someone turns it on.
  */
-import { and, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { appSettings, partnerApplications, partnerMemberManagers, partnerMembers } from "@/lib/db/schema";
+import { appSettings, partnerMembers } from "@/lib/db/schema";
 import {
   normalizeKycAutoApprovalSettings,
   saveKycAutoApprovalSettings,
   type KycAutoApprovalSettings,
 } from "@/lib/kyc/auto-approval-settings";
+import { leadExecutive } from "./direct";
 import { hasTrontekTables } from "./tables";
 
 const DEFAULT_KEY = "kyc_auto_approval:trontek";
@@ -51,20 +52,17 @@ export async function trontekManagersWithSetting() {
     .orderBy(partnerMembers.full_name);
 }
 
-/** The setting for one dealer's customers, or null when the dealer is iTarang's. */
-export async function trontekKycSettingForDealer(dealerId: string | null): Promise<KycAutoApprovalSettings | null> {
-  if (!dealerId || !(await hasTrontekTables())) return null;
-  const [row] = await db
-    .select({ managerId: partnerMembers.id })
-    .from(partnerApplications)
-    .leftJoin(
-      partnerMemberManagers,
-      and(eq(partnerMemberManagers.executive_id, partnerApplications.executive_id), isNull(partnerMemberManagers.effective_to)),
-    )
-    .leftJoin(partnerMembers, and(eq(partnerMembers.id, partnerMemberManagers.manager_id), eq(partnerMembers.is_active, true)))
-    .where(eq(partnerApplications.account_id, dealerId))
-    .limit(1);
-  return row ? (await trontekKycSetting(row.managerId)).settings : null;
+/** The setting for one customer file, or null when it is iTarang's. */
+export async function trontekKycSettingForLead(leadId: string): Promise<KycAutoApprovalSettings | null> {
+  if (!(await hasTrontekTables())) return null;
+  const [row] = (await db.execute(sql`
+    SELECT mgr.id AS manager_id
+      FROM leads tl
+      JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
+      LEFT JOIN partner_member_managers tmm ON tmm.executive_id = ${await leadExecutive()} AND tmm.effective_to IS NULL
+      LEFT JOIN partner_members mgr ON mgr.id = tmm.manager_id AND mgr.is_active
+     WHERE tl.id = ${leadId} LIMIT 1`)) as unknown as Array<{ manager_id: string | null }>;
+  return row ? (await trontekKycSetting(row.manager_id)).settings : null;
 }
 
 export type KycSweepGroup = { settings: KycAutoApprovalSettings; covers: (leadIdColumn: SQLWrapper) => SQL };
@@ -76,10 +74,11 @@ export type KycSweepGroup = { settings: KycAutoApprovalSettings; covers: (leadId
 export async function kycSweepGroups(itarang: KycAutoApprovalSettings): Promise<KycSweepGroup[]> {
   if (!(await hasTrontekTables())) return [{ settings: itarang, covers: () => sql`true` }];
 
+  const executive = await leadExecutive();
   const trontekLead = (leadId: SQLWrapper, manager: SQL) => sql`EXISTS (
     SELECT 1 FROM leads tl
       JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
-      LEFT JOIN partner_member_managers tmm ON tmm.executive_id = tpa.executive_id AND tmm.effective_to IS NULL
+      LEFT JOIN partner_member_managers tmm ON tmm.executive_id = ${executive} AND tmm.effective_to IS NULL
      WHERE tl.id = ${leadId} AND ${manager})`;
 
   const own = (await trontekManagersWithSetting()).filter((m) => m.own);
