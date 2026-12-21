@@ -171,7 +171,7 @@ import { PLACEHOLDER_COMPANY } from "./labels";
 import { checkCustomerGstin, normalizeGstin } from "@/lib/leads/gstin";
 import { recordWhatsAppKycStep } from "@/lib/kyc/kycWhatsAppLog";
 import { notifyOnboardingSubmitted } from "@/lib/notifications/events";
-import { findExecutiveByCode, getPartnerTag, isTrontekAccount, tagApplication } from "@/lib/trontek/applications";
+import { companyOf, findExecutiveByCode, getPartnerTag, isTrontekAccount, tagApplication } from "@/lib/trontek/applications";
 import { findCodeInText, isCodeMessage, webLink } from "@/lib/trontek/codes";
 import { hasTrontekTables } from "@/lib/trontek/tables";
 import { decideTrontekTurn } from "@/lib/trontek/whatsappTurn";
@@ -1044,7 +1044,7 @@ export async function runCustomerTurn(
 
     switch (session.current_state) {
       case "DC_LEAD_MOBILE":
-        return await onLeadMobile(session, event);
+        return await onLeadMobile(session, event, houseDealer);
       case "DC_LEAD_INTEREST":
         return await onLeadInterest(session, event, houseDealer);
       case "DC_LEAD_PAYMENT":
@@ -3539,8 +3539,8 @@ const INTEREST_BUTTONS: ReplyButton[] = [
   { id: "interest_cold", title: "❄ Cold" },
 ];
 
-const PAYMENT_BUTTONS: ReplyButton[] = [
-  { id: "pay_finance", title: "iTarang Finance" },
+const paymentOptions = (company: string): ReplyButton[] => [
+  { id: "pay_finance", title: `${company} Finance` },
   { id: "pay_cash", title: "Cash" },
   { id: "pay_other", title: "Other/Self Finance" },
 ];
@@ -3554,8 +3554,8 @@ const CASH_ONLY_PAYMENT_BUTTONS: ReplyButton[] = [
   { id: "pay_cash", title: "Cash" },
 ];
 
-function paymentButtons(dealer: ActiveDealer): ReplyButton[] {
-  return dealer.financeEnabled ? PAYMENT_BUTTONS : CASH_ONLY_PAYMENT_BUTTONS;
+async function paymentButtons(dealer: ActiveDealer): Promise<ReplyButton[]> {
+  return dealer.financeEnabled ? paymentOptions(await companyOf(dealer.dealerCode)) : CASH_ONLY_PAYMENT_BUTTONS;
 }
 
 function paymentPrompt(dealer: ActiveDealer): string {
@@ -3566,9 +3566,9 @@ function paymentPrompt(dealer: ActiveDealer): string {
         "Contact iTarang if you'd like to offer financing._";
 }
 
-function paymentRetryPrompt(dealer: ActiveDealer): string {
+async function paymentRetryPrompt(dealer: ActiveDealer): Promise<string> {
   return dealer.financeEnabled
-    ? "Please tap *iTarang Finance*, *Cash* or *Other/Self Finance*."
+    ? `Please tap *${await companyOf(dealer.dealerCode)} Finance*, *Cash* or *Other/Self Finance*.`
     : "Financing isn't enabled on your account, so this lead can only be *Cash*. " +
         "Please tap *Cash*, or contact iTarang to enable financing.";
 }
@@ -3629,7 +3629,7 @@ async function dispatchConsoleTurn(
       case DC_ACTIVE_BATT:
         return await onActiveBatteryPick(session, event, dealer);
       case "DC_LEAD_MOBILE":
-        return await onLeadMobile(session, event);
+        return await onLeadMobile(session, event, dealer);
       case "DC_LEAD_INTEREST":
         return await onLeadInterest(session, event, dealer);
       case "DC_LEAD_PAYMENT":
@@ -3866,11 +3866,11 @@ function titleCase(s: string): string {
 }
 
 /** Secondary line for a draft list row: mobile · interest · payment. */
-function draftRowDescription(d: DealerDraft): string {
+function draftRowDescription(d: DealerDraft, company: string): string {
   const parts: string[] = [];
   if (d.mobile && d.mobile !== "—") parts.push(d.mobile);
   if (d.interest) parts.push(titleCase(d.interest));
-  if (d.paymentMethod) parts.push(humanPayment(d.paymentMethod));
+  if (d.paymentMethod) parts.push(humanPayment(d.paymentMethod, company));
   return clip(parts.join(" · ") || "Saved lead", 72);
 }
 
@@ -3944,12 +3944,13 @@ async function showDrafts(
     );
     return;
   }
+  const company = await companyOf(dealer.dealerCode);
   const rows: ListRow[] = drafts.map((d) => ({
     id: `draft_${d.leadId}`,
     title: clip(d.customerName, 24),
     description: d.parkedState
-      ? clip(`${draftRowDescription(d)} · ${phaseLabel(d.parkedState)}`, 72)
-      : draftRowDescription(d),
+      ? clip(`${draftRowDescription(d, company)} · ${phaseLabel(d.parkedState)}`, 72)
+      : draftRowDescription(d, company),
   }));
   await setSession(session.id, { current_state: "DC_DRAFTS" });
   await replyList(
@@ -4129,7 +4130,7 @@ export async function resumeDraft(
   }
   if (!paymentMethod) {
     await setSession(session.id, { current_state: "DC_LEAD_PAYMENT" });
-    await reply(session, paymentPrompt(dealer), paymentButtons(dealer));
+    await reply(session, paymentPrompt(dealer), await paymentButtons(dealer));
     return;
   }
 
@@ -4147,7 +4148,7 @@ export async function resumeDraft(
     await setSession(session.id, { current_state: "DC_MENU" });
     await reply(
       session,
-      `📄 *${draft.customerName}* — ${humanPayment(paymentMethod)} lead is saved.\n\n` +
+      `📄 *${draft.customerName}* — ${humanPayment(paymentMethod, await companyOf(dealer.dealerCode))} lead is saved.\n\n` +
         "There's nothing more to capture here; finish the remaining steps on the dealer portal. Send *menu* to go back.",
     );
     return;
@@ -4243,6 +4244,7 @@ async function startNewLead(
 async function onLeadMobile(
   session: SessionRow,
   event: InboundEvent,
+  dealer: ActiveDealer,
 ): Promise<void> {
   const mobile =
     event.type === "text" ? normalizeMobile(event.text ?? "") : null;
@@ -4273,7 +4275,7 @@ async function onLeadMobile(
     await reply(
       session,
       "Got it ✅\n\n*Payment method*\n\nHow will the customer pay? Tap an option 👇",
-      PAYMENT_BUTTONS,
+      paymentOptions(await companyOf(dealer.dealerCode)),
     );
     return;
   }
@@ -4326,7 +4328,7 @@ async function onLeadInterest(
   const parkedId = ((session.context as Ctx)?.lead ?? {}).leadId;
   if (parkedId) await classifyCustomerLead(parkedId, dealer, { interest });
   await setSession(session.id, { current_state: "DC_LEAD_PAYMENT" });
-  await reply(session, paymentPrompt(dealer), paymentButtons(dealer));
+  await reply(session, paymentPrompt(dealer), await paymentButtons(dealer));
 }
 
 /**
@@ -4350,7 +4352,7 @@ function parsePayment(
   }
   if (!picked) {
     if (/other/.test(t)) picked = "other_finance";
-    else if (/itarang|finance/.test(t)) picked = "finance";
+    else if (/itarang|trontek|finance/.test(t)) picked = "finance";
     else if (/cash/.test(t)) picked = "cash";
   }
 
@@ -4365,7 +4367,7 @@ async function onLeadPayment(
 ): Promise<void> {
   const paymentMethod = parsePayment(event, dealer.financeEnabled);
   if (!paymentMethod) {
-    await reply(session, paymentRetryPrompt(dealer), paymentButtons(dealer));
+    await reply(session, await paymentRetryPrompt(dealer), await paymentButtons(dealer));
     return;
   }
   // E-404 — Other Finance (dealer-managed instalments) must be switched on for
@@ -4374,7 +4376,7 @@ async function onLeadPayment(
     const { otherFinanceGate } = await import("./other-finance-flow");
     const gate = await otherFinanceGate(session, dealer);
     if (!gate.ok) {
-      await reply(session, paymentRetryPrompt(dealer), paymentButtons(dealer));
+      await reply(session, await paymentRetryPrompt(dealer), await paymentButtons(dealer));
       return;
     }
   }
@@ -4415,7 +4417,7 @@ async function onLeadPayment(
     ctx.lead = { ...(ctx.lead ?? {}), paymentMethod, leadId };
   });
   // ID 201: every WhatsApp KYC step goes in the file's KYC history.
-  await recordWhatsAppKycStep({ session, dealer, leadId, action: `Payment chosen: ${humanPayment(paymentMethod)}` });
+  await recordWhatsAppKycStep({ session, dealer, leadId, action: `Payment chosen: ${humanPayment(paymentMethod, await companyOf(dealer.dealerCode))}` });
 
   // CASH SKIPS EVERYTHING ELSE. A cash sale is a counter transaction: no
   // lender, no KYC to verify, no admin approval. It goes straight to
@@ -4435,9 +4437,9 @@ async function onLeadPayment(
   await startProductStep(session, dealer);
 }
 
-function humanPayment(p: PaymentMethod): string {
+function humanPayment(p: PaymentMethod, company: string): string {
   return p === "finance"
-    ? "iTarang Finance"
+    ? `${company} Finance`
     : p === "other_finance"
       ? "Other/Self Finance"
       : "Cash";
@@ -4464,7 +4466,7 @@ async function startProductStep(
         "_No available stock to attach right now — you can set the product on the dealer portal._",
       );
     }
-    return await afterProductStep(session);
+    return await afterProductStep(session, dealer);
   }
 
   const top = options.slice(0, 10); // WhatsApp lists allow ≤10 rows.
@@ -4514,16 +4516,16 @@ async function onLeadProduct(
   await mergeContext(session, (ctx) => {
     if (ctx.lead) ctx.lead.productOptions = undefined;
   });
-  await afterProductStep(session);
+  await afterProductStep(session, dealer);
 }
 
 /**
  * Route by payment method once the product is chosen.
  *
- * Finance-only now: the cash branch moved up into onLeadPayment, which is why
- * this no longer takes a dealer.
+ * Finance-only now: the cash branch moved up into onLeadPayment. The dealer is
+ * here only to name the company ("Trontek Finance").
  */
-async function afterProductStep(session: SessionRow): Promise<void> {
+async function afterProductStep(session: SessionRow, dealer: ActiveDealer): Promise<void> {
   const fresh = await loadSession(session.id);
   const draft = ((fresh.context as Ctx)?.lead ?? {}) as NonNullable<Ctx["lead"]>;
   const interest = (draft.interest ?? "cold") as InterestLevel;
@@ -4557,7 +4559,7 @@ async function afterProductStep(session: SessionRow): Promise<void> {
       `✅ *Thanks — we've saved your request!*\n\n` +
         `Mobile: ${draft.mobile ?? "—"}\n` +
         `Interest: ${interest}\n` +
-        `Payment: ${humanPayment(paymentMethod)}\n\n` +
+        `Payment: ${humanPayment(paymentMethod, await companyOf(dealer.dealerCode))}\n\n` +
         `Our team will contact you shortly.`,
     );
   }
@@ -4567,7 +4569,7 @@ async function afterProductStep(session: SessionRow): Promise<void> {
     `✅ *Lead saved!*\n\n` +
       `Mobile: ${draft.mobile ?? "—"}\n` +
       `Interest: ${interest}\n` +
-      `Payment: ${humanPayment(paymentMethod)}\n\n` +
+      `Payment: ${humanPayment(paymentMethod, await companyOf(dealer.dealerCode))}\n\n` +
       `You can complete the rest on the dealer portal. Send *menu* for more.`,
   );
 }
