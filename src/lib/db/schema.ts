@@ -14303,3 +14303,6 @@ export * from "./schema-linkedin";
 
 // E-404 — Other Finance + dealer wallet tables (own file, see schema-other-finance.ts).
 export * from "./schema-other-finance";
+
+// E-410 — Trontek partner module tables (own file, see schema-trontek.ts).
+export * from "./schema-trontek";

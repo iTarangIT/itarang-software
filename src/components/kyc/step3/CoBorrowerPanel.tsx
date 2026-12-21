@@ -80,6 +80,7 @@ interface Props {
   leadId: string;
   coBorrower: CoBorrowerData;
   onRefresh: () => void;
+  readOnly?: boolean;
 }
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -108,6 +109,7 @@ export default function CoBorrowerPanel({
   leadId,
   coBorrower,
   onRefresh,
+  readOnly = false,
 }: Props) {
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [reviewingDocId, setReviewingDocId] = useState("");
@@ -273,7 +275,7 @@ export default function CoBorrowerPanel({
                         {doc.status}
                       </span>
                     </div>
-                    {!isFinal && (
+                    {!isFinal && !readOnly && (
                       <>
                         <input
                           type="text"
@@ -330,7 +332,10 @@ export default function CoBorrowerPanel({
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">
           Co-Borrower Verifications
         </p>
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <fieldset
+          disabled={readOnly}
+          className={`grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-4 ${readOnly ? "[&_button]:hidden" : ""}`}
+        >
           <AadhaarCard
             leadId={leadId}
             leadName={coBorrower.fullName}
@@ -428,7 +433,7 @@ export default function CoBorrowerPanel({
             }
             onActionComplete={onRefresh}
           />
-        </div>
+        </fieldset>
       </div>
 
       {error && (

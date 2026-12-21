@@ -170,6 +170,11 @@ import {
 import { PLACEHOLDER_COMPANY } from "./labels";
 import { checkCustomerGstin, normalizeGstin } from "@/lib/leads/gstin";
 import { recordWhatsAppKycStep } from "@/lib/kyc/kycWhatsAppLog";
+import { notifyOnboardingSubmitted } from "@/lib/notifications/events";
+import { findExecutiveByCode, getPartnerTag, isTrontekAccount, tagApplication } from "@/lib/trontek/applications";
+import { findCodeInText, isCodeMessage, webLink } from "@/lib/trontek/codes";
+import { hasTrontekTables } from "@/lib/trontek/tables";
+import { decideTrontekTurn } from "@/lib/trontek/whatsappTurn";
 export { PLACEHOLDER_COMPANY };
 
 const MIN_CONFIDENCE = Number(process.env.WHATSAPP_MIN_CONFIDENCE ?? 0.55);
@@ -560,6 +565,7 @@ export async function runTurn(event: InboundEvent): Promise<void> {
   const application = await loadApplication(session.application_id);
   const dealer = await resolveActiveDealer(application);
   if (dealer) {
+    if (await trontekCodeTurn(session, event, dealer.dealerCode)) return;
     return await runConsoleTurn(session, event, dealer);
   }
 
@@ -578,6 +584,7 @@ export async function runTurn(event: InboundEvent): Promise<void> {
   try {
     const webDealer = await resolveWhatsAppDealer(event.waPhone);
     if (webDealer?.dealerUserId) {
+      if (await trontekCodeTurn(session, event, webDealer.dealerCode)) return;
       return await runConsoleTurn(session, event, {
         dealerCode: webDealer.dealerCode,
         uploaderId: webDealer.dealerUserId,
@@ -591,6 +598,10 @@ export async function runTurn(event: InboundEvent): Promise<void> {
     console.error("[WhatsApp/orchestrator] web-dealer lookup failed:", err);
     // Fall through to onboarding rather than dropping the message.
   }
+
+  // E-410 — "Hi TRN-RS01" from a Trontek executive's link. Messages without a
+  // code are untouched.
+  if (await trontekCodeTurn(session, event, null)) return;
 
   // Customer self-onboarding (entry-chooser option 2): a non-dealer building a
   // lead attributed to the house dealer. Runs its own thin dispatcher so it can
@@ -609,6 +620,86 @@ export async function runTurn(event: InboundEvent): Promise<void> {
       "Sorry, something went wrong on our side. Please try again in a moment.",
     );
   }
+}
+
+/**
+ * E-410 — a message carrying a Trontek executive's code. True when it was
+ * answered here. `dealerCode` is set when the number is already an active dealer.
+ */
+async function trontekCodeTurn(
+  session: SessionRow,
+  event: InboundEvent,
+  dealerCode: string | null,
+): Promise<boolean> {
+  const code = event.type === "text" ? findCodeInText(event.text) : null;
+  if (!code) return false;
+
+  const ctx = (session.context ?? {}) as Ctx;
+  const state =
+    (session.current_state === "ASK_RESUME" ? ctx.resumeState : null) ??
+    session.current_state;
+  let executive: { name: string } | null;
+  let action: ReturnType<typeof decideTrontekTurn>;
+  try {
+    if (!(await hasTrontekTables())) return false;
+    executive = await findExecutiveByCode(code);
+    const isTrontek = dealerCode
+      ? await isTrontekAccount(dealerCode)
+      : !!session.application_id && !!(await getPartnerTag(session.application_id));
+    action = decideTrontekTurn({
+      knownCode: !!executive,
+      codeOnly: isCodeMessage(event.text),
+      hasApplication: !!session.application_id,
+      finished: !!dealerCode || STOP_EXCLUDED_STATES.has(session.current_state),
+      isTrontek,
+      canResume: hasOnboardingProgress(session) && RESUMABLE_STATES.has(state),
+    });
+    if (action === "start" || action === "resume") {
+      await tagApplication(db, {
+        applicationId: session.application_id!,
+        partner: true,
+        code,
+        channel: "whatsapp",
+        by: null,
+      });
+    }
+  } catch (err) {
+    console.error("[WhatsApp/orchestrator] Trontek code failed:", err);
+    return false;
+  }
+  if (action === "ignore") return false;
+
+  if (action === "link") {
+    const base = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://crm.itarang.com";
+    await reply(
+      session,
+      "This number is already registered with *iTarang*. To join *Trontek* as well, please fill this form 👇\n\n" +
+        webLink(code, base) +
+        "\n\nUse a different email there: it becomes your Trontek login ID.",
+    );
+    return true;
+  }
+
+  const welcome =
+    "👋 Welcome to *Trontek* dealer onboarding! " +
+    (executive
+      ? `Your sales contact is *${executive.name}*.`
+      : `We could not find the code *${code}*, so the Trontek team will confirm your sales contact. You can carry on.`);
+  await mergeContext(session, (c) => {
+    c.flow = undefined;
+    c.resumeState = undefined;
+  });
+  if (action === "resume") {
+    await reply(session, welcome);
+    await setSession(session.id, { current_state: state });
+    await promptForState(await loadSession(session.id), state);
+  } else {
+    await askCompanyType(
+      await loadSession(session.id),
+      `${welcome}\n\nWe'll need some information from you, as follows 👇`,
+    );
+  }
+  return true;
 }
 
 /**
@@ -752,9 +843,15 @@ async function onChooseFlow(
   const t = raw.toLowerCase();
 
   // ── Branch targets (reused by the button, LLM and keyword paths) ──────────
-  const goDealer = () =>
+  const goDealer = async () =>
     // The dealer intro leads straight into the company-type question below.
-    askCompanyType(session, DEALER_INTRO);
+    askCompanyType(
+      session,
+      // E-410: still Trontek's after a "start over".
+      session.application_id && (await getPartnerTag(session.application_id))
+        ? DEALER_INTRO.replace("an *iTarang dealer*", "a *Trontek dealer*")
+        : DEALER_INTRO,
+    );
 
   const goCustomer = () => enterCustomerFlow(session);
 
@@ -1002,7 +1099,8 @@ async function resolveCustomerFlowDealer(
   const picked = ((session.context ?? {}) as Ctx).op?.customerDealer;
   if (picked) {
     const dealer = await resolvePushedCustomerDealer(picked);
-    if (dealer) return dealer;
+    // E-411: a Trontek customer never falls back to the iTarang house.
+    if (dealer || picked.trontekExecutiveId) return dealer;
   }
   return await resolveHouseDealer();
 }
@@ -2388,6 +2486,7 @@ async function sendSummary(session: SessionRow): Promise<void> {
 async function submitToAdmin(session: SessionRow): Promise<void> {
   const ctx = (session.context ?? {}) as Ctx;
   const now = new Date();
+  const trontek = session.application_id ? await getPartnerTag(session.application_id) : null;
   await patchApplication(session.application_id, {
     onboarding_status: "submitted",
     review_status: "pending_admin_review",
@@ -2401,7 +2500,16 @@ async function submitToAdmin(session: SessionRow): Promise<void> {
   });
   // ID 214: a WhatsApp submission sits on exactly one lead too (it used to
   // be linked only when the session started). Both never throw.
-  if (session.application_id) {
+  // E-410: a Trontek dealer is on no iTarang lead; their manager is told instead.
+  if (trontek) {
+    const application = await loadApplication(session.application_id);
+    await notifyOnboardingSubmitted({
+      dealerId: session.application_id,
+      applicationId: session.application_id,
+      businessName: application?.company_name || "A dealer",
+      channel: "whatsapp",
+    });
+  } else if (session.application_id) {
     await linkOnboardingToLead(session.application_id);
     await attachOnboardingToLead(session.application_id);
   }

@@ -18,16 +18,16 @@ import {
 } from "@/lib/kyc/auto-approval-scope";
 
 /** 8 Dec 2026 — the two finance kinds the automation can be limited to. */
-const SCOPE_OPTIONS: { key: keyof AutoApprovalScope; label: string; hint: string }[] = [
+const scopeOptions = (company: string): { key: keyof AutoApprovalScope; label: string; hint: string }[] => [
     {
         key: "itarangFinance",
-        label: FINANCE_KIND_LABELS.itarang_finance,
-        hint: "Files financed through iTarang's NBFC partners.",
+        label: `${company} Finance`,
+        hint: `Files financed through ${company}'s NBFC partners.`,
     },
     {
         key: "otherFinance",
         label: FINANCE_KIND_LABELS.other_finance,
-        hint: "Files the dealer finances themself and iTarang only verifies.",
+        hint: `Files the dealer finances themself and ${company} only verifies.`,
     },
 ];
 
@@ -118,7 +118,13 @@ const SUB_TOGGLES: { key: keyof Settings; label: string; hint: string }[] = [
     },
 ];
 
-export function KycAutomationForm() {
+/** iTarang's setting by default; Trontek's logins pass their own endpoint (E-410). */
+export function KycAutomationForm({
+    endpoint = "/api/admin/settings/kyc-automation",
+    company = "iTarang",
+    onSaved,
+}: { endpoint?: string; company?: string; onSaved?: () => void } = {}) {
+    const SCOPE_OPTIONS = scopeOptions(company);
     const qc = useQueryClient();
     const [draft, setDraft] = useState<Settings | null>(null);
     const [saving, setSaving] = useState(false);
@@ -138,9 +144,9 @@ export function KycAutomationForm() {
     >({});
 
     const { data, isLoading } = useQuery({
-        queryKey: ["kyc-automation-settings"],
+        queryKey: ["kyc-automation-settings", endpoint],
         queryFn: async () => {
-            const res = await fetch("/api/admin/settings/kyc-automation");
+            const res = await fetch(endpoint);
             const json = await res.json();
             if (!res.ok || !json.success) {
                 throw new Error(json?.error?.message ?? "Failed to load KYC automation settings");
@@ -204,7 +210,7 @@ export function KycAutomationForm() {
     async function save() {
         if (!settings) return;
         if (settings.enabled && scopeIsEmpty(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE)) {
-            toast.error("Tick iTarang Finance, Other/Self Finance or both — with neither ticked no file is ever auto-approved.");
+            toast.error(`Tick ${company} Finance, Other/Self Finance or both — with neither ticked no file is ever auto-approved.`);
             return;
         }
         const m = settings.slaMinutes;
@@ -227,7 +233,7 @@ export function KycAutomationForm() {
             const cardSlaMinutes = Object.fromEntries(
                 CARD_TYPES.map((t) => [t, settings.cardSlaMinutes?.[t] ?? null]),
             );
-            const res = await fetch("/api/admin/settings/kyc-automation", {
+            const res = await fetch(endpoint, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ ...settings, cardSlaMinutes }),
@@ -235,6 +241,7 @@ export function KycAutomationForm() {
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json?.error?.message ?? "Save failed");
             setDraft(null);
+            onSaved?.();
             qc.invalidateQueries({ queryKey: ["kyc-automation-settings"] });
             const scope = settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE;
             const kinds = SCOPE_OPTIONS.filter((o) => scope[o.key]).map((o) => o.label);

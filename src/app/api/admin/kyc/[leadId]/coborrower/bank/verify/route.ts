@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
+import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { recordStaffKycStep } from "@/lib/kyc/kycEventLog";
 import { executeCoBorrowerBankVerification } from "@/lib/kyc/coborrower-verification";
 
@@ -9,7 +9,7 @@ export async function POST(
   { params }: { params: Promise<{ leadId: string }> },
 ) {
   try {
-    const appUser = await requireAdminAppUserForLead((await params).leadId);
+    const appUser = await requireKycReviewerForLead((await params).leadId);
     if (!appUser) {
       return NextResponse.json(
         { success: false, error: { message: "Unauthorized" } },

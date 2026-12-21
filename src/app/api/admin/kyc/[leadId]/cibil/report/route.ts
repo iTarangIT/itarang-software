@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { kycVerificationMetadata } from "@/lib/db/schema";
 import { executeCibilReport } from "@/lib/kyc/cibil-verification";
-import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
+import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { recordStaffKycStep } from "@/lib/kyc/kycEventLog";
 
 export async function POST(
@@ -12,7 +12,7 @@ export async function POST(
   { params }: { params: Promise<{ leadId: string }> },
 ) {
   try {
-    const appUser = await requireAdminAppUserForLead((await params).leadId);
+    const appUser = await requireKycReviewerForLead((await params).leadId);
     if (!appUser) {
       return NextResponse.json(
         { success: false, error: { message: "Unauthorized" } },

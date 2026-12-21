@@ -267,6 +267,8 @@ export type Ctx = {
       name: string;
       byUserId: string | null;
       byName: string;
+      /** E-411 — set when a Trontek salesperson picked their own dealer: no iTarang push or dealer check. */
+      trontekExecutiveId?: string;
       /** E-390 — how the dealer was chosen, for the iTarang admin's dealer check. */
       check?: { reasonKind: string; candidates: Array<{ dealerId: string; name: string }>; waPhone: string | null };
     };

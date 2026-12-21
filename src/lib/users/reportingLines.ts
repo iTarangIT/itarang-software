@@ -22,7 +22,7 @@ import { checkReportingLine, type ReportingCheck } from "./reportingCycle";
 import { checkLineStart } from "./teamRules";
 
 /** Logins that are not iTarang staff never get a reporting line. */
-const EXTERNAL_ROLES = ["dealer", "scrap_vendor", "refurbisher", "user"];
+const EXTERNAL_ROLES = ["dealer", "scrap_vendor", "refurbisher", "trontek_management", "trontek_manager", "user"];
 
 export type ReportingLineRow = {
     user_id: string;

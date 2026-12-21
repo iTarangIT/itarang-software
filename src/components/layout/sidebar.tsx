@@ -702,6 +702,8 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
           icon: UserPlus,
           href: "/admin/house-team-logins",
         },
+        // E-410 — Trontek's managers, executives and master-data upload.
+        { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",
@@ -768,7 +770,22 @@ const FEATURE_REQUESTS_SECTION = {
   items: [{ id: "feature-requests", label: "Feature requests", icon: Lightbulb, href: "/feature-requests" }],
 };
 
+// E-410 — Trontek managers and management share one small menu.
+const TRONTEK_MENU = [
+  {
+    section: "TRONTEK",
+    items: [
+      { id: "trontek-team", label: "My team", icon: UserPlus, href: "/trontek", exact: true },
+      { id: "trontek-verification", label: "Dealer verification", icon: ShieldCheck, href: "/trontek/verification" },
+      { id: "trontek-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/trontek/customer-kyc" },
+      { id: "trontek-kyc-automation", label: "KYC automation", icon: ShieldCheck, href: "/trontek/kyc-automation" },
+    ],
+  },
+];
+
 const roleNavigation: Record<string, any[]> = {
+  trontek_management: TRONTEK_MENU,
+  trontek_manager: TRONTEK_MENU,
   product_head: [FEATURE_REQUESTS_SECTION],
   tech_head: [FEATURE_REQUESTS_SECTION],
   developer: [
@@ -1979,6 +1996,8 @@ const roleNavigation: Record<string, any[]> = {
           icon: UserPlus,
           href: "/admin/house-team-logins",
         },
+        // E-410 — Trontek's managers, executives and master-data upload.
+        { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",
@@ -3011,6 +3030,9 @@ const NO_COMMON_ITEMS = new Set([
   "it",
   "operations",
   "partner",
+  // E-410 — Trontek's staff, not iTarang's.
+  "trontek_management",
+  "trontek_manager",
   // E-316 — feature-request-only logins; no expense submission.
   "product_head",
   "tech_head",
@@ -3445,6 +3467,7 @@ export function Sidebar() {
     if (pathname.startsWith("/dealer-portal")) return "dealer";
     if (pathname.startsWith("/vendor-portal")) return "scrap_vendor";
     if (pathname.startsWith("/refurbisher-portal")) return "refurbisher";
+    if (pathname.startsWith("/trontek")) return "trontek_manager";
     if (pathname.startsWith("/admin")) return "admin";
     if (pathname.startsWith("/ceo")) return "ceo";
     if (pathname.startsWith("/sales-head")) return "sales_head";

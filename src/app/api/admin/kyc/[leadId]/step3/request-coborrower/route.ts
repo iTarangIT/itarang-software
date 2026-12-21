@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
+import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { requestCoBorrowerForLead } from "@/lib/kyc/coborrower-request";
 import { kycDecisionLine, kycCardLabel, recordKycEvent } from "@/lib/kyc/kycEventLog";
 
@@ -21,7 +21,7 @@ export async function POST(
   { params }: { params: Promise<{ leadId: string }> },
 ) {
   try {
-    const appUser = await requireAdminAppUserForLead((await params).leadId);
+    const appUser = await requireKycReviewerForLead((await params).leadId);
     if (!appUser) {
       return NextResponse.json(
         { success: false, error: { message: "Unauthorized" } },

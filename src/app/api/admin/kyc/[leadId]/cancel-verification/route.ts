@@ -7,6 +7,7 @@ import { backOfficeMayReachLead } from '@/lib/auth/requireLeadAccess';
 import { logCouponAction } from '@/lib/coupon-audit';
 import { z } from 'zod';
 import { recordKycEvent } from '@/lib/kyc/kycEventLog';
+import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from '@/lib/trontek/leads';
 
 const cancelSchema = z.object({
     couponAction: z.enum(['release', 'consume']),
@@ -24,6 +25,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
         // ID 119: a Business Head cancels only on customers they own.
         if (!(await backOfficeMayReachLead(user, leadId))) {
             return NextResponse.json({ success: false, error: { message: 'Forbidden' } }, { status: 403 });
+        }
+        if (await trontekKycViewOnly(user.role, leadId)) {
+            return NextResponse.json({ success: false, error: { message: TRONTEK_KYC_VIEW_ONLY } }, { status: 403 });
         }
         const body = await req.json();
 

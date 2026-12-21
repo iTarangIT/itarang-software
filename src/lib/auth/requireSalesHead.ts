@@ -8,6 +8,10 @@ import {
   mayReadDealerApplication,
   type DealerValidationScope,
 } from "@/lib/auth/dealerValidationRules";
+import { isTrontekRole, trontekDealerViewOnly } from "@/lib/trontek/accessRules";
+import { isTrontekApplication, trontekCoversApplication } from "@/lib/trontek/applications";
+import { trontekScopeFor } from "@/lib/trontek/scope";
+import type { TrontekScope } from "@/lib/trontek/scopeRules";
 
 // Middleware treats /api/* as public (src/middleware.ts), so each API handler
 // must gate itself. Use this helper at the top of every route under
@@ -37,6 +41,11 @@ export type RequireSalesHeadResult =
 const forbidden = () => ({
   ok: false as const,
   response: NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 }),
+});
+
+const notFound = () => ({
+  ok: false as const,
+  response: NextResponse.json({ success: false, message: "Application not found" }, { status: 404 }),
 });
 
 /**
@@ -103,8 +112,39 @@ export async function requireSalesHead(): Promise<RequireSalesHeadResult> {
   return auth;
 }
 
+/**
+ * E-410: a ready 403 when this iTarang user may only view this dealer, because
+ * it is Trontek's; null when they may act. Call after requireSalesHead().
+ */
+export async function refuseTrontekViewOnly(role: string, applicationId: string): Promise<NextResponse | null> {
+  if (!trontekDealerViewOnly(role) || !(await isTrontekApplication(applicationId))) return null;
+  return NextResponse.json(
+    { success: false, message: "Trontek verifies this dealer. You can view it but not change it." },
+    { status: 403 },
+  );
+}
+
+/**
+ * E-410: may the caller verify THIS dealer (approve, reject, corrections,
+ * agreement steps)? The Sales Head and CEO as in requireSalesHead(), except that
+ * the Sales Head only views a Trontek dealer. A Trontek login only for a Trontek
+ * application of its own team; anything else reads as not found.
+ */
+export async function requireDealerVerifier(applicationId: string): Promise<RequireSalesHeadResult> {
+  const auth = await activeAppUser();
+  if (!auth.ok) return auth;
+  if (SALES_HEAD_ROLES.has(auth.user.role)) {
+    const refused = await refuseTrontekViewOnly(auth.user.role, applicationId);
+    return refused ? { ok: false, response: refused } : auth;
+  }
+  if (!isTrontekRole(auth.user.role)) return forbidden();
+  return (await trontekCoversApplication(auth.user, applicationId)) ? auth : notFound();
+}
+
 export type RequireDealerValidationReaderResult =
   | { ok: true; user: SalesHeadUser; scope: Exclude<DealerValidationScope, "none"> }
+  /** E-410: a Trontek login. The queue must filter with inTrontekScope(). */
+  | { ok: true; user: SalesHeadUser; scope: "trontek"; trontek: TrontekScope }
   | { ok: false; response: NextResponse };
 
 /**
@@ -123,6 +163,12 @@ export async function requireDealerValidationReader(
 ): Promise<RequireDealerValidationReaderResult> {
   const auth = await activeAppUser();
   if (!auth.ok) return auth;
+  if (isTrontekRole(auth.user.role)) {
+    const trontek = opts.allOnly ? null : await trontekScopeFor(auth.user);
+    if (!trontek) return forbidden();
+    if (applicationId && !(await trontekCoversApplication(auth.user, applicationId))) return notFound();
+    return { ok: true, user: auth.user, scope: "trontek", trontek };
+  }
   const scope = dealerValidationScope(auth.user.role);
   if (scope === "none") return forbidden();
   if (scope === "all") return { ok: true, user: auth.user, scope };

@@ -23,6 +23,9 @@ import { houseDealerCode } from "@/lib/leads/dealerByMobile";
 import { houseOriginatedLeadIds } from "@/lib/leads/pushGuards";
 import { filesProxyTarget } from "@/lib/storage/fileAccess";
 import { supabaseUrlToProxyPath } from "@/lib/storage/legacyUrl";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
+import { trontekCoversApplication } from "@/lib/trontek/applications";
+import { trontekCoversLead } from "@/lib/trontek/leads";
 import {
     classifyFile,
     dealerUploadedFile,
@@ -209,7 +212,12 @@ async function accountOwnerOf(accountId: string | null | undefined): Promise<str
     return row?.owner ?? null;
 }
 
-async function applicationFacts(applicationId: string | null, bucket: string, key: string): Promise<FileFacts> {
+async function applicationFacts(
+    applicationId: string | null,
+    bucket: string,
+    key: string,
+    viewer: FileViewer,
+): Promise<FileFacts> {
     let appId = applicationId;
     if (!appId) {
         // The file row that points at this object (web form or WhatsApp upload).
@@ -221,6 +229,7 @@ async function applicationFacts(applicationId: string | null, bucket: string, ke
         appId = doc?.application_id ?? null;
     }
     if (!appId) return {};
+    if (isTrontekRole(viewer.role)) return { trontekCovers: await trontekCoversApplication(viewer, appId) };
     const [app] = await db
         .select({
             dealer_user_id: dealerOnboardingApplications.dealer_user_id,
@@ -416,6 +425,7 @@ function storedSuffix(url: string): string | null {
 async function factsFor(file: FileKind, bucket: string, key: string, viewer: FileViewer): Promise<FileFacts> {
     switch (file.kind) {
         case "customer_lead": {
+            if (isTrontekRole(viewer.role)) return { trontekCovers: await trontekCoversLead(viewer, file.leadId) };
             const facts = await customerLeadFacts(file.leadId);
             // Only a dealer is limited to its own uploads; nobody else pays for the lookup.
             if (viewer.role !== "dealer") return facts;
@@ -509,7 +519,7 @@ async function factsFor(file: FileKind, bucket: string, key: string, viewer: Fil
             return { accountOwnerId: await accountOwnerOf(file.accountId) };
         case "dealer_onboarding":
         case "dealer_agreement":
-            return applicationFacts(file.applicationId, bucket, key);
+            return applicationFacts(file.applicationId, bucket, key, viewer);
         default:
             return {};
     }

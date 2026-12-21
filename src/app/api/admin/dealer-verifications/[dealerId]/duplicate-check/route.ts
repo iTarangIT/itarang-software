@@ -37,7 +37,7 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     // full only to Admin, CEO and Sales Head; an owner (ISR, ASM, Sales
     // Executive, Sales Manager, Business Head) gets the last 4, in the summary
     // and inside the message text alike.
-    const classification = seesFullDealerIds(auth.user.role)
+    const classification = seesFullDealerIds(auth.user.role) || auth.scope === "trontek"
       ? raw
       : {
           ...raw,

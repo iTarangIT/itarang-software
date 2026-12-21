@@ -7,13 +7,14 @@ import { asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
 
 /** Roles that are never an iTarang sales person. */
 const NOT_STAFF = ["dealer", "user", "scrap_vendor", "refurbisher", "customer"];
 
 export function isStaffRole(role: string | null | undefined): boolean {
   const r = (role ?? "").toLowerCase();
-  return !!r && !NOT_STAFF.includes(r) && !r.startsWith("nbfc");
+  return !!r && !NOT_STAFF.includes(r) && !r.startsWith("nbfc") && !isTrontekRole(r);
 }
 
 export async function staffOptions(): Promise<Array<{ id: string; name: string; role: string | null }>> {

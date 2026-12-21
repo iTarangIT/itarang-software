@@ -26,6 +26,7 @@ const ROLE_PATH_PREFIXES: Array<[string, string]> = [
   ["/sales-head", "sales_head"],
   ["/operations", "operations"],
   ["/partner", "partner"],
+  ["/trontek", "trontek_manager"],
   ["/nbfc", "nbfc_partner"],
   ["/asm", "asm"],
   ["/ceo", "ceo"],

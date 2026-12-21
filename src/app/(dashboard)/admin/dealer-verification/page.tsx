@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   Clock3,
@@ -85,7 +86,9 @@ type DealerVerificationItem = {
   dealerAccountStatus?: string | null;
   submittedAt?: string | null;
   approvedAt?: string | null;
-  approvedByTag?: "CEO approved" | "Admin approved" | null;
+  approvedByTag?: "CEO approved" | "Admin approved" | "Trontek approved" | null;
+  // E-410 — set for a Trontek dealer, null for an iTarang one.
+  trontek?: { executiveName: string | null; managerName: string | null } | null;
   city?: string | null;
   state?: string | null;
   pincode?: string | null;
@@ -283,7 +286,7 @@ function DocumentBadge({ value }: { value: string }) {
 const QUEUE_SORT: SortSpec<DealerVerificationItem>[] = [
   { key: "dealer", type: "text", value: (i) => i.dealerName },
   { key: "company", type: "text", value: (i) => i.companyName },
-  { key: "sales_manager", type: "text", value: (i) => i.salesManagerName },
+  { key: "sales_manager", type: "text", value: (i) => (i.trontek ? i.trontek.managerName : i.salesManagerName) },
   { key: "documents", type: "text" },
   { key: "agreement", type: "text" },
   { key: "status", type: "text" },
@@ -314,6 +317,24 @@ export default function DealerVerificationPage() {
   const [companyTypeFilter, setCompanyTypeFilter] = useState("");
   const [dealerTypeFilter, setDealerTypeFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
+  // E-410 — the same screen serves /trontek/verification, one company only.
+  const onTrontek = usePathname().startsWith("/trontek");
+  const basePath = onTrontek ? "/trontek/verification" : "/admin/dealer-verification";
+  // iTarang's screen has one tab per company, kept in the link so Back returns to it.
+  const [showTrontek, setShowTrontek] = useState(false);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const showTabs = !onTrontek && showTrontek;
+  const company: "itarang" | "trontek" =
+    onTrontek || (showTabs && searchParams?.get("company") === "trontek") ? "trontek" : "itarang";
+  const viewOnly = !onTrontek && company === "trontek";
+  const openTab = (next: "itarang" | "trontek") => {
+    const sp = new URLSearchParams(searchParams?.toString() ?? "");
+    if (next === "trontek") sp.set("company", next);
+    else sp.delete("company");
+    const qs = sp.toString();
+    router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
+  };
   const [stateFilter, setStateFilter] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const [pincodeFilter, setPincodeFilter] = useState("");
@@ -342,6 +363,7 @@ export default function DealerVerificationPage() {
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success) {
           setApplications(data.applications || []);
+          setShowTrontek(data.showTrontek === true);
           setLoadError(null);
         } else {
           // Don't render a silent empty queue on a 401/403/500 — say why.
@@ -374,7 +396,7 @@ export default function DealerVerificationPage() {
   // from `baseFiltered` (every other filter applied) and each card's number is
   // exactly the rows the list shows when that card's filter is on.
   const baseFiltered = useMemo(() => {
-    let result = applications;
+    let result = applications.filter((item) => !!item.trontek === (company === "trontek"));
 
     if (dateFrom || dateTo) {
       result = result.filter((item) => {
@@ -456,6 +478,8 @@ export default function DealerVerificationPage() {
           dealerTypeLabel(item.dealerType, ""),
           item.salesManagerName || "",
           item.salesManagerEmail || "",
+          item.trontek?.managerName || "",
+          item.trontek?.executiveName || "",
         ]
           .join(" ")
           .toLowerCase()
@@ -473,6 +497,7 @@ export default function DealerVerificationPage() {
     companyTypeFilter,
     dealerTypeFilter,
     sourceFilter,
+    company,
     stateFilter,
     cityFilter,
     pincodeFilter,
@@ -526,6 +551,7 @@ export default function DealerVerificationPage() {
     if (companyTypeFilter) params.set("companyType", companyTypeFilter);
     if (dealerTypeFilter) params.set("dealerType", dealerTypeFilter);
     if (sourceFilter) params.set("source", sourceFilter);
+    params.set("company", company);
     if (stateFilter.trim()) params.set("state", stateFilter.trim());
     if (cityFilter.trim()) params.set("city", cityFilter.trim());
     if (pincodeFilter.trim()) params.set("pincode", pincodeFilter.trim());
@@ -542,6 +568,7 @@ export default function DealerVerificationPage() {
     companyTypeFilter,
     dealerTypeFilter,
     sourceFilter,
+    company,
     stateFilter,
     cityFilter,
     pincodeFilter,
@@ -584,6 +611,30 @@ export default function DealerVerificationPage() {
         </div>
       </motion.div>
 
+      {showTabs && (
+        <div role="tablist" aria-label="Company" className="flex gap-1 border-b border-slate-200">
+          {([["itarang", "iTarang"], ["trontek", "Trontek"]] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={company === key}
+              onClick={() => openTab(key)}
+              className={`-mb-px border-b-2 px-5 py-3 text-sm font-semibold transition ${
+                company === key
+                  ? "border-blue-600 text-blue-700"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {label}
+              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                {applications.filter((a) => !!a.trontek === (key === "trontek")).length}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ── Stats Row — 5 Dec (Kartik): counted from the rows below (every filter but status),
              so each card equals the list you get when you click it. ── */}
       {(() => {
@@ -602,7 +653,7 @@ export default function DealerVerificationPage() {
             <StatCard
               title="Pending Review"
               value={v(counts.pendingReview)}
-              subtitle={`Waiting for admin action, ${rangeNote}`}
+              subtitle={`Waiting for ${company === "trontek" ? "Trontek" : "admin"} action, ${rangeNote}`}
               icon={<Clock3 className="h-5 w-5" />}
               active={statusFilter === STATUS_GROUP.pending}
               onClick={() => toggleStatus(STATUS_GROUP.pending)}
@@ -648,7 +699,9 @@ export default function DealerVerificationPage() {
             <div>
               <h2 className="text-xl font-semibold text-slate-900">Applications Queue</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Pending admin review, correction cases, and approval actions.
+                {viewOnly
+                  ? "Dealers submitted through Trontek. View only: Trontek verifies and approves them."
+                  : "Pending admin review, correction cases, and approval actions."}
               </p>
             </div>
 
@@ -693,7 +746,7 @@ export default function DealerVerificationPage() {
                 </button>
               )}
 
-              <a
+              {!onTrontek && <a
                 href={exportDisabled ? undefined : exportHref}
                 aria-disabled={exportDisabled}
                 title={
@@ -709,7 +762,7 @@ export default function DealerVerificationPage() {
               >
                 <Download className="h-3.5 w-3.5" />
                 Export Excel
-              </a>
+              </a>}
             </div>
           </div>
 
@@ -834,7 +887,9 @@ export default function DealerVerificationPage() {
               ? `No applications found for ${activeFilterLabel}.`
               : query
                 ? "No applications match your search."
-                : "No dealer applications found."}
+                : company === "trontek"
+                  ? "No Trontek dealer has submitted an application yet."
+                  : "No dealer applications found."}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -913,10 +968,20 @@ export default function DealerVerificationPage() {
                       {/* E-202 — what the dealer sells, distinct from the legal
                           company type above it. */}
                       <DealerTypeBadge value={item.dealerType} className="mt-1.5" />
+                      {item.trontek && (
+                        <p className="mt-1.5 text-xs font-semibold text-indigo-700">
+                          Trontek · {item.trontek.executiveName ?? "executive not known"}
+                        </p>
+                      )}
                     </td>
 
                     <td className="px-6 py-5 align-top">
-                      {item.salesManagerName ? (
+                      {item.trontek ? (
+                        // Trontek's own manager; the iTarang salesperson does not apply.
+                        <span className="font-medium text-slate-800">
+                          {item.trontek.managerName ?? "Not known"}
+                        </span>
+                      ) : item.salesManagerName ? (
                         <div className="flex items-start gap-2">
                           <div className="mt-0.5 rounded-xl bg-slate-50 p-1.5 text-slate-500">
                             <UserCog className="h-3.5 w-3.5" />
@@ -988,10 +1053,10 @@ export default function DealerVerificationPage() {
 
                     <td className="px-6 py-5 text-right align-top">
                       <Link
-                        href={`/admin/dealer-verification/${item.dealerId}`}
+                        href={`${basePath}/${item.dealerId}`}
                         className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                       >
-                        Review
+                        {viewOnly ? "View" : "Review"}
                         <ArrowRight className="h-4 w-4" />
                       </Link>
                     </td>

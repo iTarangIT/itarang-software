@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { coBorrowers, consentRecords, leads } from "@/lib/db/schema";
-import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
+import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { kycDecisionLine, kycCardLabel, recordKycEvent } from "@/lib/kyc/kycEventLog";
 
 const ALLOWED_ACTIONS = new Set(["approve", "reject"]);
@@ -15,7 +15,7 @@ export async function POST(
   }: { params: Promise<{ leadId: string; consentId: string }> },
 ) {
   try {
-    const appUser = await requireAdminAppUserForLead((await params).leadId);
+    const appUser = await requireKycReviewerForLead((await params).leadId);
     if (!appUser) {
       return NextResponse.json(
         { success: false, error: { message: "Unauthorized" } },

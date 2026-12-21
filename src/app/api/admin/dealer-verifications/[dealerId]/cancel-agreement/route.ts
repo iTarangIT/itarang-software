@@ -4,7 +4,7 @@ import { dealerOnboardingApplications } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { insertAgreementEvent } from "@/lib/agreement/tracking";
 import { mergeProviderRawResponse } from "@/lib/agreement/providerRaw";
-import { requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
 import { markAgreementOutcome } from "@/lib/onboarding/leadMilestones";
 
 type RouteContext = {
@@ -20,7 +20,7 @@ function basicAuthHeader(clientId: string, clientSecret: string) {
 }
 
 export async function POST(_req: NextRequest, context: RouteContext) {
-  const auth = await requireSalesHead();
+  const auth = await requireDealerVerifier((await context.params).dealerId);
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

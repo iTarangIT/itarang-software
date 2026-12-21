@@ -1,5 +1,6 @@
 "use server";
 
+import { isTrontekRole, TRONTEK_HOME } from "@/lib/trontek/accessRules";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -103,6 +104,10 @@ export async function login(formData: FormData) {
 
   if (appUser.role === "partner") {
     redirect("/partner");
+  }
+
+  if (isTrontekRole(appUser.role)) {
+    redirect(TRONTEK_HOME);
   }
 
   if (appUser.role === "monitor") {
