@@ -9,6 +9,8 @@
  * each with a plain-language reason.
  *
  * Order, most important first:
+ *   0. Bundela Finance, when Bundela AND BatteryPool both fit (21 Dec 2026).
+ *      With only one of the two on the list this step does nothing.
  *   1. The admin's pinned default for this dealer / city / state
  *      (Settings › Loan Product) — a configured preference beats a guess.
  *   2. The dealer's track record with that NBFC — files from this dealer the
@@ -44,6 +46,10 @@ export interface RankedCandidate extends BestFitCandidate {
 const upfront = (c: BestFitCandidate) => (c.processingFeeRupees ?? 0) + (c.fileChargeFixedRupees ?? 0);
 const tat = (c: BestFitCandidate) => c.disbursementTatHours ?? Number.POSITIVE_INFINITY;
 
+const nameKey = (c: BestFitCandidate) => c.nbfcName.toLowerCase().replace(/[^a-z]/g, "");
+const isBundela = (c: BestFitCandidate) => nameKey(c).includes("bundela");
+const isBatteryPool = (c: BestFitCandidate) => nameKey(c).includes("batterypool");
+
 export function rankBestFit(
   candidates: BestFitCandidate[],
   ctx: {
@@ -55,7 +61,10 @@ export function rankBestFit(
   const hist = (id: number) => ctx.history?.get(id) ?? { approved: 0, sent: 0 };
   const key = (c: BestFitCandidate) => `${c.nbfcId}:${c.loanProductId}`;
 
+  const preferBundela = candidates.some(isBundela) && candidates.some(isBatteryPool);
+
   const sorted = [...candidates].sort((a, b) => {
+    if (preferBundela && isBundela(a) !== isBundela(b)) return isBundela(a) ? -1 : 1;
     const pa = key(a) === ctx.pinnedKey ? 1 : 0;
     const pb = key(b) === ctx.pinnedKey ? 1 : 0;
     if (pa !== pb) return pb - pa;
@@ -79,6 +88,9 @@ function reasonFor(
   hist: (id: number) => DealerNbfcHistory,
 ): string {
   if (all.length === 1) return "the only loan product that fits this lead";
+  if (isBundela(best) && all.some(isBatteryPool)) {
+    return `${best.nbfcName} is the default when BatteryPool also fits`;
+  }
   if (`${best.nbfcId}:${best.loanProductId}` === pinnedKey) return "the default loan product set for this dealer / location";
   const h = hist(best.nbfcId);
   // Explain against the next-best OTHER lender — two products of the same
