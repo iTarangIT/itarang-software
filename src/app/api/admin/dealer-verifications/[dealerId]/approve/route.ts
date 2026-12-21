@@ -22,7 +22,6 @@ import { ensureDealerSignedAgreementUrl } from "@/lib/digio/ensure-signed-agreem
 import { refreshDealerAgreementFromDigio } from "@/lib/agreement/refresh-dealer-agreement";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
-import { isTrontekRole } from "@/lib/trontek/accessRules";
 import { getPartnerTag, linkPartnerAccount } from "@/lib/trontek/applications";
 import { numberIsWithItarang } from "@/lib/trontek/whatsappTeam";
 import { leadMatchApprovalBlock } from "@/lib/onboarding/leadMatch";
@@ -182,8 +181,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // finance dealer can be approved without going through initiate → sign →
     // refresh. Everything else (credentials, DB writes, welcome email/WhatsApp)
     // runs identically. Absent/false → byte-for-byte the normal production flow.
-    // E-410: never for a Trontek login, which must not skip the agreement.
-    const devBypassAgreement = body?.devBypassAgreement === true && !isTrontekRole(auth.user.role);
+    // Trontek logins may use it too (21 Dec 2026), for their own team's dealers:
+    // requireDealerVerifier above has already checked that.
+    const devBypassAgreement = body?.devBypassAgreement === true;
 
     const resolvedLoginUrl = resolveDealerLoginUrl(req);
 

@@ -199,12 +199,12 @@ export async function resolvePushedCustomerDealer(target: {
   // E-411: checked on every message, so a dealer moved to another salesperson
   // stops being reachable. The file is the dealer's own from the start.
   if (target.trontekExecutiveId) {
-    const { dealerLoginId, executiveDealers } = await import("@/lib/trontek/whatsappTeam");
+    const { companyDealers, dealerLoginId } = await import("@/lib/trontek/whatsappTeam");
     const { trontekDirectDealer, TRONTEK_DIRECT } = await import("@/lib/trontek/direct");
     const direct = target.dealerCode === TRONTEK_DIRECT;
     const own = direct
       ? await trontekDirectDealer(target.trontekExecutiveId)
-      : (await executiveDealers(target.trontekExecutiveId, target.dealerCode))[0];
+      : (await companyDealers(target.trontekExecutiveId, { code: target.dealerCode }))[0];
     const uploaderId = own ? await dealerLoginId(own.dealerId) : null;
     if (!own || !uploaderId) return null;
     return {

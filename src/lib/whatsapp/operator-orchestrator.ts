@@ -72,7 +72,7 @@ import {
 import { findTrontekDuplicate, tagApplication } from "@/lib/trontek/applications";
 import { webLink } from "@/lib/trontek/codes";
 import { trontekDirectDealer } from "@/lib/trontek/direct";
-import { executiveDealers, numberIsWithItarang, trontekOperator } from "@/lib/trontek/whatsappTeam";
+import { companyDealers, executiveDealers, numberIsWithItarang, trontekOperator } from "@/lib/trontek/whatsappTeam";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
 import { parseLeadAction } from "./leadActionButton";
@@ -398,7 +398,7 @@ function helpText(operator: WhatsAppOperator): string {
       "documents here. Or tap *Invite Dealer* and they upload from their own WhatsApp.\n\n" +
       "✅ When the file is complete it goes to your Trontek manager for verification.\n\n" +
       "📂 *Open Files* — carry on with a dealer you started.\n\n" +
-      "👤 *Customer KYC* — start a customer's KYC for one of your approved dealers, or with no dealer. It also goes to your manager.\n\n" +
+      "👤 *Customer KYC* — start a customer's KYC for one of your approved dealers, another Trontek dealer, or with no dealer.\n\n" +
       "📋 *My Leads* — the customers you started from this number, with their stage.\n\n" +
       "Type *menu* at any point to come back here."
     );
@@ -429,6 +429,7 @@ const CUSTOMER_DEALER_QUESTION =
   "👤 *Customer KYC*\n\nWhich dealer is this for? Send the dealer's mobile, or Skip.";
 
 const SKIP_BUTTON = [{ id: OPERATOR_DEALER_SKIP_ID, title: "Skip" }];
+const NO_DEALER_BUTTON = [{ id: OPERATOR_DEALER_SKIP_ID, title: "👤 No dealer" }];
 
 async function askCustomerDealer(hub: SessionRow, operator?: WhatsAppOperator): Promise<void> {
   await mergeContext(hub, (ctx) => {
@@ -439,19 +440,12 @@ async function askCustomerDealer(hub: SessionRow, operator?: WhatsAppOperator): 
     }
   });
 
-  // E-411 — a Trontek salesperson picks from their own approved dealers only.
-  // E-412 — or sends the customer straight to Trontek, with no dealer.
+  // E-411 — a Trontek salesperson picks one of their own approved dealers, types
+  // another Trontek dealer's mobile, or (E-412) sends the customer with no dealer.
   if (operator?.trontek) {
     const own = await executiveDealers(operator.trontek.executiveId);
     const direct = await trontekDirectDealer(operator.trontek.executiveId);
-    if (direct && !own.length) return await startWithCustomerDealer(hub, operator, direct, { reasonKind: "", candidates: [] });
-    if (direct) return await showCustomerDealerPick(hub, own, 0, true, true);
-    if (!own.length) {
-      await reply(hub, "You have no approved dealer yet. Tap *New Dealer* to start one; you can add customers once your manager approves it.");
-      return await showOperatorMenu(hub, operator);
-    }
-    if (own.length === 1) return await startWithCustomerDealer(hub, operator, own[0], { reasonKind: "", candidates: [] });
-    return await showCustomerDealerPick(hub, own, 0, true);
+    return await showCustomerDealerPick(hub, own, 0, true, !!direct);
   }
 
   // E-390 — Battery Pool diagram 1: the dealers this iTarang salesperson owns
@@ -479,18 +473,18 @@ const PICK_MOBILE_ID = "opdl_mobile";
 const PICK_MORE_ID = "opdl_more";
 
 /** E-390 — "Which dealer is this for?" as a list of the dealers the operator owns (or a shared number matches). */
-async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number, ownOnly = false, direct = false): Promise<void> {
+async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number, trontek = false, direct = false): Promise<void> {
   const start = page * DEALER_PICK_PAGE;
   const slice = dealers.slice(start, start + DEALER_PICK_PAGE);
-  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0, ownOnly, direct);
+  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0, trontek, direct);
   const rows: ListRow[] = slice.map((d) => ({
     id: `opdl_${d.dealerId}`,
     title: truncate(d.name, 24),
     description: d.financeEnabled ? "Finance + cash" : "Cash only",
   }));
   if (start + DEALER_PICK_PAGE < dealers.length) rows.push({ id: PICK_MORE_ID, title: "➡️ More", description: "Next page" });
-  if (!ownOnly) rows.push({ id: PICK_MOBILE_ID, title: "📱 Other dealer", description: "Type the dealer's mobile" });
-  if (!ownOnly) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "⏭️ Skip", description: "Keep with iTarang House" });
+  rows.push({ id: PICK_MOBILE_ID, title: "📱 Other dealer", description: "Type the dealer's mobile" });
+  if (!trontek) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "⏭️ Skip", description: "Keep with iTarang House" });
   if (direct) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "👤 No dealer", description: "Send straight to Trontek" });
   await mergeContext(hub, (ctx) => {
     if (ctx.op) ctx.op.dealerPickPage = page;
@@ -498,7 +492,10 @@ async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer
   await setSession(hub.id, { current_state: "OP_CUST_DEALER_PICK" });
   await replyList(
     await loadSession(hub.id),
-    "👤 *Customer KYC*\n\nWhich dealer is this customer for? Pick one of your dealers" + (direct ? ", or *No dealer*." : "."),
+    "👤 *Customer KYC*\n\nWhich dealer is this customer for? " +
+      (trontek
+        ? `Pick ${dealers.length ? "one of your dealers, *Other dealer*" : "*Other dealer*"}${direct ? " or *No dealer*" : ""}.`
+        : "Pick one of your dealers."),
     "Pick dealer",
     rows,
   );
@@ -510,9 +507,21 @@ async function onCustomerDealerPick(hub: SessionRow, event: InboundEvent, operat
   if (operator.trontek) {
     const own = await executiveDealers(operator.trontek.executiveId);
     const direct = await trontekDirectDealer(operator.trontek.executiveId);
-    const picked = choice === OPERATOR_DEALER_SKIP_ID ? direct : own.find((d) => choice === `opdl_${d.dealerId}`);
+    if (choice === PICK_MOBILE_ID) {
+      await setSession(hub.id, { current_state: "OP_CUST_DEALER" });
+      return await reply(
+        await loadSession(hub.id),
+        `Send the dealer's 10-digit mobile${direct ? ", or tap *No dealer*" : ""}.`,
+        direct ? NO_DEALER_BUTTON : undefined,
+      );
+    }
+    const picked =
+      choice === OPERATOR_DEALER_SKIP_ID
+        ? direct
+        : choice.startsWith("opdl_") && choice !== PICK_MORE_ID
+          ? (await companyDealers(operator.trontek.executiveId, { code: choice.slice("opdl_".length) }))[0]
+          : undefined;
     if (picked) return await startWithCustomerDealer(hub, operator, picked, { reasonKind: "", candidates: [] });
-    if (!own.length) return await askCustomerDealer(hub, operator);
     return await showCustomerDealerPick(hub, own, (ctx.op?.dealerPickPage ?? 0) + (choice === PICK_MORE_ID ? 1 : 0), true, !!direct);
   }
   const owned = await eligibleDealersForStaff(operator.userId).catch(() => [] as PushTargetDealer[]);
@@ -635,9 +644,24 @@ async function onCustomerDealer(
   event: InboundEvent,
   operator: WhatsAppOperator,
 ): Promise<void> {
-  // This question offers Skip to the iTarang house, so a Trontek salesperson never answers it.
-  if (operator.trontek) return await askCustomerDealer(hub, operator);
   const answer = parseOperatorDealerAnswer(event.text);
+  // Trontek: another Trontek dealer's mobile, or no dealer. Never the iTarang house.
+  if (operator.trontek) {
+    const { executiveId } = operator.trontek;
+    const direct = await trontekDirectDealer(executiveId);
+    const found =
+      answer.kind === "mobile" ? await companyDealers(executiveId, { mobile: answer.mobile }) : answer.kind === "skip" && direct ? [direct] : [];
+    if (found.length === 1) return await startWithCustomerDealer(hub, operator, found[0], { reasonKind: "", candidates: [] });
+    if (found.length > 1) {
+      await reply(hub, "That mobile belongs to more than one dealer — pick the right one.");
+      return await showCustomerDealerPick(hub, found, 0, true, !!direct);
+    }
+    return await reply(
+      hub,
+      `No approved Trontek dealer has that mobile number. Send it again${direct ? ", or tap *No dealer*" : ""}. Send *menu* to go back.`,
+      direct ? NO_DEALER_BUTTON : undefined,
+    );
+  }
   const ctx = (hub.context ?? {}) as Ctx;
 
   if (answer.kind === "mobile") {
