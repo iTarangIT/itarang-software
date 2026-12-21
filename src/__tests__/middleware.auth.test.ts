@@ -83,7 +83,14 @@ async function visit(path: string, who: Who = null): Promise<string> {
 const as = (role: string): Who => ({ app: role });
 
 /** Roles held by people outside iTarang. */
-const EXTERNAL_ROLES = ["dealer", "scrap_vendor", "refurbisher", "nbfc_partner"];
+const EXTERNAL_ROLES = [
+  "dealer",
+  "scrap_vendor",
+  "refurbisher",
+  "nbfc_partner",
+  "trontek_management",
+  "trontek_manager",
+];
 
 /** Staff dashboards — no external role belongs on any of them. */
 const STAFF_DASHBOARDS = [
@@ -112,6 +119,8 @@ const HOME: Record<string, string> = {
   scrap_vendor: "/vendor-portal",
   refurbisher: "/refurbisher-portal",
   nbfc_partner: "/nbfc",
+  trontek_management: "/trontek",
+  trontek_manager: "/trontek",
 };
 
 beforeEach(() => {
@@ -219,6 +228,45 @@ describe("a signed-in user on someone else's dashboard", () => {
     for (const p of ["/", "/dashboard", "/login"]) {
       expect(await visit(p, as("dealer")), p).toBe("/dealer-portal");
     }
+  });
+});
+
+describe("Trontek logins (E-410)", () => {
+  const ROLES = ["trontek_management", "trontek_manager"];
+
+  it("reach only their own pages, even ones no rule names", async () => {
+    // /hr and /made-up-page fall through to middleware's permissive last line.
+    for (const role of ROLES) {
+      for (const p of ["/hr", "/made-up-page", "/settings/whatsapp-link", "/leads", "/partner/customer-kyc", "/trontek-other", "/", "/login"]) {
+        expect(await visit(p, as(role)), `${role} ${p}`).toBe("/trontek");
+      }
+      for (const p of ["/trontek", "/trontek/x", "/profile", "/change-password", "/logout"]) {
+        expect(await visit(p, as(role)), `${role} ${p}`).toBe("pass");
+      }
+    }
+  });
+
+  it("are refused on every API outside their list", async () => {
+    for (const role of ROLES) {
+      for (const p of ["/api/leads", "/api/admin/dealers", "/api/admin/trontek/members", "/api/partner/dealers", "/api/nbfc-uploads/a.pdf", "/api/trontek-other"]) {
+        expect(await visit(p, as(role)), `${role} ${p}`).toBe("403");
+      }
+      // Verification and files pass here; each route then checks the team.
+      for (const p of ["/api/admin/dealer-verifications", "/api/files/dealer-documents/a.pdf", "/api/trontek/team", "/api/user/profile", "/api/notifications", "/api/auth/change-password/confirm"]) {
+        expect(await visit(p, as(role)), `${role} ${p}`).toBe("pass");
+      }
+    }
+    // The role in the token decides, wherever it is stored.
+    expect(await visit("/api/leads", { meta: "trontek_manager" })).toBe("403");
+  });
+
+  it("change nothing for the roles that were here before", async () => {
+    for (const role of ["dealer", "sales_manager", "asm", "partner", "nbfc_partner", "ceo"]) {
+      expect(await visit("/api/leads", as(role)), role).toBe("pass");
+    }
+    expect(await visit("/trontek", as("dealer"))).toBe("/dealer-portal");
+    expect(await visit("/trontek", as("sales_manager"))).toBe("/sales-manager");
+    for (const role of ["admin", "sales_head", "ceo"]) expect(await visit("/trontek", as(role)), role).toBe("pass");
   });
 });
 
@@ -509,10 +557,15 @@ describe("KNOWN GAPS in the role check", () => {
       "/disputes",
       "/expenses/submit",
     ];
-    for (const role of [...EXTERNAL_ROLES, "user"]) {
+    // The Trontek roles do NOT share this gap: they have an allow-list (E-410).
+    const trontek = EXTERNAL_ROLES.filter((r) => r.startsWith("trontek_"));
+    for (const role of [...EXTERNAL_ROLES.filter((r) => !trontek.includes(r)), "user"]) {
       for (const p of pages) {
         expect(await visit(p, as(role)), `${role} ${p}`).toBe("pass");
       }
+    }
+    for (const role of trontek) {
+      for (const p of pages) expect(await visit(p, as(role)), `${role} ${p}`).toBe("/trontek");
     }
   });
 

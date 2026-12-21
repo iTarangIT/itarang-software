@@ -15,6 +15,8 @@ import {
 } from "@/lib/auth/leadAccessRules";
 import { houseDealerCode } from "@/lib/leads/dealerByMobile";
 import { houseOriginatedLeadIds } from "@/lib/leads/pushGuards";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
+import { trontekCoversLead } from "@/lib/trontek/leads";
 
 // ID 119 (decided 16 Oct): only Admin, the CEO and the Sales Head reach every
 // customer file's KYC. Sales Manager, Sales Executive, Business Head and
@@ -72,6 +74,8 @@ export async function backOfficeMayReachLead(user: { id: string; role: string | 
   const role = (user.role ?? "").toLowerCase();
   if (ALL_LEADS_ROLES.has(role)) return true;
   if (OWN_LEADS_ROLES.has(role)) return backOfficeReachesLead(user.id, leadId);
+  // E-410: Trontek reviews its own dealers' customers.
+  if (isTrontekRole(role)) return trontekCoversLead(user, leadId);
   return false;
 }
 
@@ -119,6 +123,17 @@ export async function requireLeadAccess(
         { success: false, error: { message: "Unauthorized" } },
         { status: 401 }
       ),
+    };
+  }
+
+  // E-410: the reviewer needs the full PAN to verify it, like the Sales Head.
+  if (isTrontekRole(user.role)) {
+    if (await trontekCoversLead(user, leadId)) {
+      return { ok: true, user: { id: user.id, role: user.role, dealer_id: null, fullIds: true } };
+    }
+    return {
+      ok: false,
+      response: NextResponse.json({ success: false, error: { message: "Forbidden" } }, { status: 403 }),
     };
   }
 
@@ -224,6 +239,7 @@ export async function fullIdsForLead(
 ): Promise<boolean> {
   const role = (user.role ?? "").toLowerCase();
   if ((FULL_ID_ROLES as readonly string[]).includes(role)) return true;
+  if (isTrontekRole(role)) return trontekCoversLead(user, leadId);
   try {
     const [lead] = await db
       .select({ dealer_id: leads.dealer_id, uploader_id: leads.uploader_id })

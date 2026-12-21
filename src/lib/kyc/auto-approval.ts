@@ -69,6 +69,7 @@ import {
     type CardSlaType,
     type KycAutoApprovalSettings,
 } from "@/lib/kyc/auto-approval-settings";
+import { kycSweepGroups, type KycSweepGroup } from "@/lib/trontek/kycAutomation";
 import { notifyKycAutoApproved } from "@/lib/notifications/events";
 import { DEALER_CHECK_HOLD_STATUSES } from "@/lib/leads/dealer-assignment-rules";
 
@@ -248,7 +249,7 @@ export async function autoVerifyConsentIfEnabled(
     settingsOverride?: KycAutoApprovalSettings,
 ): Promise<boolean> {
     try {
-        const settings = settingsOverride ?? (await getKycAutoApprovalSettings());
+        const settings = settingsOverride ?? (await settingsForLead(leadId));
         if (!settings.enabled || !settings.autoVerifyConsent) return false;
 
         const rows = await db
@@ -626,12 +627,31 @@ export async function runKycAutoApprovalTick(
         consentsVerified: 0,
     };
 
-    const settings = await getKycAutoApprovalSettings();
-    if (!settings.enabled) {
+    // E-410 — iTarang's setting governs iTarang's customers, Trontek's its own.
+    const groups = (await kycSweepGroups(await getKycAutoApprovalSettings())).filter(
+        (g) => g.settings.enabled,
+    );
+    if (groups.length === 0) {
         return { ...empty, reason: "disabled" };
     }
 
-    const nowSql = clockOf(now);
+    const total = { ...empty, ran: true };
+    for (const group of groups) {
+        const r = await sweepGroup(group, clockOf(now));
+        total.processed += r.processed;
+        total.approved += r.approved;
+        total.blocked += r.blocked;
+        total.waiting += r.waiting;
+        total.consentsVerified += r.consentsVerified;
+    }
+    return total;
+}
+
+/** One company's (or Trontek manager's) due cases and consents, under its own settings. */
+async function sweepGroup(
+    { settings, covers }: KycSweepGroup,
+    nowSql: ReturnType<typeof clockOf>,
+): Promise<Omit<KycAutoApprovalTickResult, "ran" | "reason">> {
     let processed = 0;
     let approved = 0;
     let blocked = 0;
@@ -678,6 +698,7 @@ export async function runKycAutoApprovalTick(
                                  sql`, `,
                              )})
                       )
+                      AND ${covers(sql`admin_verification_queue.lead_id`)}
                     ORDER BY COALESCE(sla_next_due_at, sla_due_at) ASC
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -758,7 +779,7 @@ export async function runKycAutoApprovalTick(
         }
     }
 
-    const consentsVerified = await sweepDueConsents(settings, nowSql);
+    const consentsVerified = await sweepDueConsents(settings, covers, nowSql);
 
     if (processed > 0 || consentsVerified > 0) {
         console.log(
@@ -766,7 +787,7 @@ export async function runKycAutoApprovalTick(
         );
     }
 
-    return { ran: true, processed, approved, blocked, waiting, consentsVerified };
+    return { processed, approved, blocked, waiting, consentsVerified };
 }
 
 async function recordAudit(
@@ -817,6 +838,7 @@ async function recordAudit(
  */
 async function sweepDueConsents(
     settings: KycAutoApprovalSettings,
+    covers: KycSweepGroup["covers"],
     nowSql: ReturnType<typeof clockOf>,
 ): Promise<number> {
     if (!settings.autoVerifyConsent) return 0;
@@ -842,6 +864,7 @@ async function sweepDueConsents(
                         DEALER_CHECK_HOLD_STATUSES.map((s) => sql`${s}`),
                         sql`, `,
                     )}))`,
+                    covers(consentRecords.lead_id),
                 ),
             )
             .limit(MAX_CONSENTS_PER_TICK);

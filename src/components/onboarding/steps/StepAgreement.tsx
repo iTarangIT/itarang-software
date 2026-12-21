@@ -5,6 +5,7 @@ import { Clock3, CheckCircle2, Info, AlertCircle, Plus, X } from "lucide-react";
 import { useOnboardingStore } from "@/store/onboardingStore";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
 import { SalespersonSelect } from "@/components/onboarding/SalespersonSelect";
+import { companyName } from "@/lib/trontek/companyChoice";
 
 type SigningMethod =
   | ""
@@ -157,6 +158,10 @@ export default function StepAgreement() {
   const nextStep = useOnboardingStore((s) => s.nextStep);
   const setField = useOnboardingStore((s) => s.setField);
 
+  // E-410: the company that counter-signs. Trontek's people are kept in the
+  // same itarangSignatory1 / 2 fields, which the signing service relies on.
+  const firm = companyName(company.onboardingCompany);
+
   // Controls visibility of the optional iTarang Signatory 2
   const [showSignatory2, setShowSignatory2] = useState(false);
 
@@ -263,7 +268,7 @@ export default function StepAgreement() {
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              This step only captures agreement data. The iTarang admin team
+              This step only captures agreement data. The {firm} admin team
               will review this information and then initiate the Digio agreement
               from admin side.
             </p>
@@ -357,7 +362,8 @@ export default function StepAgreement() {
         </div>
       </SectionCard>
 
-      <SectionCard
+      {/* E-410: a Trontek dealer has a Trontek executive, not an iTarang salesperson. */}
+      {company.onboardingCompany !== "trontek" && <SectionCard
         title="Salesperson"
         subtitle="The iTarang salesperson handling this dealer relationship"
       >
@@ -397,17 +403,17 @@ export default function StepAgreement() {
             error={errors.salesManager_age}
           />
         </div>
-      </SectionCard>
+      </SectionCard>}
 
       {/* ── iTarang Signatories ── */}
       <SectionCard
-        title="iTarang Signatories"
-        subtitle="Internal iTarang signers who will sign after dealer and financier"
+        title={`${firm} Signatories`}
+        subtitle={`Internal ${firm} signers who will sign after dealer and financier`}
       >
         <div className="space-y-4">
           {/* Signatory 1 — always visible */}
           <PartyCard
-            title="iTarang Signatory 1"
+            title={`${firm} Signatory 1`}
             subtitle="Primary internal signer"
           >
             <InputField
@@ -510,7 +516,7 @@ export default function StepAgreement() {
               </button>
 
               <PartyCard
-                title="iTarang Signatory 2"
+                title={`${firm} Signatory 2`}
                 subtitle="Secondary internal signer (optional)"
               >
                 <InputField
@@ -606,7 +612,7 @@ export default function StepAgreement() {
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#173F63] px-4 py-3.5 text-sm font-medium text-[#173F63] transition hover:bg-blue-50"
             >
               <Plus className="h-4 w-4" />
-              Add iTarang Signatory 2
+              Add {firm} Signatory 2
             </button>
           )}
         </div>
@@ -621,11 +627,11 @@ export default function StepAgreement() {
             1. Dealer Signatory
           </div>
           <div className="rounded-xl border border-[#E3E8EF] bg-[#FAFBFC] p-3">
-            2. iTarang Signatory 1
+            2. {firm} Signatory 1
           </div>
           {showSignatory2 && (
             <div className="rounded-xl border border-[#E3E8EF] bg-[#FAFBFC] p-3">
-              3. iTarang Signatory 2
+              3. {firm} Signatory 2
             </div>
           )}
         </div>

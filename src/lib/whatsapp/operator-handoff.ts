@@ -41,6 +41,8 @@ export interface InviteParams {
    * resumes instead of re-asking. Omit for the inside-sales rep invite.
    */
   operatorFileSessionId?: string | null;
+  /** E-411 — whose onboarding the message names. */
+  company?: "iTarang" | "Trontek";
 }
 
 /**
@@ -206,7 +208,7 @@ export async function inviteDealerToApplication(
   const templateName = process.env.WHATSAPP_ONBOARDING_TEMPLATE;
   const templateLang = process.env.WHATSAPP_ONBOARDING_TEMPLATE_LANG || "en";
   const inviteText =
-    `👋 Hi ${dealerName}! Welcome to *iTarang* dealer onboarding.\n\n` +
+    `👋 Hi ${dealerName}! Welcome to *${params.company ?? "iTarang"}* dealer onboarding.\n\n` +
     `We'll collect your business details right here on WhatsApp — it only ` +
     `takes a few minutes. Reply *Hi* to begin.`;
 

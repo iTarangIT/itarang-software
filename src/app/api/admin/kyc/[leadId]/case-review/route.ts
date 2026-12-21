@@ -24,8 +24,7 @@ import {
 } from "@/lib/kyc/admin-workflow";
 import {
   formatSlaWindow,
-  getKycAutoApprovalSettings,
-  scopedToLead,
+  getKycAutoApprovalSettingsForLead,
 } from "@/lib/kyc/auto-approval-settings";
 import { fetchAndStoreSignedConsent } from "@/lib/digio/fetch-signed-consent";
 import { syncConsentStatusFromDigio } from "@/lib/digio/sync-consent-status";
@@ -174,7 +173,7 @@ export async function GET(
       // say WHY no countdown is running (feature off / consent half off /
       // this consent never admitted) instead of rendering nothing.
       // Never throws — it fails closed to `enabled: false`.
-      getKycAutoApprovalSettings(),
+      getKycAutoApprovalSettingsForLead(leadId),
     ]);
 
     const lead = leadRows[0];
@@ -461,7 +460,7 @@ export async function GET(
         // when its finance kind is not ticked under "Applies to", so the card
         // explains the absent countdown instead of promising one.
         kycAutomation: {
-          enabled: scopedToLead(automationSettings, lead.payment_method).enabled,
+          enabled: automationSettings.enabled,
           slaMinutes: automationSettings.slaMinutes,
           slaWindowLabel: formatSlaWindow(automationSettings.slaMinutes),
           autoVerifyConsent: automationSettings.autoVerifyConsent,

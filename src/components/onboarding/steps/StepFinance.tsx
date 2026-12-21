@@ -7,6 +7,7 @@ export default function StepFinance() {
   const finance = useOnboardingStore((s) => s.finance);
   const agreement = useOnboardingStore((s) => s.agreement);
   const errors = useOnboardingStore((s) => s.errors);
+  const isTrontek = useOnboardingStore((s) => s.company.onboardingCompany === "trontek");
 
   const setField = useOnboardingStore((s) => s.setField);
   const prevStep = useOnboardingStore((s) => s.prevStep);
@@ -74,7 +75,7 @@ export default function StepFinance() {
             No, continue without finance
           </p>
           <p className="text-sm text-slate-500 mt-1">
-            Agreement step will be skipped. The salesperson is captured below.
+            Agreement step will be skipped.{isTrontek ? "" : " The salesperson is captured below."}
           </p>
         </button>
       </div>
@@ -85,7 +86,7 @@ export default function StepFinance() {
       )}
 
       {/* SALES MANAGER — only when finance disabled */}
-      {finance.enableFinance === "no" && (
+      {finance.enableFinance === "no" && !isTrontek && (
         <section className="rounded-2xl border border-[#E3E8EF] bg-[#FBFDFF] p-5 md:p-6 space-y-5">
           <div>
             <h3 className="text-lg font-semibold text-[#173F63]">

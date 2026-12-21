@@ -1,6 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
 
 /**
  * "Who approved this dealer" tag for the Dealer Validation console.
@@ -11,9 +12,10 @@ import { users } from "@/lib/db/schema";
  *   everything else (sales_head / admin) → "Admin approved"
  * Rows approved before approved_by was recorded get no tag (null).
  */
-export type ApprovalTag = "CEO approved" | "Admin approved";
+export type ApprovalTag = "CEO approved" | "Admin approved" | "Trontek approved";
 
 export function approvalTagForRole(role: string | null | undefined): ApprovalTag {
+  if (isTrontekRole(role)) return "Trontek approved";
   return (role || "").toLowerCase() === "ceo" ? "CEO approved" : "Admin approved";
 }
 

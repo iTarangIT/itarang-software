@@ -3,6 +3,7 @@ import { accounts, dealerOnboardingApplications } from "@/lib/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { addressesMatch, type AddressParts } from "./address-match";
 import { checkCustomerGstin } from "@/lib/leads/gstin";
+import { findTrontekDuplicate, getPartnerTag, partnerSummaries } from "@/lib/trontek/applications";
 
 type Application = typeof dealerOnboardingApplications.$inferSelect;
 type Account = typeof accounts.$inferSelect;
@@ -123,6 +124,21 @@ export function classifyConflictAgainstAccount(
 export async function classifyGstinConflict(
   application: Application
 ): Promise<DuplicateClassification> {
+  // E-410: a Trontek dealer is compared with Trontek's accounts only. Being an
+  // iTarang dealer as well is allowed.
+  if (await getPartnerTag(application.id)) {
+    const twin = await findTrontekDuplicate(application);
+    if (!twin) return CLASSIFIED_CLEAN;
+    return {
+      conflict: "duplicate",
+      existing: {
+        dealerCode: twin.dealerCode, companyName: twin.companyName, pan: null,
+        addressLine1: null, city: null, state: null, pincode: null,
+      },
+      message: `Duplicate dealer: Trontek account ${twin.dealerCode} already has the same ${twin.matchedOn}.`,
+    };
+  }
+
   const gstin = normalizeGstin(application.gst_number);
   // ID 62: an invalid or iTarang-own GSTIN is refused at approval anyway, and
   // must never flag a real dealer as this application's duplicate.
@@ -179,6 +195,9 @@ export async function classifyApplicationsBatch(
     .from(accounts)
     .where(inArray(accounts.gstin, gstins));
 
+  // E-410: Trontek applications are not compared with iTarang's accounts.
+  const trontek = await partnerSummaries(applications.map((a) => a.id));
+
   const accountByGstin = new Map<string, Account>();
   for (const row of accountRows) {
     const key = normalizeGstin(row.gstin);
@@ -188,7 +207,7 @@ export async function classifyApplicationsBatch(
 
   for (const app of applications) {
     const gstin = normalizeGstin(app.gst_number);
-    if (!gstin) {
+    if (!gstin || trontek.has(app.id)) {
       result.set(app.id, CLASSIFIED_CLEAN);
       continue;
     }

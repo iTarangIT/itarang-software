@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import { accounts, dealerExtraNumbers, dealers, users } from "@/lib/db/schema";
 import { hasAccountClosuresTable } from "@/lib/accounts/tables";
 import { capabilitiesFor } from "@/lib/dealer/dealer-capabilities";
+import { trontekAccountsOf } from "@/lib/trontek/leads";
 import { resolveHouseDealer } from "@/lib/whatsapp/customer-lead";
 
 import { pickerDealers, tenDigitMobile } from "./pushToDealer";
@@ -61,6 +62,15 @@ export async function closedDealerCodes(codes: string[]): Promise<Set<string>> {
     console.error("[dealerByMobile] closed-dealer lookup failed:", err);
     return new Set();
   }
+}
+
+/** Dealers iTarang may not push a customer to: closed accounts, and Trontek's (E-410). */
+async function notPushable(codes: Array<string | null>): Promise<Set<string>> {
+  const [closed, trontek] = await Promise.all([
+    closedDealerCodes(codes.map((c) => c ?? "")),
+    trontekAccountsOf(codes),
+  ]);
+  return new Set([...closed, ...trontek]);
 }
 
 const digits10 = (col: unknown) =>
@@ -123,7 +133,7 @@ export async function findActiveDealerByMobile(
     .from(dealers)
     .where(inArray(dealers.dealer_id, codes));
 
-  const closed = await closedDealerCodes(rows.map((r) => r.dealerId ?? ""));
+  const closed = await notPushable(rows.map((r) => r.dealerId));
   const active = rows.filter(
     (r) =>
       !!r.dealerId &&
@@ -197,7 +207,7 @@ export async function findActiveDealerById(
     .where(eq(dealers.dealer_id, code))
     .limit(1);
   if (!r || !isPushable(r)) return null;
-  if ((await closedDealerCodes([r.dealerId!])).has(r.dealerId!)) return null;
+  if ((await notPushable([r.dealerId])).has(r.dealerId!)) return null;
   return { dealerId: r.dealerId!, name: r.accountName || r.companyName, financeEnabled: Boolean(r.financeEnabled) };
 }
 
@@ -244,7 +254,7 @@ export async function searchActiveDealers(
     // over-fetch: the capability filter below runs in JS
     .limit(limit * 3);
 
-  const closed = await closedDealerCodes(rows.map((r) => r.dealerId ?? ""));
+  const closed = await notPushable(rows.map((r) => r.dealerId));
   return pickerDealers(
     rows
       .filter((r) => isPushable(r) && !closed.has(r.dealerId!))

@@ -192,7 +192,23 @@ export async function resolvePushedCustomerDealer(target: {
   byUserId: string | null;
   byName: string;
   check?: { reasonKind: string; candidates: Array<{ dealerId: string; name: string }>; waPhone: string | null };
+  trontekExecutiveId?: string;
 }): Promise<ActiveDealer | null> {
+  // E-411: checked on every message, so a dealer moved to another salesperson
+  // stops being reachable. The file is the dealer's own from the start.
+  if (target.trontekExecutiveId) {
+    const { dealerLoginId, executiveDealers } = await import("@/lib/trontek/whatsappTeam");
+    const [own] = await executiveDealers(target.trontekExecutiveId, target.dealerCode);
+    const uploaderId = own ? await dealerLoginId(own.dealerId) : null;
+    if (!own || !uploaderId) return null;
+    return {
+      dealerCode: own.dealerId,
+      uploaderId,
+      dealerName: own.name,
+      financeEnabled: own.financeEnabled,
+      actor: { role: "dealer", displayName: `${target.byName} (Trontek)` },
+    };
+  }
   const house = await resolveHouseDealer();
   if (!house) return null;
   const financeEnabled = await resolveDealerFinanceEnabled(target.dealerCode);

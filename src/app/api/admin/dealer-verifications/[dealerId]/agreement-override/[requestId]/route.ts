@@ -10,7 +10,7 @@ import {
   dealerAgreementOverrideRequests,
   dealerOnboardingApplications,
 } from "@/lib/db/schema";
-import { requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { refuseTrontekViewOnly, requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { normalizeAgreementStatus } from "@/lib/agreement/status";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
 import { notifyAgreementApprovalDecided } from "@/lib/notifications/events";
@@ -56,6 +56,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
   if (!auth.ok) return auth.response;
   try {
     const { dealerId, requestId } = await context.params;
+    const refused = await refuseTrontekViewOnly(auth.user.role, dealerId);
+    if (refused) return refused;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
       return NextResponse.json({ success: false, message: "Approval request not found" }, { status: 404 });
     }

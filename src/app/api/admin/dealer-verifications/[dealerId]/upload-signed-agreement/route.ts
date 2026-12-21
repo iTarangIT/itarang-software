@@ -9,7 +9,7 @@ import {
   dealerOnboardingApplications,
 } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
 import { normalizeAgreementStatus } from "@/lib/agreement/status";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
 import { checkUploadedAgreement } from "@/lib/agreement/readExecutedAgreement";
@@ -80,7 +80,7 @@ function isValidPdfBuffer(buffer: ArrayBuffer | null | undefined): boolean {
  * there is no completed agreement without its record.
  */
 export async function POST(req: NextRequest, context: RouteContext) {
-  const auth = await requireSalesHead();
+  const auth = await requireDealerVerifier((await context.params).dealerId);
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

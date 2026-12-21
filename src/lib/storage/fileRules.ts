@@ -29,6 +29,7 @@
 // facts from the database. No db or env imports here, so it unit-tests alone.
 
 import { NO_CUSTOMER_KYC_ROLES } from "@/lib/auth/leadAccessRules";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
 
 export type FileKind =
     /** Customer lead (leads.id) KYC, consent, pre-sanction docs, product photos. */
@@ -396,6 +397,8 @@ export type FileFacts = {
      * (salesperson_user_id) and the owner the dealer lead carried in (owner_id).
      */
     applicationOwnerIds?: readonly (string | null)[];
+    /** E-410: a Trontek application, or a Trontek dealer's customer, of this Trontek login's own team. */
+    trontekCovers?: boolean;
     /** Buyback: buyback_requests.dealer_entity_id (the dealer's account id). */
     buybackDealerId?: string | null;
     /** Feature requests: the viewer holds an active seat. */
@@ -434,6 +437,13 @@ function sameDealer(viewer: FileViewer, code: string | null | undefined): boolea
  */
 export function mayOpenFile(viewer: FileViewer, file: FileKind, facts: FileFacts = {}): boolean {
     const role = (viewer.role ?? "").toLowerCase();
+    // E-410: Trontek verifies its own team's dealers and their customers: the
+    // onboarding papers, agreement and customer KYC, and nothing else in the store.
+    if (isTrontekRole(role)) {
+        return (
+            ["dealer_onboarding", "dealer_agreement", "customer_lead"].includes(file.kind) && facts.trontekCovers === true
+        );
+    }
     const top = has(FILE_TOP_ROLES, role);
     const ownsAccount = !!facts.accountOwnerId && facts.accountOwnerId === viewer.id;
     // 17 Nov (user): the ASM and the ISR never open a customer's KYC files —
