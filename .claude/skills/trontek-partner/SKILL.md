@@ -79,7 +79,7 @@ Assumptions are in use now but unconfirmed. Update this list when one is answere
 |---|---|
 | Incentive slabs: how much, for which event? | Waiting. Do not invent amounts |
 | Which lenders are Trontek's? | Waiting |
-| Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories |
+| Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories. A Trontek manager or management may skip it with Direct Approve on the dealer review |
 | "Dealers Activated" | Assumed: at least one file entered KYC review |
 | Executive changes manager | Assumed: past results stay with the old manager |
 | Who adds sales managers? | Decided 2026-12-21: Trontek management (or iTarang) on `/trontek`, as many as needed; the login is created in the same step (`src/lib/trontek/logins.ts`). Management logins stay with iTarang |
