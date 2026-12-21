@@ -40,8 +40,10 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
     management**, who review it with iTarang's screens at `/trontek/customer-kyc`. Loan steps after
     KYC stay with iTarang.
 13. **A Trontek manager gives an executive WhatsApp access by phone number** (no login). They get
-    iTarang's salesperson menu, limited to Trontek: onboard dealers, and do customer KYC for their
-    own approved dealers. Never iTarang House, its dealer check, or another executive's dealers.
+    iTarang's salesperson menu, limited to Trontek: onboard dealers, and do customer KYC for
+    their own approved dealers, or any other approved Trontek dealer by mobile ("Other dealer"; the
+    file stays with that dealer's executive and manager). Never iTarang House, its dealer check, or
+    an iTarang dealer.
 14. **An executive may also send a customer with no dealer** (E-412). The file belongs to the one
     "Trontek (Direct)" account (`ACC-TRONTEK-HOUSE`), and `partner_leads` says who sent it, which
     decides the reviewing manager. To find a file's executive use `leadExecutive()` in
@@ -79,7 +81,7 @@ Assumptions are in use now but unconfirmed. Update this list when one is answere
 |---|---|
 | Incentive slabs: how much, for which event? | Waiting. Do not invent amounts |
 | Which lenders are Trontek's? | Waiting |
-| Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories |
+| Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories. A Trontek manager or management may skip it with Direct Approve on the dealer review |
 | "Dealers Activated" | Assumed: at least one file entered KYC review |
 | Executive changes manager | Assumed: past results stay with the old manager |
 | Who adds sales managers? | Decided 2026-12-21: Trontek management (or iTarang) on `/trontek`, as many as needed; the login is created in the same step (`src/lib/trontek/logins.ts`). Management logins stay with iTarang |

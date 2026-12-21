@@ -1,6 +1,6 @@
 "use client";
 
-// E-410 — add an ASM or sales executive. `managers` is null for a manager,
+// E-410 — add a sales executive. `managers` is null for a manager,
 // whose new people always join their own team. Management can add sales managers
 // too; each gets a login.
 import { useRouter } from "next/navigation";
@@ -52,7 +52,7 @@ export default function AddPerson({ managers }: { managers: Array<{ id: string; 
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="rounded-lg bg-[#0047AB] px-4 py-2 text-sm font-medium text-white">
-        {managers ? "Add manager / ASM / sales executive" : "Add ASM / sales executive"}
+        {managers ? "Add manager / sales executive" : "Add sales executive"}
       </button>
     );
   }
@@ -60,14 +60,15 @@ export default function AddPerson({ managers }: { managers: Array<{ id: string; 
   return (
     <form onSubmit={submit} className="w-full rounded-xl border border-slate-200 bg-white p-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className={LABEL}>
-          Role
-          <select name="designation" value={role} onChange={(e) => setRole(e.target.value)} className={INPUT}>
-            {managers && <option>{MANAGER}</option>}
-            {managers?.length !== 0 && <option>ASM</option>}
-            {managers?.length !== 0 && <option>Sales executive</option>}
-          </select>
-        </label>
+        {managers && (
+          <label className={LABEL}>
+            Role
+            <select value={role} onChange={(e) => setRole(e.target.value)} className={INPUT}>
+              <option>{MANAGER}</option>
+              {managers.length !== 0 && <option>Sales executive</option>}
+            </select>
+          </label>
+        )}
         <label className={LABEL}>
           Full name
           <input name="name" required minLength={2} maxLength={120} className={INPUT} />

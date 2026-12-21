@@ -1,5 +1,5 @@
 // E-410 — a Trontek manager or management adds someone.
-//   POST → an ASM or sales executive: a manager's new person always joins that
+//   POST → a sales executive: a manager's new person always joins that
 //          manager's own team; management (and iTarang staff) pick the manager.
 //          { kind: "manager" } → a sales manager with their login, management
 //          (and iTarang staff) only. The temporary password is answered ONCE.
@@ -27,7 +27,7 @@ const managerSchema = person.extend({
   email: z.string().trim().toLowerCase().max(150).email("Enter a valid email. It becomes the login ID"),
 });
 const schema = person.extend({
-  designation: z.enum(["ASM", "Sales executive"]),
+  designation: z.literal("Sales executive").default("Sales executive"),
   managerId: z.string().uuid("Pick the manager this person reports to").optional(),
   /** E-411: this number may onboard dealers and customers on WhatsApp. */
   whatsapp: z.boolean().default(false),

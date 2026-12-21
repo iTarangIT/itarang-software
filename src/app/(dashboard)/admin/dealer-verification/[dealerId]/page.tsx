@@ -2452,18 +2452,18 @@ export default function DealerReviewPage() {
               </span>
             )}
             {/* TEST-ONLY: skip agreement + signing, approve dealer directly. */}
-            {!onTrontek && !viewOnly && <button
+            {!viewOnly && <button
               type="button"
               onClick={handleDevApprove}
               disabled={submitting || isRejected}
-              title="Testing only — skips the agreement & signing flow and approves the dealer directly, sending login credentials + welcome message."
+              title={`${onTrontek ? "Skips" : "Testing only — skips"} the agreement & signing flow and approves the dealer directly, sending login credentials + welcome message.`}
               className="group inline-flex items-center gap-1.5 rounded-2xl border border-violet-200/80 bg-gradient-to-b from-white to-violet-50/60 px-3 py-2 text-xs font-semibold text-violet-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-violet-300 hover:from-violet-50 hover:to-violet-50 hover:shadow-[0_2px_8px_rgba(139,92,246,0.12)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Zap className="h-3.5 w-3.5 text-violet-500 transition group-hover:text-violet-600" />
               {submitting ? "Approving…" : "Direct Approve"}
-              <span className="rounded-full bg-violet-100/80 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-violet-500">
+              {!onTrontek && <span className="rounded-full bg-violet-100/80 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-violet-500">
                 Test
-              </span>
+              </span>}
             </button>}
           </div>
         </div>
@@ -3634,8 +3634,9 @@ export default function DealerReviewPage() {
 
             <div className="px-6 py-5">
               <p className="text-sm leading-relaxed text-slate-600">
-                This application will direct approve without the agreement E-sign,
-                so take permission from Admin then only approve the application.
+                {onTrontek
+                  ? "The dealer will be approved without signing the agreement, and gets their login straight away. Your name is saved as the approver."
+                  : "This application will direct approve without the agreement E-sign, so take permission from Admin then only approve the application."}
               </p>
             </div>
 
