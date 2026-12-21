@@ -58,6 +58,24 @@ describe("rankBestFit", () => {
   });
 });
 
+describe("rankBestFit — Bundela before BatteryPool", () => {
+  const batteryPool = c(9, 11, 10, { nbfcName: "BatteryPool" });
+  const bundela = c(11, 12, 18, { nbfcName: "Bundela Finance" });
+  const other = c(6, 7, 8, { nbfcName: "Other" });
+  const history = new Map([[9, { approved: 1, sent: 1 }]]);
+
+  it("both fit → Bundela, despite BatteryPool's history, rate or pin", () => {
+    const r = rankBestFit([batteryPool, bundela, other], { history, pinnedKey: "9:11" });
+    expect(r[0].nbfcId).toBe(11);
+    expect(r[0].reason).toBe("Bundela Finance is the default when BatteryPool also fits");
+  });
+
+  it("only one of the two fits → the usual order", () => {
+    expect(rankBestFit([batteryPool, other], { history })[0].nbfcId).toBe(9);
+    expect(rankBestFit([bundela, other])[0].nbfcId).toBe(6);
+  });
+});
+
 describe("rankBestFit reason", () => {
   it("explains against a lender with a different name (one lender can be two NBFC records)", () => {
     const r = rankBestFit([
