@@ -14,6 +14,7 @@
 
 import { db } from "@/lib/db/index";
 import { whatsappMessages } from "@/lib/db/schema";
+import { companyOf } from "@/lib/trontek/applications";
 
 import { getAdapter } from "./index";
 import type { SendResult } from "./types";
@@ -259,7 +260,7 @@ export async function sendFinanceActivatedWhatsApp(
       `✅ *Financing is now enabled, ${p.dealerName}!*\n\n` +
       `Your dealer agreement for *${p.companyName}* is signed, and financing is ` +
       `now active on your account (*${p.dealerCode}*).\n\n` +
-      `You can now choose *iTarang Finance* or *Other/Self Finance* as the payment ` +
+      `You can now choose *${await companyOf(p.dealerCode)} Finance* or *Other/Self Finance* as the payment ` +
       `method when you create a new lead here on WhatsApp — just send *hi* and ` +
       `tap *🆕 New Lead*.\n\n` +
       (p.signedAgreementUrl
