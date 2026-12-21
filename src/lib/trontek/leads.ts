@@ -108,6 +108,17 @@ export async function trontekAccountsOf(accountIds: Array<string | null | undefi
   return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
 }
 
+/** The salesperson each of these customer files is credited to, by lead id. */
+export async function leadExecutiveNames(leadIds: string[]): Promise<Map<string, string>> {
+  if (!leadIds.length || !(await hasTrontekTables())) return new Map();
+  const rows = (await db.execute(sql`
+    SELECT tl.id, m.full_name
+      FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
+      JOIN partner_members m ON m.id = ${await leadExecutive()}
+     WHERE tl.id IN (${sql.join(leadIds.map((id) => sql`${id}`), sql`, `)})`)) as unknown as Array<{ id: string; full_name: string }>;
+  return new Map(rows.map((r) => [r.id, r.full_name]));
+}
+
 /** Who reviews this customer file: its salesperson's manager, else management. Empty for iTarang's. */
 export async function trontekReviewerUserIds(leadId: string): Promise<string[]> {
   if (!(await hasTrontekTables())) return [];

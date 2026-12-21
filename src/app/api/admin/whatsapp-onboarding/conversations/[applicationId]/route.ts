@@ -38,8 +38,10 @@ import {
   stageOf,
 } from "@/lib/whatsapp/stage";
 import type { Ctx } from "@/lib/whatsapp/session-store";
+import { isTrontekRole, TRONTEK_ROLES } from "@/lib/trontek/accessRules";
+import { trontekCoversApplication } from "@/lib/trontek/applications";
 
-const READ_ROLES = ["admin", "sales_head", "ceo", "partner"];
+const READ_ROLES = ["admin", "sales_head", "ceo", "partner", ...TRONTEK_ROLES];
 
 export const GET = withErrorHandler(
   async (
@@ -49,9 +51,14 @@ export const GET = withErrorHandler(
     const user = await requireRole(READ_ROLES);
     // ID 119: Aadhaar masked for everyone; PAN and account full only for the
     // full-ID roles (so masked for the partner login).
-    const fullIds = seesFullDealerIds(user.role);
+    // E-410: a Trontek login verifies its own team's dealers, so sees these in full.
+    const trontek = isTrontekRole(user.role);
+    const fullIds = seesFullDealerIds(user.role) || trontek;
     const { applicationId } = await ctx.params;
     if (!applicationId) return errorResponse("Application id required", 400);
+    if (trontek && !(await trontekCoversApplication(user, applicationId))) {
+      return errorResponse("Conversation not found", 404);
+    }
 
     const [application] = await db
       .select()
@@ -70,7 +77,7 @@ export const GET = withErrorHandler(
     // follow the file rule — Admin, Sales Head, CEO and the application's
     // owner. The partner keeps the drawer (stage, checklist, masked details)
     // but sees the documents only on an application they own.
-    let seesDocuments = mayReadDealerApplication({ role: user.role, userId: user.id });
+    let seesDocuments = trontek || mayReadDealerApplication({ role: user.role, userId: user.id });
     if (!seesDocuments) {
       const [own] = await db
         .select({ owner: accountOwnership.owner_user_id })
