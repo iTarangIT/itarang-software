@@ -3732,7 +3732,12 @@ async function parkCurrentLead(
         lead.leadId,
         actorScope(dealer),
       );
-      if (draft) return draftLabel(draft);
+      if (draft) {
+        // The DB rebuilds the phase; remember the exact step inside it so
+        // resumeDraft re-opens the lead there, not at the phase's first prompt.
+        await saveLadderPosition(fresh);
+        return draftLabel(draft);
+      }
       // Past the pre-submit draft states (co-borrower, lender pick, offers,
       // dispatch). The DB cannot rebuild where the chat was, so snapshot the
       // exact step + sub-context into ctx.parked; Save Drafts lists it from
@@ -3772,6 +3777,36 @@ async function parkCurrentLead(
 
 function draftLabel(d: DealerDraft): string {
   return d.hasName ? `${d.customerName} (${d.mobile})` : d.mobile;
+}
+
+/** A pre-submit lead-capture step (the resumeDraft ladder), past the mobile. */
+function isLadderState(state: string): boolean {
+  return state.startsWith("DC_LEAD_") && state !== "DC_LEAD_MOBILE";
+}
+
+/**
+ * Remember the exact pre-submit step (DC_LEAD_*) this chat is leaving, in
+ * ctx.parked, so resumeDraft re-opens the lead at that very step (OTP already
+ * sent, upload mode chosen, waiting for a skip reason…) instead of the first
+ * prompt of its phase. The DB still decides the phase; this only says where
+ * inside it. Called when the dealer console or an operator's hub leaves a lead
+ * for the menu. Never throws.
+ */
+export async function saveLadderPosition(session: SessionRow): Promise<void> {
+  try {
+    const fresh = await loadSession(session.id);
+    const state = fresh.current_state;
+    const lead = ((fresh.context as Ctx)?.lead ?? {}) as NonNullable<Ctx["lead"]>;
+    if (!lead.leadId || !isLadderState(state)) return;
+    await mergeContext(session, (ctx) => {
+      ctx.parked = {
+        ...(ctx.parked ?? {}),
+        [lead.leadId as string]: { state, lead, at: new Date().toISOString() },
+      };
+    });
+  } catch (err) {
+    console.error("[WhatsApp/console] save lead position failed:", err);
+  }
 }
 
 function parkedNotice(label: string): string {
@@ -3912,7 +3947,9 @@ async function listAllDrafts(
   const fresh = await loadSession(session.id);
   const parked = ((fresh.context as Ctx)?.parked ?? {}) as NonNullable<Ctx["parked"]>;
   for (const [leadId, snap] of Object.entries(parked)) {
-    if (seen.has(leadId)) continue;
+    // A pre-submit step position is only a hint for resumeDraft; the lead is
+    // listed (or not) by listDealerDrafts above.
+    if (seen.has(leadId) || isLadderState(snap.state)) continue;
     const summary = await getDealerLeadSummary(
       dealer.dealerCode,
       leadId,
@@ -3981,7 +4018,9 @@ async function onDraftSelection(
 
   const fresh = await loadSession(session.id);
   const snap = ((fresh.context as Ctx)?.parked ?? {})[leadId];
-  if (snap) return await resumeParkedJourney(session, dealer, leadId, snap);
+  if (snap && !isLadderState(snap.state)) {
+    return await resumeParkedJourney(session, dealer, leadId, snap);
+  }
 
   await reply(
     session,
@@ -4075,8 +4114,9 @@ async function loadCustomerDocsAsCtx(
   return docs;
 }
 
-/** True once all three post-consent finance answers are recorded on the lead. */
-async function financeQuestionsAnswered(leadId: string): Promise<boolean> {
+/** Index of the first post-consent finance question not yet answered on the
+ *  lead (0 resident status, 1 health, 2 life insurance), or null when all are. */
+async function nextFinanceQuestion(leadId: string): Promise<number | null> {
   const [row] = await db
     .select({
       resident: leads.resident_status,
@@ -4086,8 +4126,10 @@ async function financeQuestionsAnswered(leadId: string): Promise<boolean> {
     .from(leads)
     .where(eq(leads.id, leadId))
     .limit(1);
-  if (!row) return false;
-  return !!row.resident && row.health !== null && row.life !== null;
+  if (!row || !row.resident) return 0;
+  if (row.health === null) return 1;
+  if (row.life === null) return 2;
+  return null;
 }
 
 // Resume a draft: rehydrate ctx.lead and jump to the earliest incomplete step.
@@ -4100,8 +4142,16 @@ export async function resumeDraft(
   session: SessionRow,
   dealer: ActiveDealer,
   draft: DealerDraft,
+  /** Where the lead was left when that was saved in ANOTHER chat (a Team
+   *  Leads takeover passes the salesperson's). Default: this chat's ctx.parked. */
+  hint?: NonNullable<Ctx["parked"]>[string] | null,
 ): Promise<void> {
   const docs = await loadCustomerDocsAsCtx(draft.leadId);
+  const own = ((await loadSession(session.id)).context as Ctx)?.parked?.[draft.leadId];
+  const saved = hint ?? own;
+  // The exact step it was left at (see saveLadderPosition). Used only inside
+  // the phase the DB says is next — if the lead moved on elsewhere, the DB wins.
+  const where = saved && isLadderState(saved.state) ? saved : undefined;
   await mergeContext(session, (ctx) => {
     if (ctx.parked) delete ctx.parked[draft.leadId];
     ctx.lead = {
@@ -4111,6 +4161,12 @@ export async function resumeDraft(
       interest: draft.interest ?? undefined,
       paymentMethod: draft.paymentMethod ?? undefined,
       docs,
+      // Step sub-context that lives only in the chat, never in the DB.
+      refsDone: where?.lead.refsDone,
+      refStep: where?.lead.refStep,
+      skipByCustomer: where?.lead.skipByCustomer,
+      consentOtpChannel: where?.lead.consentOtpChannel,
+      consentOtpAttempts: where?.lead.consentOtpAttempts,
     };
   });
 
@@ -4160,15 +4216,21 @@ export async function resumeDraft(
     return;
   }
 
-  // 1) Documents incomplete → back to the documents step.
-  if ((await customerDocsOutstanding(draft.leadId, Object.keys(docs))).length) {
-    await startDocs(session);
-    return;
+  // 1) Documents incomplete → the documents step, at the documents still due.
+  const outstanding = await customerDocsOutstanding(draft.leadId, Object.keys(docs));
+  if (outstanding.length) {
+    return await resumeDocsStep(await loadSession(session.id), draft.leadId, docs, outstanding, where);
   }
 
-  // 2) Documents in, consent not signed yet → re-issue the consent.
+  // 2) Documents in, consent not signed yet → where the consent was left
+  //    (reference numbers, OTP already sent, form out for signing), else a
+  //    fresh consent.
   const signed = await getSignedConsentForLead(draft.leadId);
   if (!signed.signed) {
+    if (where?.state === "DC_LEAD_REFS" && !where.lead.refsDone) {
+      return await askReference(await loadSession(session.id), where.lead.refStep ?? 1);
+    }
+    if (where && (await resumeConsentStep(await loadSession(session.id), where.state))) return;
     await reply(
       session,
       "Documents are all in. Now let's get the customer's *KYC consent*. Generating the consent form…",
@@ -4177,12 +4239,82 @@ export async function resumeDraft(
     return;
   }
 
-  // 3) Consent signed → resume the finance questions, or go straight to submit.
-  if (!(await financeQuestionsAnswered(draft.leadId))) {
-    await startFinanceQuestions(await loadSession(session.id));
+  // 3) Consent signed → the first unanswered finance question, or submit.
+  const nextQ = await nextFinanceQuestion(draft.leadId);
+  if (nextQ !== null) {
+    await askFinanceQuestion(await loadSession(session.id), nextQ);
     return;
   }
   await promptSubmitToITarang(await loadSession(session.id));
+}
+
+/**
+ * Re-open the documents step without starting it over: what is already in,
+ * what was skipped, and only what is still needed. The full checklist and the
+ * ZIP / one-by-one choice come back only when nothing was sent yet and the
+ * upload mode was never picked.
+ */
+async function resumeDocsStep(
+  session: SessionRow,
+  leadId: string,
+  docs: Record<string, true>,
+  outstanding: string[],
+  where?: NonNullable<Ctx["parked"]>[string],
+): Promise<void> {
+  // Left while typing why a document can't be sent → ask that again.
+  if (where?.state === "DC_LEAD_DOC_SKIP_REASON") {
+    const pending = (where.lead.skipDocs ?? []).filter((k) => outstanding.includes(k));
+    if (pending.length) return await askSkipReason(session, pending);
+  }
+  const { listSkips } = await import("@/lib/kyc/customer-doc-config");
+  const skips: Array<{ docType: string }> = await listSkips(leadId).catch(() => []);
+  const received = Object.keys(docs);
+  const begun =
+    received.length > 0 ||
+    skips.length > 0 ||
+    (!!where && where.state !== "DC_LEAD_DOCS_MODE");
+  if (!begun) return await startDocs(session);
+
+  await setSession(session.id, { current_state: "DC_LEAD_DOCS" });
+  const parts: string[] = [];
+  if (received.length) {
+    parts.push(`✅ *Already received:* ${received.map(customerDocLabel).join(", ")}`);
+  }
+  if (skips.length) {
+    parts.push(`⏭ *Skipped:* ${skips.map((x) => outstandingLabel(x.docType)).join(", ")}`);
+  }
+  parts.push(`📎 *Still needed:*\n${outstanding.map((k) => `• ${outstandingLabel(k)}`).join("\n")}`);
+  parts.push("Send them as photos or PDFs (or all together in one ZIP).");
+  await reply(session, parts.join("\n\n"), missingButtonsFor(outstanding));
+}
+
+/**
+ * Re-open a consent that was already on its way when the lead was left — the
+ * OTP was sent, or the form went out to be signed by hand. Sends nothing new to
+ * the customer. False for any other step (the caller starts the consent afresh).
+ */
+async function resumeConsentStep(session: SessionRow, state: string): Promise<boolean> {
+  if (state === "DC_LEAD_CONSENT_OTP_WAIT") {
+    await setSession(session.id, { current_state: "DC_LEAD_CONSENT_OTP_WAIT" });
+    await reply(
+      session,
+      "🔐 The consent OTP was already sent to the customer. Ask them to read it out, then *type the 6 digits here*.\n\n" +
+        "_Code expired or didn't arrive? Tap *Resend OTP*. Have a signed consent form instead? Upload it here._",
+      [CONSENT_RESEND_OTP_BUTTON],
+    );
+    return true;
+  }
+  if (state === "DC_LEAD_CONSENT_WAIT") {
+    await setSession(session.id, { current_state: "DC_LEAD_CONSENT_WAIT" });
+    await reply(
+      session,
+      "✍ The consent form is out for the customer's signature. *Upload the signed consent here* (photo or PDF).\n\n" +
+        "_Or take the consent by OTP instead 👇_",
+      [CONSENT_SMS_OTP_BUTTON, CONSENT_CALL_OTP_BUTTON],
+    );
+    return true;
+  }
+  return false;
 }
 
 // ── Console: Inventory (available stock) ─────────────────────────────────────
@@ -5134,14 +5266,20 @@ function parseYesNo(event: InboundEvent, prefix: string): boolean | null {
 
 /** Begin the 3-question additional-finance step at question 1. */
 async function startFinanceQuestions(session: SessionRow): Promise<void> {
+  await askFinanceQuestion(session, 0);
+}
+
+/** Ask additional-finance question `idx` (a resume starts at the first unanswered one). */
+async function askFinanceQuestion(session: SessionRow, idx: number): Promise<void> {
+  const at = ADDITIONAL_FINANCE_QUESTIONS[idx] ? idx : 0;
   await mergeContext(session, (ctx) => {
-    ctx.lead = { ...(ctx.lead ?? {}), financeQIndex: 0 };
+    ctx.lead = { ...(ctx.lead ?? {}), financeQIndex: at };
   });
   await setSession(session.id, { current_state: "DC_LEAD_FINANCE_Q" });
   await reply(
     session,
-    ADDITIONAL_FINANCE_QUESTIONS[0].body,
-    ADDITIONAL_FINANCE_QUESTIONS[0].buttons,
+    ADDITIONAL_FINANCE_QUESTIONS[at].body,
+    ADDITIONAL_FINANCE_QUESTIONS[at].buttons,
   );
 }
 
