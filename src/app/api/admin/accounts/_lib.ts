@@ -31,6 +31,8 @@ export const ASSIGNABLE_OWNER_ROLES = [
     "sales_manager",
     "sales_head",
     "business_head",
+    // 22 Dec 2026: a Trontek sales executive (no login; src/lib/trontek/executiveUser.ts).
+    "trontek_executive",
 ] as const;
 
 export class HttpError extends Error {

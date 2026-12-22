@@ -10,13 +10,11 @@ import { adminCaller, dealerNames, ofRoute, ok } from "@/lib/other-finance/api";
 import { PRE_DECISION_STATUSES } from "@/lib/other-finance/files";
 import { fileRows } from "@/lib/other-finance/views";
 import { allWallets, n } from "@/lib/other-finance/wallet";
-import { trontekDealerViewOnly } from "@/lib/trontek/accessRules";
-import { trontekAccountsOf } from "@/lib/trontek/leads";
 
 export const dynamic = "force-dynamic";
 
 export const GET = ofRoute(async (req: Request) => {
-  const admin = await adminCaller();
+  await adminCaller();
   const tab = new URL(req.url).searchParams.get("status") ?? "open";
   const statuses =
     tab === "open" ? [...PRE_DECISION_STATUSES, "needs_decision"] : tab === "decided" ? ["approved", "rejected", "active", "closed", "cancelled"] : null;
@@ -26,19 +24,16 @@ export const GET = ofRoute(async (req: Request) => {
     .where(statuses ? inArray(otherFinancePlans.status, statuses) : undefined)
     .orderBy(desc(otherFinancePlans.updated_at))
     .limit(500);
-  const [rows, names, wallets, trontekDealers] = await Promise.all([fileRows(plans), dealerNames(plans.map((p) => p.dealer_code)), allWallets(), trontekAccountsOf(plans.map((p) => p.dealer_code))]);
+  const [rows, names, wallets] = await Promise.all([fileRows(plans), dealerNames(plans.map((p) => p.dealer_code)), allWallets()]);
   const balance = new Map(wallets.map((w) => [w.dealer_code, n(w.balance)]));
   const now = Date.now();
   const files = rows.map((r) => {
     const d = names.get(r.dealer_code);
-    const trontek = trontekDealers.has(r.dealer_code);
     const since = r.status === "needs_decision" && r.results_ready_at ? r.results_ready_at : r.created_at;
     return {
       ...r,
       dealer_name: d?.company ?? r.dealer_code,
       dealer_owner: d?.owner ?? null,
-      trontek,
-      view_only: trontek && trontekDealerViewOnly(admin.role),
       wallet_balance: balance.get(r.dealer_code) ?? 0,
       waiting_hours: Math.max(0, Math.round((now - new Date(since).getTime()) / 36e5)),
     };

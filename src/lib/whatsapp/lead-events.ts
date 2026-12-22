@@ -67,7 +67,7 @@ export function actorOf(dealer: ActiveDealer): {
       actorLabel: dealer.actor.displayName ?? null,
     };
   }
-  return { actorKind: "dealer", salespersonId: null, actorLabel: dealer.actor?.displayName ?? dealer.dealerName };
+  return { actorKind: "dealer", salespersonId: null, actorLabel: dealer.dealerName };
 }
 
 /** Append one event. Never throws. */

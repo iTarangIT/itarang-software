@@ -7,7 +7,7 @@ import {
   dealerOnboardingApplications,
   dealerOnboardingDocuments,
 } from "@/lib/db/schema";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import {
   CORRECTION_FIELDS,
   fieldStore,
@@ -58,7 +58,7 @@ function parseJsonObject(value: unknown): Record<string, any> {
 }
 
 export async function POST(req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
 
   try {

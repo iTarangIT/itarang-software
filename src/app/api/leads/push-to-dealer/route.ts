@@ -48,7 +48,6 @@ import {
     signedConsentLeadIds,
     type DetachResult,
 } from "@/lib/leads/pushGuards";
-import { trontekAccountsOf } from "@/lib/trontek/leads";
 
 export const dynamic = "force-dynamic";
 
@@ -119,7 +118,6 @@ export const POST = withErrorHandler(async (req: Request) => {
         pushedBeforeLeadIds(leadIds),
     ]);
     const actorIsHouseLogin = isHouseLogin({ role: user.role, dealerId: user.dealer_id, houseDealerCode: house });
-    const trontek = await trontekAccountsOf(rows.map((r) => r.dealerId));
     const names = await dealerDisplayNames([house, ...rows.map((r) => r.dealerId ?? "").filter(Boolean)]);
 
     const skipped: { leadId: string; reason: string }[] = [];
@@ -128,10 +126,6 @@ export const POST = withErrorHandler(async (req: Request) => {
         const r = byId.get(id);
         if (!r) {
             skipped.push({ leadId: id, reason: "Lead not found" });
-            continue;
-        }
-        if (trontek.has(r.dealerId ?? "")) {
-            skipped.push({ leadId: id, reason: "Belongs to a Trontek dealer" });
             continue;
         }
         // ID 33 / 182: the one push rule every path uses (consent, one push per

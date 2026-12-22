@@ -31,9 +31,6 @@ import { markDocsSubmitted } from "@/lib/onboarding/leadMilestones";
 import { checkCustomerGstin, GSTIN_CHECK_MESSAGE } from "@/lib/leads/gstin";
 import { checkStoredPaths } from "@/lib/onboarding/storedDocuments";
 import { resolveSalesperson, salespersonMobile } from "@/lib/onboarding/salesperson";
-import { getPartnerTag, ofCompany, tagApplication, TRONTEK_NOT_OPEN } from "@/lib/trontek/applications";
-import { decidePartner, readCompanyChoice } from "@/lib/trontek/companyChoice";
-import { hasTrontekTables } from "@/lib/trontek/tables";
 
 type UploadLike = {
   id?: string;
@@ -580,26 +577,9 @@ export async function POST(req: NextRequest) {
     const byId = applicationId
       ? await firstRow(eq(dealerOnboardingApplications.id, applicationId))
       : null;
-
-    // E-410: iTarang's or Trontek's? A dealer may onboard with both, as two
-    // separate applications, so each looks only at its own company's below.
-    // Without the tables everything is iTarang's and the lookups are unchanged.
-    const partnerReady = await hasTrontekTables();
-    const choice = readCompanyChoice(rawBody);
-    const { partner: isPartner, mayChange: mayChangeCompany } = decidePartner({
-      choice,
-      status: byId?.onboarding_status ?? null,
-      tagged: byId ? !!(await getPartnerTag(byId.id)) : false,
-    });
-    if (isPartner && !partnerReady) {
-      // Never let it through as an iTarang dealer without telling anyone.
-      return NextResponse.json({ success: false, message: TRONTEK_NOT_OPEN }, { status: 409 });
-    }
-    const sameCompany = partnerReady ? ofCompany(isPartner) : undefined;
-
     const byUser =
       caller.kind === "dealer"
-        ? await firstRow(and(eq(dealerOnboardingApplications.dealer_user_id, caller.userId), sameCompany))
+        ? await firstRow(eq(dealerOnboardingApplications.dealer_user_id, caller.userId))
         : null;
     const identityMatches = [
       primaryOwner.ownerEmail
@@ -616,34 +596,9 @@ export async function POST(req: NextRequest) {
             or(...identityMatches),
             // An earlier, approved application never blocks a new one.
             sql`COALESCE(${dealerOnboardingApplications.onboarding_status}, 'draft') <> 'approved'`,
-            sameCompany,
           ),
         )
       : null;
-
-    // E-410: the owner's email becomes the login ID, and the two companies'
-    // accounts need different ones. Say so now rather than at approval.
-    if (isPartner && primaryOwner.ownerEmail) {
-      const email = primaryOwner.ownerEmail.trim().toLowerCase();
-      const [login] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(sql`lower(btrim(${users.email})) = ${email}`)
-        .limit(1);
-      const other = await firstRow(
-        and(sql`lower(btrim(${dealerOnboardingApplications.owner_email})) = ${email}`, ofCompany(false)),
-      );
-      if (login || (other && other.id !== byId?.id)) {
-        return NextResponse.json(
-          {
-            success: false,
-            message:
-              "This owner email is already used with iTarang. Enter a different email in Ownership Details for your Trontek account.",
-          },
-          { status: 409 },
-        );
-      }
-    }
 
     const decision = decideSubmit({
       caller,
@@ -724,28 +679,23 @@ export async function POST(req: NextRequest) {
 
     // ID 66 (E-321): the salesperson is mandatory and is a CRM user, picked
     // from a dropdown. Their name / email / mobile are read from the user row.
-    // E-410: not for a Trontek dealer, who has a Trontek executive instead.
-    const salesperson = isPartner
-      ? null
-      : await resolveSalesperson(
-          cleanString(agreement?.salesManager?.userId) ||
-            existingApplication?.salesperson_user_id
-        );
-    if (!salesperson && !isPartner) {
+    const salesperson = await resolveSalesperson(
+      cleanString(agreement?.salesManager?.userId) ||
+        existingApplication?.salesperson_user_id
+    );
+    if (!salesperson) {
       return NextResponse.json(
         { success: false, message: "Select the salesperson handling this dealer." },
         { status: 400 }
       );
     }
-    agreement.salesManager = salesperson
-      ? {
-          ...(agreement.salesManager || {}),
-          userId: salesperson.id,
-          name: salesperson.name,
-          email: salesperson.email,
-          mobile: salespersonMobile(salesperson.phone) ?? "",
-        }
-      : null;
+    agreement.salesManager = {
+      ...(agreement.salesManager || {}),
+      userId: salesperson.id,
+      name: salesperson.name,
+      email: salesperson.email,
+      mobile: salespersonMobile(salesperson.phone) ?? "",
+    };
 
     const providerRawResponse = {
       ...parseProviderRawResponse(existingApplication?.provider_raw_response),
@@ -768,11 +718,8 @@ export async function POST(req: NextRequest) {
       // ID 129: `internalSubmission` is honoured only for a staff session, and
       // an application that already has its dealer is never re-stamped to
       // whoever happens to be submitting.
-      // E-410: a Trontek application is never tied to the login that filled it
-      // in, which may be the same dealer's iTarang login.
-      dealer_user_id: isPartner
-        ? null
-        : internalSubmission || isStaff
+      dealer_user_id:
+        internalSubmission || isStaff
           ? existingApplication?.dealer_user_id ?? null
           : existingApplication?.dealer_user_id || dealerUserId || null,
       dealer_code: dealerCode || existingApplication?.dealer_code || null,
@@ -806,7 +753,7 @@ export async function POST(req: NextRequest) {
       sales_manager_name: toNullable(agreement?.salesManager?.name),
       sales_manager_email: toNullableEmail(agreement?.salesManager?.email),
       sales_manager_mobile: toNullablePhone(agreement?.salesManager?.mobile),
-      salesperson_user_id: salesperson?.id ?? null,
+      salesperson_user_id: salesperson.id,
 
       itarang_signatory_1_name: toNullable(agreement?.itarangSignatory1?.name),
       itarang_signatory_1_email: toNullableEmail(
@@ -904,17 +851,6 @@ export async function POST(req: NextRequest) {
         throw new Error("Unable to resolve application id during submit");
       }
 
-      // E-410: same transaction, so a Trontek application can never be left untagged.
-      if (partnerReady && mayChangeCompany) {
-        await tagApplication(tx, {
-          applicationId: finalApplicationId,
-          partner: isPartner,
-          code: choice?.code ?? null,
-          channel: "web",
-          by: dealerUserId,
-        });
-      }
-
       // ID 129: this used to delete every document row and insert the new set.
       // Now a file that is unchanged is left alone (its verification state
       // with it), and one the submission replaces is written to the audit log
@@ -1006,12 +942,11 @@ export async function POST(req: NextRequest) {
     // ID 84.2: stamp the lead's "docs submitted" milestone (first submission
     // only). Best-effort — never throws.
     // ID 67 / P1-4: link this onboarding to its lead by phone. Never throws.
-    // Not for a Trontek dealer: an iTarang lead must not be won or credited by it.
-    if (!isPartner) await linkOnboardingToLead(finalApplicationId!);
+    await linkOnboardingToLead(finalApplicationId!);
     // ID 214: every onboarding on exactly one lead — GSTIN / phone / email /
     // name ladder, else a Direct onboarding lead; the lead moves to Won.
     // Never throws; a no-op without E-377.
-    if (!isPartner) await attachOnboardingToLead(finalApplicationId!);
+    await attachOnboardingToLead(finalApplicationId!);
     await markDocsSubmitted(finalApplicationId);
 
     // Notify the Dealer Validation team that an application has arrived.
@@ -1029,16 +964,14 @@ export async function POST(req: NextRequest) {
 
     // E-179 central registry. No-op if the save-route autosave already
     // registered this application (unique on source_table + source_id).
-    if (!isPartner) {
-      await recordLeadCapture({
-        leadType: "dealer",
-        name: primaryOwner.ownerName || cleanString(company.companyName),
-        phone: primaryOwner.ownerPhone,
-        sourceChannel: "web",
-        sourceTable: "dealer_onboarding_applications",
-        sourceId: finalApplicationId!,
-      });
-    }
+    await recordLeadCapture({
+      leadType: "dealer",
+      name: primaryOwner.ownerName || cleanString(company.companyName),
+      phone: primaryOwner.ownerPhone,
+      sourceChannel: "web",
+      sourceTable: "dealer_onboarding_applications",
+      sourceId: finalApplicationId!,
+    });
 
     return NextResponse.json({
       success: true,

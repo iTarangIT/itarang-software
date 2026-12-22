@@ -33,7 +33,6 @@ import {
 } from "@/lib/db/schema";
 import { emit, toAdmins } from "@/lib/notifications/emit";
 import { ADMIN_PARTY } from "@/lib/notifications/provenance";
-import { isTrontekAccount } from "@/lib/trontek/applications";
 
 import { findActiveDealerById, houseDealerCode, type PushTargetDealer } from "./dealerByMobile";
 import {
@@ -174,8 +173,6 @@ export async function openDealerReview(opts: {
   initiator: DealerCheckInitiator;
 }): Promise<{ id: string } | null> {
   try {
-    // E-410: a Trontek dealer's customers are Trontek's; iTarang House confirms nothing on them.
-    if (await isTrontekAccount(opts.dealerId)) return null;
     const now = new Date();
     // 23 Nov: name the salesperson by their CRM login (users.name) — the
     // person who owns the dealers. A WhatsApp operator's display_name is an

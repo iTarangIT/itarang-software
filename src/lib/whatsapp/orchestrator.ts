@@ -170,11 +170,7 @@ import {
 import { PLACEHOLDER_COMPANY } from "./labels";
 import { checkCustomerGstin, normalizeGstin } from "@/lib/leads/gstin";
 import { recordWhatsAppKycStep } from "@/lib/kyc/kycWhatsAppLog";
-import { notifyOnboardingSubmitted } from "@/lib/notifications/events";
-import { companyOf, findExecutiveByCode, getPartnerTag, isTrontekAccount, tagApplication } from "@/lib/trontek/applications";
-import { findCodeInText, isCodeMessage, webLink } from "@/lib/trontek/codes";
-import { hasTrontekTables } from "@/lib/trontek/tables";
-import { decideTrontekTurn } from "@/lib/trontek/whatsappTurn";
+import { companyOf, companyOfLead } from "@/lib/trontek/applications";
 export { PLACEHOLDER_COMPANY };
 
 const MIN_CONFIDENCE = Number(process.env.WHATSAPP_MIN_CONFIDENCE ?? 0.55);
@@ -565,7 +561,6 @@ export async function runTurn(event: InboundEvent): Promise<void> {
   const application = await loadApplication(session.application_id);
   const dealer = await resolveActiveDealer(application);
   if (dealer) {
-    if (await trontekCodeTurn(session, event, dealer.dealerCode)) return;
     return await runConsoleTurn(session, event, dealer);
   }
 
@@ -584,7 +579,6 @@ export async function runTurn(event: InboundEvent): Promise<void> {
   try {
     const webDealer = await resolveWhatsAppDealer(event.waPhone);
     if (webDealer?.dealerUserId) {
-      if (await trontekCodeTurn(session, event, webDealer.dealerCode)) return;
       return await runConsoleTurn(session, event, {
         dealerCode: webDealer.dealerCode,
         uploaderId: webDealer.dealerUserId,
@@ -599,9 +593,6 @@ export async function runTurn(event: InboundEvent): Promise<void> {
     // Fall through to onboarding rather than dropping the message.
   }
 
-  // E-410 — "Hi TRN-RS01" from a Trontek executive's link. Messages without a
-  // code are untouched.
-  if (await trontekCodeTurn(session, event, null)) return;
 
   // Customer self-onboarding (entry-chooser option 2): a non-dealer building a
   // lead attributed to the house dealer. Runs its own thin dispatcher so it can
@@ -620,86 +611,6 @@ export async function runTurn(event: InboundEvent): Promise<void> {
       "Sorry, something went wrong on our side. Please try again in a moment.",
     );
   }
-}
-
-/**
- * E-410 — a message carrying a Trontek executive's code. True when it was
- * answered here. `dealerCode` is set when the number is already an active dealer.
- */
-async function trontekCodeTurn(
-  session: SessionRow,
-  event: InboundEvent,
-  dealerCode: string | null,
-): Promise<boolean> {
-  const code = event.type === "text" ? findCodeInText(event.text) : null;
-  if (!code) return false;
-
-  const ctx = (session.context ?? {}) as Ctx;
-  const state =
-    (session.current_state === "ASK_RESUME" ? ctx.resumeState : null) ??
-    session.current_state;
-  let executive: { name: string } | null;
-  let action: ReturnType<typeof decideTrontekTurn>;
-  try {
-    if (!(await hasTrontekTables())) return false;
-    executive = await findExecutiveByCode(code);
-    const isTrontek = dealerCode
-      ? await isTrontekAccount(dealerCode)
-      : !!session.application_id && !!(await getPartnerTag(session.application_id));
-    action = decideTrontekTurn({
-      knownCode: !!executive,
-      codeOnly: isCodeMessage(event.text),
-      hasApplication: !!session.application_id,
-      finished: !!dealerCode || STOP_EXCLUDED_STATES.has(session.current_state),
-      isTrontek,
-      canResume: hasOnboardingProgress(session) && RESUMABLE_STATES.has(state),
-    });
-    if (action === "start" || action === "resume") {
-      await tagApplication(db, {
-        applicationId: session.application_id!,
-        partner: true,
-        code,
-        channel: "whatsapp",
-        by: null,
-      });
-    }
-  } catch (err) {
-    console.error("[WhatsApp/orchestrator] Trontek code failed:", err);
-    return false;
-  }
-  if (action === "ignore") return false;
-
-  if (action === "link") {
-    const base = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://crm.itarang.com";
-    await reply(
-      session,
-      "This number is already registered with *iTarang*. To join *Trontek* as well, please fill this form 👇\n\n" +
-        webLink(code, base) +
-        "\n\nUse a different email there: it becomes your Trontek login ID.",
-    );
-    return true;
-  }
-
-  const welcome =
-    "👋 Welcome to *Trontek* dealer onboarding! " +
-    (executive
-      ? `Your sales contact is *${executive.name}*.`
-      : `We could not find the code *${code}*, so the Trontek team will confirm your sales contact. You can carry on.`);
-  await mergeContext(session, (c) => {
-    c.flow = undefined;
-    c.resumeState = undefined;
-  });
-  if (action === "resume") {
-    await reply(session, welcome);
-    await setSession(session.id, { current_state: state });
-    await promptForState(await loadSession(session.id), state);
-  } else {
-    await askCompanyType(
-      await loadSession(session.id),
-      `${welcome}\n\nWe'll need some information from you, as follows 👇`,
-    );
-  }
-  return true;
 }
 
 /**
@@ -845,13 +756,7 @@ async function onChooseFlow(
   // ── Branch targets (reused by the button, LLM and keyword paths) ──────────
   const goDealer = async () =>
     // The dealer intro leads straight into the company-type question below.
-    askCompanyType(
-      session,
-      // E-410: still Trontek's after a "start over".
-      session.application_id && (await getPartnerTag(session.application_id))
-        ? DEALER_INTRO.replace("an *iTarang dealer*", "a *Trontek dealer*")
-        : DEALER_INTRO,
-    );
+    askCompanyType(session, DEALER_INTRO);
 
   const goCustomer = () => enterCustomerFlow(session);
 
@@ -1099,8 +1004,7 @@ async function resolveCustomerFlowDealer(
   const picked = ((session.context ?? {}) as Ctx).op?.customerDealer;
   if (picked) {
     const dealer = await resolvePushedCustomerDealer(picked);
-    // E-411: a Trontek customer never falls back to the iTarang house.
-    if (dealer || picked.trontekExecutiveId) return dealer;
+    if (dealer) return dealer;
   }
   return await resolveHouseDealer();
 }
@@ -2486,7 +2390,6 @@ async function sendSummary(session: SessionRow): Promise<void> {
 async function submitToAdmin(session: SessionRow): Promise<void> {
   const ctx = (session.context ?? {}) as Ctx;
   const now = new Date();
-  const trontek = session.application_id ? await getPartnerTag(session.application_id) : null;
   await patchApplication(session.application_id, {
     onboarding_status: "submitted",
     review_status: "pending_admin_review",
@@ -2500,16 +2403,7 @@ async function submitToAdmin(session: SessionRow): Promise<void> {
   });
   // ID 214: a WhatsApp submission sits on exactly one lead too (it used to
   // be linked only when the session started). Both never throw.
-  // E-410: a Trontek dealer is on no iTarang lead; their manager is told instead.
-  if (trontek) {
-    const application = await loadApplication(session.application_id);
-    await notifyOnboardingSubmitted({
-      dealerId: session.application_id,
-      applicationId: session.application_id,
-      businessName: application?.company_name || "A dealer",
-      channel: "whatsapp",
-    });
-  } else if (session.application_id) {
+  if (session.application_id) {
     await linkOnboardingToLead(session.application_id);
     await attachOnboardingToLead(session.application_id);
   }
@@ -3558,19 +3452,19 @@ async function paymentButtons(dealer: ActiveDealer): Promise<ReplyButton[]> {
   return dealer.financeEnabled ? paymentOptions(await companyOf(dealer.dealerCode)) : CASH_ONLY_PAYMENT_BUTTONS;
 }
 
-function paymentPrompt(dealer: ActiveDealer): string {
+async function paymentPrompt(dealer: ActiveDealer): Promise<string> {
   return dealer.financeEnabled
     ? "*Payment method*\n\nHow will the customer pay? Tap an option 👇"
     : "*Payment method*\n\nHow will the customer pay? Tap an option 👇\n\n" +
         "_Financing isn't enabled on your account yet, so leads are cash only. " +
-        "Contact iTarang if you'd like to offer financing._";
+        `Contact ${await companyOf(dealer.dealerCode)} if you'd like to offer financing._`;
 }
 
 async function paymentRetryPrompt(dealer: ActiveDealer): Promise<string> {
   return dealer.financeEnabled
     ? `Please tap *${await companyOf(dealer.dealerCode)} Finance*, *Cash* or *Other/Self Finance*.`
     : "Financing isn't enabled on your account, so this lead can only be *Cash*. " +
-        "Please tap *Cash*, or contact iTarang to enable financing.";
+        `Please tap *Cash*, or contact ${await companyOf(dealer.dealerCode)} to enable financing.`;
 }
 
 /** One turn for an admin-approved dealer (the post-onboarding console). */
@@ -4186,7 +4080,7 @@ export async function resumeDraft(
   }
   if (!paymentMethod) {
     await setSession(session.id, { current_state: "DC_LEAD_PAYMENT" });
-    await reply(session, paymentPrompt(dealer), await paymentButtons(dealer));
+    await reply(session, await paymentPrompt(dealer), await paymentButtons(dealer));
     return;
   }
 
@@ -4460,7 +4354,7 @@ async function onLeadInterest(
   const parkedId = ((session.context as Ctx)?.lead ?? {}).leadId;
   if (parkedId) await classifyCustomerLead(parkedId, dealer, { interest });
   await setSession(session.id, { current_state: "DC_LEAD_PAYMENT" });
-  await reply(session, paymentPrompt(dealer), await paymentButtons(dealer));
+  await reply(session, await paymentPrompt(dealer), await paymentButtons(dealer));
 }
 
 /**
@@ -4773,10 +4667,16 @@ const CONSENT_CHANNEL_BUTTONS: ReplyButton[] = [
   { id: "consent_manual", title: "✍ Manual" },
 ];
 
-const CONSENT_SEND_BUTTON: ReplyButton = {
+/** "Submit to Trontek" for a Trontek dealer's customer; the id is the same either way. */
+const consentSendButton = (company: string): ReplyButton => ({
   id: "consent_send",
-  title: "📤 Submit to iTarang",
-};
+  title: `📤 Submit to ${company}`,
+});
+
+/** iTarang or Trontek: whose team gets this chat's customer file. */
+async function leadCompany(session: SessionRow): Promise<"iTarang" | "Trontek"> {
+  return companyOfLead((await getLeadCtx(session)).leadId);
+}
 
 // At the digital-consent wait step the dealer can pull the latest signing status
 // (so they aren't stranded if the async Digio webhook is delayed). Manual path only.
@@ -4993,7 +4893,7 @@ async function onConsentWait(
       res.fileUrl,
       res.signature.verdict === "signed"
         ? "✅ *Signed consent received* — customer's signature found."
-        : "✅ *Consent form received.* iTarang will check the customer's signature.",
+        : `✅ *Consent form received.* ${await companyOfLead(lead.leadId)} will check the customer's signature.`,
       media.buffer,
       media.mimeType,
     );
@@ -5193,11 +5093,12 @@ async function promptSubmitToITarang(session: SessionRow): Promise<void> {
   // hands back here when done.
   if (await askLoanBeforeSubmit(session)) return;
   await setSession(session.id, { current_state: "DC_LEAD_CONSENT_REVIEW" });
+  const company = await leadCompany(session);
   await reply(
     session,
-    "Review the signed consent above. When ready, tap *Submit to iTarang* — the documents, extracted details and signed consent all go to the iTarang team for KYC review.\n\n" +
+    `Review the signed consent above. When ready, tap *Submit to ${company}* — the documents, extracted details and signed consent all go to the ${company} team for KYC review.\n\n` +
       "Installation photos and the invoice are asked for after the loan is sanctioned.",
-    [CONSENT_SEND_BUTTON],
+    [consentSendButton(company)],
   );
 }
 
@@ -5342,10 +5243,11 @@ async function onConsentReview(
   // 28 Nov 2026 (E-399): no "Extra docs" button here any more — the lender's
   // extra documents are uploaded after sanction. An old button still in a
   // chat ("xd_open") just gets this prompt again.
+  const company = await leadCompany(session);
   await reply(
     session,
-    "Tap *Submit to iTarang* to send the documents and signed consent for KYC review, or send *menu* to exit.",
-    [CONSENT_SEND_BUTTON],
+    `Tap *Submit to ${company}* to send the documents and signed consent for KYC review, or send *menu* to exit.`,
+    [consentSendButton(company)],
   );
 }
 
@@ -5792,7 +5694,7 @@ async function askSkipReason(session: SessionRow, docs: string[]): Promise<void>
   await setSession(session.id, { current_state: "DC_LEAD_DOC_SKIP_REASON" });
   await reply(
     await loadSession(session.id),
-    `Why can't you send the *${docs.map(outstandingLabel).join(", ")}*? Type the reason — the iTarang team and the lender will see it.`,
+    `Why can't you send the *${docs.map(outstandingLabel).join(", ")}*? Type the reason — the ${await leadCompany(session)} team and the lender will see it.`,
   );
 }
 
@@ -6536,6 +6438,7 @@ async function finalizeLead(session: SessionRow): Promise<void> {
   // Submitting surfaces the lead — documents, extracted details and consent — to
   // the admin KYC review queue in one shot, then clears the draft.
   const lead = await getLeadCtx(session);
+  const company = await companyOfLead(lead.leadId);
   if (lead.leadId) {
     try {
       // armSla — this IS the submission moment for a WhatsApp-originated case:
@@ -6548,7 +6451,7 @@ async function finalizeLead(session: SessionRow): Promise<void> {
     // E-278 — explicit 'submitted' marker: the choke point only sees the walk
     // back to DC_MENU here, which is indistinguishable from parking.
     await recordLeadSubmitted(lead.leadId, session);
-    await recordWhatsAppKycStep({ session, leadId: lead.leadId, action: "Submitted to iTarang for KYC review", notify: true });
+    await recordWhatsAppKycStep({ session, leadId: lead.leadId, action: `Submitted to ${company} for KYC review`, notify: true });
     // 23 Nov: the dealer-check people are alerted (email + WhatsApp) only now,
     // on Submit — never while the salesperson is still filling the file in.
     const { noticeDealerCheckSubmitted } = await import("@/lib/leads/dealer-check-notify");
@@ -6571,7 +6474,7 @@ async function finalizeLead(session: SessionRow): Promise<void> {
   if (((fresh.context as Ctx)?.flow) === "customer") {
     return await finishCustomerFlow(
       session,
-      "🎉 *Thanks! Your details have been submitted to iTarang for review.*\n\n" +
+      `🎉 *Thanks! Your details have been submitted to ${company} for review.*\n\n` +
         "Your documents and signed consent have all been sent for verification. Our team will contact you shortly.",
     );
   }
@@ -6583,7 +6486,7 @@ async function finalizeLead(session: SessionRow): Promise<void> {
 
   await reply(
     session,
-    "🎉 *Lead submitted to iTarang for KYC review!*\n\n" +
+    `🎉 *Lead submitted to ${company} for KYC review!*\n\n` +
       "The customer's documents, extracted details and signed consent have all been sent for verification.\n\n" +
       (otherFinanceLine ? otherFinanceLine + "\n\n" : "") +
       "Send *menu* to create another lead.",

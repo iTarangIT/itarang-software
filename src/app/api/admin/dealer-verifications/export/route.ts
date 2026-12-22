@@ -10,7 +10,6 @@ import {
 } from "@/lib/db/schema";
 import { and, desc, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { requireDealerValidationReader } from "@/lib/auth/requireSalesHead";
-import { partnerSummaries } from "@/lib/trontek/applications";
 import { buildLocationHaystack } from "@/lib/dealer/location-haystack";
 import { dealerTypeLabel, normalizeDealerType } from "@/lib/dealer/dealer-type";
 
@@ -152,12 +151,7 @@ export async function GET(req: NextRequest) {
         provider_raw_response: a.provider_raw_response,
       });
 
-    // E-410 — the queue's company filter.
-    const companyParam = sp.get("company");
-    const trontek = companyParam ? await partnerSummaries(applications.map((a) => a.id)) : null;
-
     const filtered = applications.filter((a) => {
-      if (trontek && trontek.has(a.id) !== (companyParam === "trontek")) return false;
       const status = mapStatus(a.onboarding_status, a.review_status);
       const ag = (a.agreement_status || "").toLowerCase();
 

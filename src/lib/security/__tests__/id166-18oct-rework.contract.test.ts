@@ -134,22 +134,13 @@ describe("item 11 — Dealer Validation page", () => {
         expect(wrong).toEqual([]);
     });
 
-    // E-410: the same actions, done by the Trontek manager for their own team's
-    // dealers. requireDealerVerifier() lets the Sales Head and CEO in as
-    // requireSalesHead() does, but the Sales Head only views a Trontek dealer.
-    // These two stay iTarang's alone.
-    const SALES_HEAD_ONLY = ["[dealerId]/agreement-override/[requestId]/route.ts", "[dealerId]/lead-match/route.ts"];
-
-    it("every action (POST / PATCH / PUT / DELETE) stays with the verifiers", () => {
+    it("every action (POST / PATCH / PUT / DELETE) stays requireSalesHead", () => {
         const wrong: string[] = [];
         for (const f of files) {
             const code = strip(readFileSync(f, "utf8"));
             for (const m of ["POST", "PATCH", "PUT", "DELETE"]) {
                 const h = handler(code, m);
-                const guard = SALES_HEAD_ONLY.includes(relative(DIR, f).replace(/\\/g, "/"))
-                    ? /requireSalesHead\(\)/
-                    : /requireDealerVerifier\(\(await (?:context\.)?params\)\.dealerId\)/;
-                if (h && (!guard.test(h) || /requireDealerValidationReader\(/.test(h))) {
+                if (h && (!/requireSalesHead\(\)/.test(h) || /requireDealerValidationReader\(/.test(h))) {
                     wrong.push(`${relative(DIR, f)} ${m}`);
                 }
             }

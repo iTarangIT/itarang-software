@@ -1,6 +1,6 @@
 /**
  * /trontek — home of the Trontek manager and management logins (E-410).
- * Shows the team for now; the performance dashboard replaces it in Phase 5.
+ * The team. Counts per executive are at /trontek/performance.
  */
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

@@ -14,7 +14,8 @@ const NOT_STAFF = ["dealer", "user", "scrap_vendor", "refurbisher", "customer"];
 
 export function isStaffRole(role: string | null | undefined): boolean {
   const r = (role ?? "").toLowerCase();
-  return !!r && !NOT_STAFF.includes(r) && !r.startsWith("nbfc") && !isTrontekRole(r);
+  // trontek_executive (no login) is offered only in the dealer owner list (salesperson.ts).
+  return !!r && !NOT_STAFF.includes(r) && !r.startsWith("nbfc") && !isTrontekRole(r) && !r.startsWith("trontek");
 }
 
 export async function staffOptions(): Promise<Array<{ id: string; name: string; role: string | null }>> {

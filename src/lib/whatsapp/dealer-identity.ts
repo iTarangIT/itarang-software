@@ -19,7 +19,6 @@ import {
   users,
 } from "@/lib/db/schema";
 import { phoneLookupVariants } from "@/lib/ai/phone";
-import { itarangFirst } from "@/lib/trontek/applications";
 
 export interface WhatsAppDealer {
   /** dealers.dealer_id — used as leads.dealer_id (satisfies the E-105 gate). */
@@ -78,7 +77,6 @@ export async function resolveWhatsAppDealer(
         eq(dealerOnboardingApplications.dealer_account_status, "active"),
       ),
     )
-    .orderBy(...(await itarangFirst(dealerOnboardingApplications.dealer_code)))
     .limit(1);
 
   if (app?.dealerCode) {
@@ -118,7 +116,6 @@ export async function resolveWhatsAppDealer(
         eq(dealers.onboarding_status, "active"),
       ),
     )
-    .orderBy(...(await itarangFirst(dealers.dealer_id)))
     .limit(1);
 
   if (dealer?.dealerCode) {

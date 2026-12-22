@@ -5,7 +5,7 @@ import {
   dealerOnboardingApplications,
 } from "@/lib/db/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 
 type RouteContext = {
   params: Promise<{ dealerId: string }>;
@@ -18,7 +18,7 @@ type RouteContext = {
 // dealer's magic link (the correct/[token] route only serves pending/submitted
 // rounds), so a cancelled request can no longer be filled in.
 export async function POST(_req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

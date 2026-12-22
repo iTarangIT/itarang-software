@@ -214,8 +214,7 @@ export interface FileDetail {
   checks: CheckKey[];
 }
 
-/** `readOnly`: show the file as it stands, without the catch-up steps opening it normally runs. */
-export async function fileDetail(planId: string, viewer: FileUser | null = null, opts: { readOnly?: boolean } = {}): Promise<FileDetail> {
+export async function fileDetail(planId: string, viewer: FileUser | null = null): Promise<FileDetail> {
   let plan = await requirePlan(planId);
   // Documents are a live view, not the snapshot from when the report ran: a
   // file waiting on a decision re-checks (and auto-approves once clean); an
@@ -223,12 +222,12 @@ export async function fileDetail(planId: string, viewer: FileUser | null = null,
   let liveDocs: DocResult[] | null = null;
   try {
     // Battery already went out through the lead's Step 5 → make the file active first.
-    if (!opts.readOnly && !["active", "closed", "cancelled", "rejected"].includes(plan.status)) {
+    if (!["active", "closed", "cancelled", "rejected"].includes(plan.status)) {
       const { adoptDispatchedSale } = await import("./adopt-dispatch");
       const r = await adoptDispatchedSale(plan.lead_id);
       if (r.plan) plan = r.plan;
     }
-    if (!opts.readOnly && plan.status === "needs_decision") {
+    if (plan.status === "needs_decision") {
       const { advanceFile } = await import("./files");
       await advanceFile(planId, { trigger: "poll" });
       plan = await requirePlan(planId);

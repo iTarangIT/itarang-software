@@ -20,6 +20,7 @@ export const ROLE_LABEL: Record<string, string> = {
     sales_manager: "Sales Manager",
     sales_head: "Sales Head",
     business_head: "Business Head",
+    trontek_executive: "Trontek",
 };
 
 export const inputCls =

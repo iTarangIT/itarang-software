@@ -46,12 +46,10 @@ export function dealerAccountSql(a: SQL = sql`a`): SQL {
 /**
  * ID 148 / ID 62 — the account's GSTIN is missing: NULL, blank, the 'PENDING'
  * placeholder, or one that can never match an invoice. `col` is the column.
- * E-410: a Trontek account ("TRONTEK-…") is not missing one, it is kept on
- * `dealers` so it cannot clash with the same dealer's iTarang account.
  */
 export function gstinMissingSql(col: SQL): SQL {
     const key = GSTIN_KEY(col);
-    return sql`((${key} IS NULL OR NOT ${gstinKeyIsMatchable(key)}) AND COALESCE(${col}, '') NOT LIKE 'TRONTEK-%')`;
+    return sql`(${key} IS NULL OR NOT ${gstinKeyIsMatchable(key)})`;
 }
 
 /**

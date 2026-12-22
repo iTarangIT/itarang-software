@@ -11,9 +11,7 @@ import {
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { approvalTagsFor } from "@/lib/dealer/approval-tag";
 import { z } from "zod";
-import { requireDealerValidationReader, requireDealerVerifier } from "@/lib/auth/requireSalesHead";
-import { isTrontekRole, trontekDealerViewOnly } from "@/lib/trontek/accessRules";
-import { partnerSummaries } from "@/lib/trontek/applications";
+import { requireDealerValidationReader, requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { resolveSalesperson, salespersonMobile } from "@/lib/onboarding/salesperson";
 import {
   documentLabel,
@@ -389,10 +387,7 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     // partners' / directors' PAN go only to Admin, the CEO and the Sales Head.
     // The account owners who also read this page (ISR, ASM, Sales Executive,
     // Sales Manager, Business Head — ID 166 item 11) get them masked.
-    // E-410: a Trontek login only gets here for a dealer it verifies.
-    const fullIds = seesFullDealerIds(auth.user.role) || isTrontekRole(auth.user.role);
-
-    const trontek = (await partnerSummaries([row.id])).get(row.id) ?? null;
+    const fullIds = seesFullDealerIds(auth.user.role);
 
     const data = {
         id: row.id,
@@ -451,10 +446,6 @@ export async function GET(_req: NextRequest, context: RouteContext) {
         salesManagerMobile: row.sales_manager_mobile || salesManagerSnapshot?.mobile || "",
         // ID 66 — null until someone picks; approval is blocked while null.
         salespersonUserId: row.salesperson_user_id ?? null,
-        // E-410 — null for an iTarang dealer.
-        trontek,
-        // Trontek verifies its own dealers; iTarang's Sales Head only looks.
-        viewOnly: !!trontek && trontekDealerViewOnly(auth.user.role),
 
         // ✅ NEW — agreement language preference
         agreementLanguage: row.agreement_language,
@@ -567,7 +558,7 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 // ─── PATCH — edit company details + agreement language ───────────────────────
 
 export async function PATCH(req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

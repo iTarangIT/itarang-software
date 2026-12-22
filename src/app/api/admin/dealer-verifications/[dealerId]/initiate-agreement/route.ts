@@ -20,9 +20,8 @@ import {
 } from "@/lib/onboarding/agreement-defaults";
 import { resolveAccountType } from "@/lib/onboarding/account-type";
 import { isMaskedPhone, resolveOwnerPhone } from "@/lib/onboarding/owner-phone";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
-import { getPartnerTag } from "@/lib/trontek/applications";
 import { dealerTypeLabel } from "@/lib/dealer/dealer-type";
 import { getAdapter } from "@/lib/whatsapp";
 import { sendPdf } from "@/lib/whatsapp/sendPdf";
@@ -286,7 +285,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ dealerId: string }> }
 ) {
-  const auth = await requireDealerVerifier((await params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await params;
@@ -445,10 +444,6 @@ export async function POST(
       ),
     };
 
-    // E-410: messages only. The signer "reason" below is matched as text by
-    // sync-signers.ts, so it stays the same for both companies.
-    const firm = (await getPartnerTag(application.id)) ? "Trontek" : "iTarang";
-
     const dealerSigner = buildSigner({
       name: hydratedAgreement.dealerSignerName,
       email: hydratedAgreement.dealerSignerEmail,
@@ -487,7 +482,7 @@ export async function POST(
             ? `The dealer owner's phone on file is masked (${application.owner_phone}) — ` +
               "it was read from a document that hides the number. Use Edit on " +
               "Section 1 to enter the owner's full 10-digit mobile, then initiate again."
-            : `Dealer and ${firm} Signer 1 must have valid name, email, and phone.`,
+            : "Dealer and iTarang Signer 1 must have valid name, email, and phone.",
           debug: {
             dealerSigner,
             itarangSigner1,
@@ -536,7 +531,7 @@ export async function POST(
         {
           success: false,
           message:
-            `${firm} Signer 2 is optional, but if provided, all fields must be valid.`,
+            "iTarang Signer 2 is optional, but if provided, all fields must be valid.",
         },
         { status: 400 }
       );
@@ -1024,8 +1019,8 @@ export async function POST(
       success: true,
       message: whatsappDelivery.attempted
         ? whatsappDelivery.ok
-          ? `Agreement initiated. Sign link sent to the dealer on WhatsApp; the ${firm} signer was notified by email.`
-          : `Agreement initiated and the ${firm} signer was emailed, but the dealer's WhatsApp sign link could not be delivered (their 24-hour window may be closed). Use the Open Link action to share it manually.`
+          ? "Agreement initiated. Sign link sent to the dealer on WhatsApp; the iTarang signer was notified by email."
+          : "Agreement initiated and the iTarang signer was emailed, but the dealer's WhatsApp sign link could not be delivered (their 24-hour window may be closed). Use the Open Link action to share it manually."
         : "Agreement initiated successfully",
       whatsappDelivery,
       data: {

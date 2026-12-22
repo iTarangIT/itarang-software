@@ -11,6 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { deleteOperatorIn, OperatorError } from "@/lib/whatsapp/operator-admin";
+import { deleteExecutiveUser, setExecutiveUserActive, syncExecutiveUser } from "./executiveUser";
 import { employeeKey } from "./masterData";
 import { hasTrontekWhatsapp } from "./tables";
 import { lockTeam, requireActiveManager, setManager, TeamError, type Tx } from "./team";
@@ -68,6 +69,7 @@ export async function editMember(
       .where(eq(partnerMembers.id, m.id));
 
     if (m.kind === "executive") {
+      await syncExecutiveUser(tx, { executiveId: m.id, name: p.name, active: true });
       if (p.managerId) {
         const managerId = await requireActiveManager(tx, p.orgId, p.managerId);
         await setManager(tx, { executiveId: m.id, managerId, by: p.by, reason: "Changed on the Trontek team page" });
@@ -144,6 +146,7 @@ export async function removeMember(p: Who & { moveTeamTo?: string }): Promise<{ 
     }
     const now = new Date();
     await tx.update(partnerMembers).set({ is_active: false, updated_at: now }).where(eq(partnerMembers.id, m.id));
+    if (m.kind === "executive") await setExecutiveUserActive(tx, m.id, false);
     if (m.user_id) await tx.update(users).set({ is_active: false, updated_at: now }).where(eq(users.id, m.user_id));
     console.log(`[trontek/team] ${p.by} removed ${m.kind} ${m.id}`);
     return { deleted: false };
@@ -168,6 +171,9 @@ async function deleteUnused(tx: Tx, id: string): Promise<boolean> {
       }
       await sp.delete(partnerMemberManagers).where(eq(partnerMemberManagers.executive_id, id));
       await sp.delete(partnerMembers).where(eq(partnerMembers.id, id));
+      // Their users row goes too, unless a dealer is credited to it (no foreign keys there).
+      if (await creditedAnywhere(sp, id)) throw new OperatorError("credited");
+      await deleteExecutiveUser(sp, id);
     });
     return true;
   } catch (err) {
@@ -175,6 +181,15 @@ async function deleteUnused(tx: Tx, id: string): Promise<boolean> {
     if (err instanceof OperatorError || code === "23503") return false;
     throw err;
   }
+}
+
+/** Is any dealer application or account credited to this executive (users.id = executive id)? */
+async function creditedAnywhere(ex: Tx, id: string): Promise<boolean> {
+  const rows = (await ex.execute(sql`
+    SELECT 1 FROM dealer_onboarding_applications WHERE salesperson_user_id = ${id}
+    UNION ALL SELECT 1 FROM account_ownership WHERE owner_user_id = ${id} OR onboarded_by_user_id = ${id}
+    LIMIT 1`)) as unknown as unknown[];
+  return rows.length > 0;
 }
 
 /** Put a removed person back. WhatsApp access stays off until it is switched on again. */
@@ -193,6 +208,7 @@ export async function restoreMember(p: Who): Promise<void> {
     }
     const now = new Date();
     await tx.update(partnerMembers).set({ is_active: true, updated_at: now }).where(eq(partnerMembers.id, m.id));
+    if (m.kind === "executive") await setExecutiveUserActive(tx, m.id, true);
     if (m.user_id) await tx.update(users).set({ is_active: true, updated_at: now }).where(eq(users.id, m.user_id));
   });
 }

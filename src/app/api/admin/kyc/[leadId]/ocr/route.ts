@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { runKycOcr } from '@/lib/kyc/ocr-extract';
 import { requireLeadAccess } from '@/lib/auth/requireLeadAccess';
+import { isTrontekRole } from '@/lib/trontek/accessRules';
 import { recordStaffKycStep } from '@/lib/kyc/kycEventLog';
 import { maskAadhaarDeep } from '@/lib/kyc/aadhaarMask';
 import { maskPanDeep } from '@/lib/kyc/panMask';
-import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from '@/lib/trontek/leads';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ leadId: string }> }) {
     const supabase = await createClient();
@@ -17,8 +17,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
     // the Aadhaar / PAN back). Back office, or the lead's own dealer.
     const access = await requireLeadAccess(leadId);
     if (!access.ok) return access.response;
-    if (await trontekKycViewOnly(access.user.role, leadId)) {
-        return NextResponse.json({ success: false, error: TRONTEK_KYC_VIEW_ONLY }, { status: 403 });
+    // A Trontek login only views its team's files (22 Dec 2026).
+    if (isTrontekRole(access.user.role)) {
+        return NextResponse.json({ success: false, error: { message: 'Forbidden' } }, { status: 403 });
     }
     const body = await req.json();
     const doc_type: string = typeof body.doc_type === 'string' ? body.doc_type : '';

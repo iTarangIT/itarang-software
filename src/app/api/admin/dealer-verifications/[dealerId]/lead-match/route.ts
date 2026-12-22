@@ -13,7 +13,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { refuseTrontekViewOnly, requireDealerValidationReader, requireSalesHead } from "@/lib/auth/requireSalesHead";
+import { requireDealerValidationReader, requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { LeadMatchError, applyLeadMatchAction, loadLeadMatchPanel } from "@/lib/onboarding/leadMatch";
 
 type RouteContext = { params: Promise<{ dealerId: string }> };
@@ -22,7 +22,7 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     const { dealerId } = await context.params;
     const auth = await requireDealerValidationReader(dealerId);
     if (!auth.ok) return auth.response;
-    // E-410: iTarang's leads are not Trontek's to see.
+    // iTarang's own leads are not Trontek's to see (their logins view the dealer only).
     if (auth.scope === "trontek") {
         return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
     }
@@ -46,8 +46,6 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const auth = await requireSalesHead();
     if (!auth.ok) return auth.response;
     const { dealerId } = await context.params;
-    const refused = await refuseTrontekViewOnly(auth.user.role, dealerId);
-    if (refused) return refused;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
         return NextResponse.json({ success: false, message: "Unknown action." }, { status: 400 });

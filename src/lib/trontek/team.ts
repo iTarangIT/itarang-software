@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { partnerDealerHints, partnerMemberManagers, partnerMembers, partnerOrgs, users } from "@/lib/db/schema";
 import { nextCode } from "./codes";
 import { employeeKey, type KnownMembers, type MasterData } from "./masterData";
+import { syncExecutiveUser } from "./executiveUser";
 import { hasTrontekTables } from "./tables";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -134,7 +135,10 @@ export async function addMember(orgId: string, by: string, m: NewMember) {
         code: managerId ? nextCode(m.name, await takenCodes(tx)) : null,
       })
       .returning({ id: partnerMembers.id, code: partnerMembers.code });
-    if (managerId) await setManager(tx, { executiveId: row.id, managerId, by, reason: "Added" });
+    if (managerId) {
+      await setManager(tx, { executiveId: row.id, managerId, by, reason: "Added" });
+      await syncExecutiveUser(tx, { executiveId: row.id, name: m.name, active: true });
+    }
     return row;
   });
 }
@@ -223,6 +227,7 @@ export async function importMaster(orgId: string, by: string, data: MasterData) 
     for (const { employee_id, full_name, ...f } of data.managers) await save("manager", employee_id, full_name, f);
     for (const { employee_id, full_name, manager_employee_id, ...f } of data.executives) {
       const executiveId = await save("executive", employee_id, full_name, f);
+      await syncExecutiveUser(tx, { executiveId, name: full_name, active: true });
       const managerId = await requireActiveManager(tx, orgId, idOf.get(employeeKey(manager_employee_id)));
       await setManager(tx, { executiveId, managerId, by, reason: "Master-data upload" });
     }
