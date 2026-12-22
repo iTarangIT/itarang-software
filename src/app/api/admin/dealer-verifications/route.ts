@@ -11,6 +11,7 @@ import { classifyApplicationsBatch } from "@/lib/dealer/duplicate-check";
 import { type CompanyType, docTypeLabel, requiredDocuments } from "@/lib/whatsapp/checklist";
 import { buildLocationHaystack } from "@/lib/dealer/location-haystack";
 import { approvalTagsFor } from "@/lib/dealer/approval-tag";
+import { inTrontekScope } from "@/lib/trontek/applications";
 
 export async function GET() {
   // ID 166 item 11: Sales Head, CEO and Admin see the whole queue; the owner
@@ -29,7 +30,9 @@ export async function GET() {
                AND ao.owner_user_id::text = ${me}
           )
         )`
-      : undefined;
+      : auth.scope === "trontek"
+        ? inTrontekScope(auth.trontek)
+        : undefined;
   try {
     const applications = await db
       .select({

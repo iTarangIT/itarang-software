@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -303,6 +304,10 @@ const QUEUE_HEADERS: Array<[label: string, key: string | undefined]> = [
 ];
 
 export default function DealerVerificationPage() {
+  // 22 Dec 2026: Trontek managers / management see this same queue under
+  // /trontek/verification, their own team only (the API narrows it), view only.
+  const readOnly = (usePathname() ?? "").startsWith("/trontek");
+  const reviewBase = readOnly ? "/trontek/verification" : "/admin/dealer-verification";
   const [applications, setApplications] = useState<DealerVerificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -693,7 +698,7 @@ export default function DealerVerificationPage() {
                 </button>
               )}
 
-              <a
+              {!readOnly && <a
                 href={exportDisabled ? undefined : exportHref}
                 aria-disabled={exportDisabled}
                 title={
@@ -709,7 +714,7 @@ export default function DealerVerificationPage() {
               >
                 <Download className="h-3.5 w-3.5" />
                 Export Excel
-              </a>
+              </a>}
             </div>
           </div>
 
@@ -988,10 +993,10 @@ export default function DealerVerificationPage() {
 
                     <td className="px-6 py-5 text-right align-top">
                       <Link
-                        href={`/admin/dealer-verification/${item.dealerId}`}
+                        href={`${reviewBase}/${item.dealerId}`}
                         className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                       >
-                        Review
+                        {readOnly ? "View" : "Review"}
                         <ArrowRight className="h-4 w-4" />
                       </Link>
                     </td>

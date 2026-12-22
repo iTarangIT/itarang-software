@@ -8,6 +8,8 @@ import {
   mayReadDealerApplication,
   type DealerValidationScope,
 } from "@/lib/auth/dealerValidationRules";
+import { isTrontekRole } from "@/lib/trontek/accessRules";
+import type { TrontekScope } from "@/lib/trontek/scopeRules";
 
 // Middleware treats /api/* as public (src/middleware.ts), so each API handler
 // must gate itself. Use this helper at the top of every route under
@@ -105,6 +107,8 @@ export async function requireSalesHead(): Promise<RequireSalesHeadResult> {
 
 export type RequireDealerValidationReaderResult =
   | { ok: true; user: SalesHeadUser; scope: Exclude<DealerValidationScope, "none"> }
+  /** A Trontek login, view only: the queue must filter with inTrontekScope(trontek). */
+  | { ok: true; user: SalesHeadUser; scope: "trontek"; trontek: TrontekScope }
   | { ok: false; response: NextResponse };
 
 /**
@@ -123,6 +127,24 @@ export async function requireDealerValidationReader(
 ): Promise<RequireDealerValidationReaderResult> {
   const auth = await activeAppUser();
   if (!auth.ok) return auth;
+  // 22 Dec 2026: Trontek managers and management VIEW the dealers credited to
+  // their team. Every action stays on requireSalesHead(), which refuses them.
+  if (isTrontekRole(auth.user.role)) {
+    if (opts.allOnly) return forbidden();
+    const { trontekScopeFor } = await import("@/lib/trontek/scope");
+    const trontek = await trontekScopeFor(auth.user);
+    if (!trontek) return forbidden();
+    if (applicationId) {
+      const { trontekCoversApplication } = await import("@/lib/trontek/applications");
+      if (!(await trontekCoversApplication(auth.user, applicationId))) {
+        return {
+          ok: false,
+          response: NextResponse.json({ success: false, message: "Application not found" }, { status: 404 }),
+        };
+      }
+    }
+    return { ok: true, user: auth.user, scope: "trontek", trontek };
+  }
   const scope = dealerValidationScope(auth.user.role);
   if (scope === "none") return forbidden();
   if (scope === "all") return { ok: true, user: auth.user, scope };

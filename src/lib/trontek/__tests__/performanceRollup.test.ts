@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { performanceCsv, rollUp } from "../performanceRollup";
-import { dealerStage, dealerStageWords } from "../dealerList";
 
 const execs = [
   { id: "e1", name: "Asha", managerId: "m1", managerName: "Ravi" },
@@ -46,18 +45,5 @@ describe("performanceCsv", () => {
     expect(csv).toContain("'=cmd");
     expect(csv).toContain("Ravi,Team total,0,0,0,0");
     expect(csv.trimEnd().split("\r\n").at(-1)).toBe("All,Total,0,0,0,0");
-  });
-});
-
-describe("dealerStage", () => {
-  it("a decision wins, then the review step, else the form's state", () => {
-    expect(dealerStage("approved", "under_review")).toBe("approved");
-    expect(dealerStage("submitted", "agreement_in_progress")).toBe("agreement_in_progress");
-    expect(dealerStage("submitted", "draft")).toBe("submitted");
-    expect(dealerStage(null, null)).toBe("draft");
-  });
-  it("words", () => {
-    expect(dealerStageWords("pending_sales_head")).toBe("With iTarang for review");
-    expect(dealerStageWords("something_new")).toBe("Something new");
   });
 });

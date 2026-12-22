@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import RequestCorrectionDialog from "@/components/admin/dealer-verification/RequestCorrectionDialog";
 import DealerTypeBadge from "@/components/admin/dealer-verification/DealerTypeBadge";
@@ -1130,6 +1130,10 @@ export default function DealerReviewPage() {
   const params = useParams();
   const router = useRouter();
   const dealerId = params?.dealerId as string;
+  // 22 Dec 2026: Trontek managers / management open this same screen under
+  // /trontek/verification, view only. Every action API refuses them as well.
+  const readOnly = (usePathname() ?? "").startsWith("/trontek");
+  const queueHref = readOnly ? "/trontek/verification" : "/admin/dealer-verification";
 
   const [data, setData]         = useState<DealerReviewData | null>(null);
   const [remarks, setRemarks]   = useState("");
@@ -2254,7 +2258,7 @@ export default function DealerReviewPage() {
           json?.details?.canUploadAuditTrail ? { duration: 20_000 } : undefined);
         return;
       }
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while approving");
     } finally { setSubmitting(false); }
@@ -2285,7 +2289,7 @@ export default function DealerReviewPage() {
         return;
       }
       toast.success(json?.emailSent ? "Dealer approved — welcome credentials sent." : "Dealer approved.");
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while approving");
     } finally { setSubmitting(false); }
@@ -2309,7 +2313,7 @@ export default function DealerReviewPage() {
         toast.error(json?.message || `Reject failed (HTTP ${res.status})`);
         return;
       }
-      router.push("/admin/dealer-verification");
+      router.push(queueHref);
     } catch (err: any) {
       toast.error(err?.message || "Something went wrong while rejecting");
     } finally { setSubmitting(false); }
@@ -2368,7 +2372,19 @@ export default function DealerReviewPage() {
   // ─── render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-8">
+    <div
+      className={`space-y-8 ${
+        readOnly
+          ? "[&_button:not([data-view])]:hidden [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none"
+          : ""
+      }`}
+    >
+      {readOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+          <span>View only. iTarang verifies and approves this dealer; you can follow its progress here.</span>
+          <a href={queueHref} className="font-semibold underline">Back to dealers</a>
+        </div>
+      )}
 
       {/* ── page header (unchanged) ── */}
       <motion.div
@@ -2411,14 +2427,14 @@ export default function DealerReviewPage() {
               </span>
             ) : null}
             {data.financeEnabled ? <AgreementBadge value={agreementStatusForUi} /> : null}
-            <a
+            {!readOnly && <a
               href={`/admin/dealer-verification/${dealerId}/nbfcs`}
               className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
               title="NBFCs explicitly blocked for this dealer. By default, all geo-matched NBFCs auto-enroll into Section G."
             >
               <Landmark className="h-3.5 w-3.5" />
               Excluded NBFCs
-            </a>
+            </a>}
             {/* TEST-ONLY: skip agreement + signing, approve dealer directly. */}
             <button
               type="button"
@@ -2991,14 +3007,14 @@ export default function DealerReviewPage() {
 
               <div className="mt-5 flex flex-wrap gap-3">
                 {(signedAgreementReady || tracking?.signedAgreementUrl) && (
-                  <button onClick={() => window.open(`/api/admin/dealer-verifications/${dealerId}/download-signed-agreement`, "_blank")}
+                  <button data-view onClick={() => window.open(`/api/admin/dealer-verifications/${dealerId}/download-signed-agreement`, "_blank")}
                     className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">
                     <Download className="h-4 w-4" /> Download Signed Agreement
                   </button>
                 )}
                 {/* An audit trail is a Digio artefact — a paper agreement has none. */}
                 {!isManualAgreement && (
-                  <button onClick={handleAuditTrailDownload}
+                  <button data-view onClick={handleAuditTrailDownload}
                     disabled={auditTrailLoading || isRejected || !isAgreementCompleted}
                     className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                     <FileText className="h-4 w-4" />
@@ -3416,7 +3432,7 @@ export default function DealerReviewPage() {
                                     </button>
                                   );
                                 }
-                                if (!hasSigned && signer.providerSigningUrl) {
+                                if (!hasSigned && signer.providerSigningUrl && !readOnly) {
                                   return (
                                     <a href={signer.providerSigningUrl} target="_blank" rel="noopener noreferrer"
                                       className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 hover:text-blue-700">
@@ -3493,19 +3509,19 @@ export default function DealerReviewPage() {
           ) : null}
 
           {/* ID 214 — the lead this onboarding is on; approval waits for Confirm. */}
-          {data.onboardingStatus !== "approved" && (
+          {data.onboardingStatus !== "approved" && !readOnly && (
             <LeadMatchPanel dealerId={data.id} readOnly={isRejected} onBlockedChange={setLeadMatchBlocked} />
           )}
         </div>
 
-        <ActionCard
+        {!readOnly && <ActionCard
           remarks={remarks}
           setRemarks={setRemarks}
           submitting={submitting || isRejected}
           onApprove={handleApprove}
           onCorrection={handleCorrection}
           onReject={handleReject}
-          onBack={() => router.push("/admin/dealer-verification")}
+          onBack={() => router.push(queueHref)}
           financeEnabled={data.financeEnabled}
           agreementStatus={agreementStatusForUi}
           isManualAgreement={isManualAgreement}
@@ -3517,12 +3533,12 @@ export default function DealerReviewPage() {
           hasSalesperson={!!data.salespersonUserId}
           onSetSalesperson={handleQuickSetSalesperson}
           leadMatchBlocked={data.onboardingStatus !== "approved" && leadMatchBlocked}
-        />
+        />}
 
         {/* Finance enablement for a dealer already approved WITHOUT it. Not
             shown pre-approval — until then finance is decided by the normal
             approve path. */}
-        {data.onboardingStatus === "approved" && !isRejected && (
+        {data.onboardingStatus === "approved" && !isRejected && !readOnly && (
           <FinanceEnablementCard
             financeEnabled={data.financeEnabled}
             financeLive={data.financeLive}

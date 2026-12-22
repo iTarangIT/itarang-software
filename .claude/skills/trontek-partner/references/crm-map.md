@@ -28,7 +28,7 @@ notifications, WhatsApp wording) is main's iTarang code. Keep it that way.
 |---|---|
 | `/trontek` | team: managers, executives, WhatsApp numbers (management edits; managers add to their own team) |
 | `/trontek/performance` | `performance.ts` + pure `performanceRollup.ts`; CSV at `/api/trontek/performance/export` |
-| `/trontek/verification` ("Dealers") | `dealers.ts trontekDealerRows`, stage words in `dealerList.ts` |
+| `/trontek/verification` (+ `[dealerId]`), "Dealer validation" | iTarang's own dealer validation pages, view only when the path starts with `/trontek` (actions hidden, inputs locked, no lead panel or approve card); APIs narrowed by `requireDealerValidationReader` scope `"trontek"` |
 | `/trontek/customer-kyc` (+ `[leadId]`) | `leads.ts trontekCustomerKycRows`; filters/CSV in `customerKycList.ts`; case shown with `CaseReview readOnly` |
 | `/trontek/whatsapp` | iTarang's console reads, narrowed by `whatsappConsole.ts` and `inTrontekScope` |
 
@@ -39,7 +39,10 @@ notifications, WhatsApp wording) is main's iTarang code. Keep it that way.
   roles. `src/lib/trontek/__tests__/kycGates.contract.test.ts` checks every handler.
 - `requireLeadAccess` / `fullIdsForLead` give Trontek masked IDs; `fileRules.ts` lets them
   open their team's onboarding and customer papers, nothing else.
-- Dealer verification APIs are closed to Trontek logins (main's `requireSalesHead`).
+- Dealer validation: only the reads are on the allow-list (the queue, one dealer,
+  agreement tracking/documents, duplicate check, audit trail, signed agreement).
+  Every action is `requireSalesHead()` and refuses them; the lead-match panel is refused
+  too (iTarang's leads).
 
 ## Metrics
 

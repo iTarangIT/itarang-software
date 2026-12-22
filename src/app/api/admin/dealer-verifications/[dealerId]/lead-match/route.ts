@@ -22,6 +22,10 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     const { dealerId } = await context.params;
     const auth = await requireDealerValidationReader(dealerId);
     if (!auth.ok) return auth.response;
+    // iTarang's own leads are not Trontek's to see (their logins view the dealer only).
+    if (auth.scope === "trontek") {
+        return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+    }
     try {
         return NextResponse.json({ success: true, data: await loadLeadMatchPanel(dealerId) });
     } catch (err) {

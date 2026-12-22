@@ -36,6 +36,12 @@ const APIS = [
 const EXACT_APIS = [
   // The one customer-file API outside /api/admin/kyc that the review screen reads.
   /^\/api\/kyc\/[^/]+\/timeline$/,
+  // Dealer validation, view only (22 Dec 2026): the queue, one dealer, and that
+  // dealer's agreement / duplicate / audit reads. requireDealerValidationReader
+  // narrows to the caller's team; the action subpaths stay closed here, and the
+  // PATCH on one dealer is requireSalesHead().
+  /^\/api\/admin\/dealer-verifications(\/[^/]+)?$/,
+  /^\/api\/admin\/dealer-verifications\/[^/]+\/(agreement-tracking|agreement-documents(\/[^/]+)?|duplicate-check|audit-trail|download-signed-agreement)$/,
   // The WhatsApp console's reads (whatsappConsoleScope).
   /^\/api\/admin\/whatsapp-onboarding\/(conversations(\/[^/]+)?|customer-leads)$/,
   /^\/api\/admin\/whatsapp-operators(\/[^/]+\/pipeline|\/sessions\/[^/]+\/messages)?$/,
