@@ -112,23 +112,15 @@ function NewLeadWizardContent() {
     // E-404 (7 Dec 2026) — "Other Finance" (the dealer finances the customer,
     // iTarang verifies) — on for every dealer since 10 Dec unless Admin switched it off.
     const [otherFinanceEnabled, setOtherFinanceEnabled] = useState(false);
-    const [company, setCompany] = useState('iTarang');
     useEffect(() => {
         let alive = true;
         fetch('/api/dealer/other-finance/eligibility', { cache: 'no-store' })
             .then(r => (r.ok ? r.json() : null))
-            .then(j => {
-                if (!alive) return;
-                setOtherFinanceEnabled(Boolean(j?.data?.enabled));
-                if (j?.data?.company) setCompany(j.data.company);
-            })
+            .then(j => { if (alive) setOtherFinanceEnabled(Boolean(j?.data?.enabled)); })
             .catch(() => { /* not enabled / not set up — keep the three usual options */ });
         return () => { alive = false; };
     }, []);
-    const paymentMethods = [...PAYMENT_METHODS, ...(otherFinanceEnabled ? [OTHER_FINANCE_PAYMENT_METHOD] : [])].map(m => ({
-        value: m.value,
-        label: m.label.replace('iTarang Finance', `${company} Finance`).replace('iTarang verifies', `${company} verifies`),
-    }));
+    const paymentMethods = otherFinanceEnabled ? [...PAYMENT_METHODS, OTHER_FINANCE_PAYMENT_METHOD] : PAYMENT_METHODS;
     const [loading, setLoading] = useState(false);
     const [savingDraft, setSavingDraft] = useState(false);
     const [initLoading, setInitLoading] = useState(true);

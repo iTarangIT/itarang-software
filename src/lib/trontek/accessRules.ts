@@ -25,11 +25,11 @@ const APIS = [
   "/api/user/profile",
   "/api/auth",
   "/api/notifications",
-  // Dealer verification and the dealers' papers. Each route and file check
-  // narrows to the caller's own team (requireDealerVerifier, fileRules).
-  "/api/admin/dealer-verifications",
+  // The papers of their own team's dealers and customer files, to view
+  // (fileRules: trontekCovers).
   "/api/files",
-  // Customer KYC of Trontek's own dealers (requireAdminAppUserForLead).
+  // Customer KYC files credited to their team, to view: requireAdminAppUserForLead
+  // lets them read; requireKycReviewerForLead (every action) refuses them.
   "/api/admin/kyc",
 ];
 /** Single APIs whose neighbours stay closed. */
@@ -45,14 +45,6 @@ export function isTrontekRole(role: string | null | undefined): role is TrontekR
   return (TRONTEK_ROLES as readonly string[]).includes((role ?? "").trim().toLowerCase());
 }
 
-/**
- * iTarang staff who may read a Trontek dealer's verification, or a customer's
- * KYC, but change nothing on it: Trontek verifies its own. The CEO keeps the actions, and is the
- * second person who decides an agreement upload that could not be verified.
- */
-export function trontekDealerViewOnly(role: string | null | undefined): boolean {
-  return !isTrontekRole(role) && (role ?? "").trim().toLowerCase() !== "ceo";
-}
 
 /** Whole path segments only, so /trontek does not admit /trontek-other. */
 const under = (path: string, prefixes: readonly string[]) =>

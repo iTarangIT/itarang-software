@@ -35,10 +35,8 @@ type LeadReview = {
     owner_name: string;
     dealer_name: string;
     dealer_id?: string | null;
-    /** E-410 — a Trontek dealer's customer; the Trontek manager reviews it. */
+    /** Sent in by a Trontek sales executive (credited to them). Reviewed here like any other. */
     trontek?: boolean;
-    /** Trontek reviews this customer; this user may only look. */
-    view_only?: boolean;
     city?: string | null;
     submitted_at?: string | null;
     reviewed_at?: string | null;
@@ -473,14 +471,14 @@ export default function AdminKYCReviewPage() {
                                             onClick={(e) => e.stopPropagation()}
                                             className="px-3 py-1.5 bg-[#0047AB] text-white rounded-lg text-[10px] font-bold hover:bg-[#003580]"
                                         >
-                                            {lead.view_only ? 'View' : 'Review'}
+                                            Review
                                         </a>
                                         {expandedLead === lead.lead_id ? <ChevronDown className="w-5 h-5 text-gray-400" /> : <ChevronRight className="w-5 h-5 text-gray-400" />}
                                     </div>
                                 </button>
                                 {/* E-285 — clears the application from the ADMIN
                                     dashboards only; dealer and lender keep theirs. */}
-                                {!lead.view_only && <div className="flex items-center pr-4">
+                                <div className="flex items-center pr-4">
                                     <DeleteApplicationButton
                                         endpoint={`/api/admin/leads/${lead.lead_id}`}
                                         applicationLabel={lead.owner_name}
@@ -489,7 +487,7 @@ export default function AdminKYCReviewPage() {
                                         otherPartiesLabel="the dealer and any lender holding the file"
                                         onDeleted={() => fetchReviews(true)}
                                     />
-                                </div>}
+                                </div>
                                 </div>
 
                                 {/* Expanded: Document List */}
@@ -545,7 +543,7 @@ export default function AdminKYCReviewPage() {
                                                                         <Eye className="w-3.5 h-3.5" />
                                                                     </a>
                                                                 )}
-                                                                {lead.view_only ? null : reviewOnCasePage ? (
+                                                                {reviewOnCasePage ? (
                                                                     doc.status !== 'verified' && (
                                                                         <a
                                                                             href={`/admin/kyc-review/${lead.lead_id}`}

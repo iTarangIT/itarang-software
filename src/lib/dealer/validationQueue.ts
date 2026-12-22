@@ -5,7 +5,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
-import { hasTrontekTables } from "@/lib/trontek/tables";
 
 /** The status the page shows: a decision wins, then the review step, else the form's own state. Alias `a`. */
 export const DEALER_APP_DERIVED_STATUS: SQL = sql`CASE
@@ -23,17 +22,13 @@ export const DEALER_APP_LISTED: SQL = sql`(a.onboarding_status <> 'draft' OR a.s
 export const DEALER_APP_PENDING_STATUSES: SQL = sql`('submitted', 'pending_admin_review', 'pending_sales_head',
                              'under_review', 'agreement_in_progress')`;
 
-/** ID 90 — the iTarang tab's "Pending review" card: what waits for iTarang right now. Trontek verifies its own. */
+/** ID 90 — the "Pending review" card with no date range: what waits right now. */
 export async function countDealerValidationPending(): Promise<number> {
-    const notTrontek = (await hasTrontekTables())
-        ? sql`AND NOT EXISTS (SELECT 1 FROM partner_applications pa WHERE pa.application_id = a.id)`
-        : sql``;
     const rows = (await db.execute(sql`
         SELECT COUNT(*)::int AS n
           FROM dealer_onboarding_applications a
          WHERE ${DEALER_APP_LISTED}
            AND (${DEALER_APP_DERIVED_STATUS}) IN ${DEALER_APP_PENDING_STATUSES}
-           ${notTrontek}
     `)) as unknown as Array<{ n: number }>;
     return Number(rows[0]?.n ?? 0);
 }

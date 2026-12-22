@@ -13,9 +13,6 @@ import { markDocsSubmitted } from "@/lib/onboarding/leadMilestones";
 import { resolveSalesperson, salespersonMobile } from "@/lib/onboarding/salesperson";
 import { checkCustomerGstin, GSTIN_CHECK_MESSAGE } from "@/lib/leads/gstin";
 import { checkStoredPaths } from "@/lib/onboarding/storedDocuments";
-import { getPartnerTag, tagApplication } from "@/lib/trontek/applications";
-import { decidePartner, readCompanyChoice } from "@/lib/trontek/companyChoice";
-import { hasTrontekTables } from "@/lib/trontek/tables";
 
 type NullableString = string | null;
 type SafeRecord = Record<string, unknown>;
@@ -478,32 +475,10 @@ export async function POST(req: NextRequest) {
       return res;
     }
 
-    // E-410: is this Trontek's? Best-effort: an error here must not answer 500,
-    // or the form would lose the draft id and insert a second draft.
-    const choice = readCompanyChoice(body);
-    let isPartner = choice?.company === "trontek";
-    try {
-      const tag = await getPartnerTag(application.id);
-      const decided = decidePartner({ choice, status: previousOnboardingStatus, tagged: !!tag });
-      isPartner = decided.partner;
-      if (decided.mayChange && (await hasTrontekTables())) {
-        await tagApplication(db, {
-          applicationId: application.id,
-          partner: isPartner,
-          code: choice?.code ?? null,
-          channel: "web",
-          by: dealerUserId,
-        });
-      }
-    } catch (err) {
-      console.error("[dealer-onboarding/save] company choice not saved:", err);
-    }
-
     // ID 67 / P1-4: link this onboarding to its lead by phone. The phone is
     // typed partway through the wizard, so every save tries until it links
     // (an already-linked application returns at once). Never throws.
-    // Not for a Trontek dealer: an iTarang lead must not get the credit.
-    if (!isPartner) await linkOnboardingToLead(application.id);
+    await linkOnboardingToLead(application.id);
 
     // ID 84.2: the submission transition stamps the lead's "docs submitted"
     // milestone (first submission only; autosaves of a draft do not).
@@ -515,7 +490,7 @@ export async function POST(req: NextRequest) {
     // E-179 central registry. Autosave fires on every wizard step, so wait for
     // the first save that actually carries an identity; the unique
     // (source_table, source_id) index turns every later attempt into a no-op.
-    if (!isPartner && (ownerName || companyName || ownerPhone)) {
+    if (ownerName || companyName || ownerPhone) {
       await recordLeadCapture({
         leadType: "dealer",
         name: ownerName || companyName,

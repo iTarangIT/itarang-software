@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { dealerOnboardingApplications } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { canReInitiateAgreement } from "@/lib/agreement/status";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { POST as initiateAgreement } from "@/app/api/admin/dealer-verifications/[dealerId]/initiate-agreement/route";
 
 type Context = {
@@ -11,7 +11,7 @@ type Context = {
 };
 
 export async function POST(req: NextRequest, context: Context) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

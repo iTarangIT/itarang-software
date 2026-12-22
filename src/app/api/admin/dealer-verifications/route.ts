@@ -11,7 +11,6 @@ import { classifyApplicationsBatch } from "@/lib/dealer/duplicate-check";
 import { type CompanyType, docTypeLabel, requiredDocuments } from "@/lib/whatsapp/checklist";
 import { buildLocationHaystack } from "@/lib/dealer/location-haystack";
 import { approvalTagsFor } from "@/lib/dealer/approval-tag";
-import { inTrontekScope, partnerSummaries } from "@/lib/trontek/applications";
 
 export async function GET() {
   // ID 166 item 11: Sales Head, CEO and Admin see the whole queue; the owner
@@ -30,9 +29,7 @@ export async function GET() {
                AND ao.owner_user_id::text = ${me}
           )
         )`
-      : auth.scope === "trontek"
-        ? inTrontekScope(auth.trontek)
-        : undefined;
+      : undefined;
   try {
     const applications = await db
       .select({
@@ -101,12 +98,11 @@ export async function GET() {
       );
 
     if (applications.length === 0) {
-      return NextResponse.json({ success: true, applications: [], showTrontek: auth.scope === "all" });
+      return NextResponse.json({ success: true, applications: [] });
     }
 
     const applicationIds = applications.map((a) => a.id);
     const approvalTags = await approvalTagsFor(applications.map((a) => a.approvedBy));
-    const trontek = await partnerSummaries(applicationIds);
 
     // Count DISTINCT document types per application (not raw rows) and ignore
     // superseded / pending_correction history — so the badge matches the unique
@@ -315,8 +311,6 @@ export async function GET() {
         salesManagerMobile: item.salesManagerMobile,
         duplicateFlag,
         isBranchDealer: item.isBranchDealer,
-        // E-410 — null for an iTarang dealer.
-        trontek: trontek.get(item.id) ?? null,
         // E-167: 'web' (default) | 'whatsapp'. warningCount drives a red flag on
         // the row so admins notice bot checks that failed/mismatched.
         source: (item.source || "web").toLowerCase(),
@@ -333,8 +327,6 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       applications: formatted,
-      // The Trontek tab: for those who see the whole queue.
-      showTrontek: auth.scope === "all",
     });
   } catch (error: any) {
     console.error("ADMIN DEALER VERIFICATIONS LIST ERROR:", error);

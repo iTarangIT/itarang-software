@@ -440,7 +440,9 @@ export async function loadLeadMatchPanel(appId: string): Promise<LeadMatchPanel>
     const people = rowsOf<{ id: string; name: string; role: string }>(
         await db.execute(sql`
             SELECT id::text AS id, COALESCE(name, email) AS name, role FROM users
-             WHERE role IN ('inside_sales_rep', 'asm', 'sales_head', 'sales_manager', 'sales_executive', 'business_head', 'partner')
+             WHERE role IN ('inside_sales_rep', 'asm', 'sales_head', 'sales_manager', 'sales_executive', 'business_head', 'partner',
+                            -- 22 Dec 2026: a Trontek sales executive (login-less users row) can be credited too.
+                            'trontek_executive')
                AND is_active IS DISTINCT FROM false
              ORDER BY name ASC
         `),

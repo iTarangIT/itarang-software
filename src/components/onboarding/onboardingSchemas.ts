@@ -1,4 +1,3 @@
-import { companyName } from "@/lib/trontek/companyChoice";
 import { usesManualAgreement } from "@/lib/dealer/dealer-capabilities";
 import { checkCustomerGstin, GSTIN_CHECK_MESSAGE } from "@/lib/leads/gstin";
 import { DealerOnboardingState } from "./onboardingTypes";
@@ -63,8 +62,6 @@ export function validateStep(
   state: DealerOnboardingState
 ): Record<string, string> {
   const errors: Record<string, string> = {};
-  const isTrontek = state.company.onboardingCompany === "trontek";
-  const firm = companyName(state.company.onboardingCompany);
 
   if (state.step === 1) {
     if (!state.company.companyName.trim()) {
@@ -422,12 +419,11 @@ export function validateStep(
       };
 
       // ID 66: a salesperson picked from the list, stored as a user id.
-      // E-410: a Trontek application has a Trontek executive instead.
-      if (!sm.userId?.trim() && !isTrontek) {
+      if (!sm.userId?.trim()) {
         errors.salesManager_name = "Select the salesperson";
       }
 
-      if (!isTrontek) {
+      {
         const msg = validateAge(sm.age);
         if (msg) errors.salesManager_age = msg.replace("Age", "Sales manager age");
       }
@@ -473,37 +469,37 @@ export function validateStep(
 
     // iTarang Signatory 1 — always required
     if (!state.agreement.itarangSignatory1.name.trim()) {
-      errors.itarangSignatory1_name = `${firm} signatory 1 name is required`;
+      errors.itarangSignatory1_name = "iTarang signatory 1 name is required";
     }
 
     if (!state.agreement.itarangSignatory1.designation.trim()) {
       errors.itarangSignatory1_designation =
-        `${firm} signatory 1 designation is required`;
+        "iTarang signatory 1 designation is required";
     }
 
     if (!state.agreement.itarangSignatory1.email.trim()) {
-      errors.itarangSignatory1_email = `${firm} signatory 1 email is required`;
+      errors.itarangSignatory1_email = "iTarang signatory 1 email is required";
     } else if (!EMAIL_REGEX.test(state.agreement.itarangSignatory1.email.trim())) {
       errors.itarangSignatory1_email =
-        `Enter a valid ${firm} signatory 1 email`;
+        "Enter a valid iTarang signatory 1 email";
     }
 
     if (!state.agreement.itarangSignatory1.mobile.trim()) {
       errors.itarangSignatory1_mobile =
-        `${firm} signatory 1 mobile is required`;
+        "iTarang signatory 1 mobile is required";
     } else if (!PHONE_REGEX.test(state.agreement.itarangSignatory1.mobile.trim())) {
       errors.itarangSignatory1_mobile =
-        `Enter a valid ${firm} signatory 1 mobile`;
+        "Enter a valid iTarang signatory 1 mobile";
     }
 
     if (!state.agreement.itarangSignatory1.signingMethod) {
       errors.itarangSignatory1_signingMethod =
-        `${firm} signatory 1 signing method is required`;
+        "iTarang signatory 1 signing method is required";
     }
 
     {
       const msg = validateAge((state.agreement.itarangSignatory1 as any).age);
-      if (msg) errors.itarangSignatory1_age = msg.replace("Age", `${firm} signatory 1 age`);
+      if (msg) errors.itarangSignatory1_age = msg.replace("Age", "iTarang signatory 1 age");
     }
 
     // Sales Manager — required when the agreement step is active (finance = yes).
@@ -517,13 +513,12 @@ export function validateStep(
       };
 
       // ID 66: a salesperson picked from the list, stored as a user id.
-      // E-410: a Trontek application has a Trontek executive instead.
-      if (!sm.userId?.trim() && !isTrontek) {
+      if (!sm.userId?.trim()) {
         errors.salesManager_name = "Select the salesperson";
       }
 
       const ageMsg = validateAge(sm.age);
-      if (ageMsg && !isTrontek) errors.salesManager_age = ageMsg.replace("Age", "Sales manager age");
+      if (ageMsg) errors.salesManager_age = ageMsg.replace("Age", "Sales manager age");
     }
 
     // iTarang Signatory 2 — OPTIONAL
@@ -535,33 +530,33 @@ export function validateStep(
     if (s2HasData) {
       if (!s2.name.trim()) {
         errors.itarangSignatory2_name =
-          `${firm} signatory 2 name is required`;
+          "iTarang signatory 2 name is required";
       }
       if (!s2.designation.trim()) {
         errors.itarangSignatory2_designation =
-          `${firm} signatory 2 designation is required`;
+          "iTarang signatory 2 designation is required";
       }
       if (!s2.email.trim()) {
         errors.itarangSignatory2_email =
-          `${firm} signatory 2 email is required`;
+          "iTarang signatory 2 email is required";
       } else if (!EMAIL_REGEX.test(s2.email.trim())) {
         errors.itarangSignatory2_email =
-          `Enter a valid ${firm} signatory 2 email`;
+          "Enter a valid iTarang signatory 2 email";
       }
       if (!s2.mobile.trim()) {
         errors.itarangSignatory2_mobile =
-          `${firm} signatory 2 mobile is required`;
+          "iTarang signatory 2 mobile is required";
       } else if (!PHONE_REGEX.test(s2.mobile.trim())) {
         errors.itarangSignatory2_mobile =
-          `Enter a valid ${firm} signatory 2 mobile`;
+          "Enter a valid iTarang signatory 2 mobile";
       }
       if (!s2.signingMethod) {
         errors.itarangSignatory2_signingMethod =
-          `${firm} signatory 2 signing method is required`;
+          "iTarang signatory 2 signing method is required";
       }
       {
         const msg = validateAge((s2 as any).age);
-        if (msg) errors.itarangSignatory2_age = msg.replace("Age", `${firm} signatory 2 age`);
+        if (msg) errors.itarangSignatory2_age = msg.replace("Age", "iTarang signatory 2 age");
       }
     }
 

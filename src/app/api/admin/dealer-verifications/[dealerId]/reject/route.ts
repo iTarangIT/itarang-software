@@ -8,7 +8,7 @@ import {
 import { eq } from "drizzle-orm";
 import { sendDealerRejectionNotificationEmail } from "@/lib/email/sendDealerRejectionNotificationEmail";
 import { getDealerNotificationRecipients } from "@/lib/email/dealer-notification-recipients";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { onOnboardingRejected } from "@/lib/onboarding/leadMatch";
 import { notifyOnboardingDecision } from "@/lib/notifications/events";
 import {
@@ -27,7 +27,7 @@ function cleanString(value: unknown) {
 }
 
 export async function POST(req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

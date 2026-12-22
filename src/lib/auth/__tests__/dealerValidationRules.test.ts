@@ -40,7 +40,8 @@ describe("Dealer Validation readers (ID 166 item 11, 18 Oct)", () => {
 
     it("the owner roles are the account-owner roles except the ASM and ISR (17 Nov; sales_head reads all anyway)", () => {
         expect([...DEALER_VALIDATION_OWNER_ROLES].sort()).toEqual(
-            ASSIGNABLE_OWNER_ROLES.filter((r) => !["sales_head", "asm", "inside_sales_rep"].includes(r)).sort(),
+            // trontek_executive has no login, so never reads a page.
+            ASSIGNABLE_OWNER_ROLES.filter((r) => !["sales_head", "asm", "inside_sales_rep", "trontek_executive"].includes(r)).sort(),
         );
     });
 

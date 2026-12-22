@@ -21,8 +21,7 @@ import { backOfficeMayReachLead } from "@/lib/auth/requireLeadAccess";
 import { maskAadhaarDeep } from "@/lib/kyc/aadhaarMask";
 import { maskPanDeep } from "@/lib/kyc/panMask";
 import { viewerFileLink } from "@/lib/storage/fileAccess";
-import { trontekDealerViewOnly } from "@/lib/trontek/accessRules";
-import { TRONTEK_KYC_VIEW_ONLY, trontekAccountsOf, trontekCustomerFiles, trontekKycViewOnly } from "@/lib/trontek/leads";
+import { trontekCreditedLeads, trontekCustomerFiles } from "@/lib/trontek/leads";
 
 const ADMIN_ROLES = ["admin", "ceo", "business_head", "sales_head", "sales_manager", "sales_executive"] as const;
 const REVIEW_OUTCOMES = ["verified", "rejected", "request_additional"] as const;
@@ -464,9 +463,10 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    // "Trontek KYC" tab: every Trontek customer file, whatever its state, found by
-    // its own query so the newest iTarang documents can't crowd it out. The
-    // other tabs are iTarang's customers only.
+    // "Trontek KYC" tab: the files credited to a Trontek sales executive, whatever
+    // their state, found by their own query so newer files can't crowd them out.
+    // 22 Dec 2026: they are iTarang files like any other, so the other tabs show
+    // them too, and the Sales Head and CEO act on them as usual.
     const trontekTab = searchParams.get("status") === "trontek";
     const filter: ReviewFilter = trontekTab ? "all" : parseReviewFilter(searchParams.get("status"));
     const only = trontekTab ? (await trontekCustomerFiles({ kind: "all" })).map((f) => f.leadId) : undefined;
@@ -628,7 +628,7 @@ export async function GET(req: NextRequest) {
     }
 
     const coBorrowerLeadIds = new Set(coBorrowerRows.map((row) => row.lead_id));
-    const trontekDealers = await trontekAccountsOf(leadRows.map((row) => row.dealer_id));
+    const trontekFiles = await trontekCreditedLeads(leadRows.map((row) => row.id));
 
     // The case's queue dates, latest row per lead, for the date filter and
     // the card. Fetched for the leads on this list only.
@@ -666,8 +666,7 @@ export async function GET(req: NextRequest) {
           owner_name: ownerName,
           dealer_name: dealerName,
           dealer_id: lead.dealer_id ?? null,
-          trontek: trontekDealers.has(lead.dealer_id ?? ""),
-          view_only: trontekDealers.has(lead.dealer_id ?? "") && trontekDealerViewOnly(admin.role),
+          trontek: trontekFiles.has(lead.id),
           city: lead.city ?? null,
           submitted_at: qd?.submitted_at ?? null,
           reviewed_at: qd?.reviewed_at ?? null,
@@ -688,7 +687,7 @@ export async function GET(req: NextRequest) {
         };
       })
       .filter((lead) => {
-        if (lead.trontek !== trontekTab) return false;
+
         if (dealerFilter && lead.dealer_id !== dealerFilter) return false;
         if (cityFilter && (lead.city ?? "").trim().toLowerCase() !== cityFilter) return false;
         if (fromFilter && (!lead.case_day || lead.case_day < fromFilter)) return false;
@@ -798,12 +797,7 @@ export async function POST(req: NextRequest) {
         { status: 403 },
       );
     }
-    if (await trontekKycViewOnly(admin.role, leadId)) {
-      return NextResponse.json(
-        { success: false, error: { message: TRONTEK_KYC_VIEW_ONLY } },
-        { status: 403 },
-      );
-    }
+
 
     const [primaryDocumentRows, coBorrowerDocumentRows] = await Promise.all([
       db

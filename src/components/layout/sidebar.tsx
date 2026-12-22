@@ -776,10 +776,11 @@ const TRONTEK_MENU = [
     section: "TRONTEK",
     items: [
       { id: "trontek-team", label: "My team", icon: UserPlus, href: "/trontek", exact: true },
-      { id: "trontek-verification", label: "Dealer verification", icon: ShieldCheck, href: "/trontek/verification" },
+      { id: "trontek-performance", label: "Performance", icon: TrendingUp, href: "/trontek/performance" },
+      // 22 Dec 2026: view only. iTarang's Sales Head and CEO verify and decide.
+      { id: "trontek-verification", label: "Dealers", icon: ShieldCheck, href: "/trontek/verification" },
       { id: "trontek-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/trontek/customer-kyc" },
       { id: "trontek-whatsapp", label: "WhatsApp", icon: MessageSquare, href: "/trontek/whatsapp" },
-      { id: "trontek-kyc-automation", label: "KYC automation", icon: ShieldCheck, href: "/trontek/kyc-automation" },
     ],
   },
 ];

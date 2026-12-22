@@ -1,14 +1,16 @@
 ---
 name: trontek-partner
-description: Business rules, data model, access rules, metrics and build order for the Trontek partner module in the iTarang CRM. Use whenever work touches Trontek as a sales partner - Trontek manager or management logins, tagging dealers to Trontek sales executives, referral codes / WhatsApp links / QR (e.g. TRN-HD01), the Trontek dashboard, Amazon voucher incentives, the Trontek master-data Excel template or bulk upload, or the iTarang/Trontek company choice in dealer onboarding - even if the user only says "the partner dashboard", "manager wise dealers" or "executive code". Not for Trontek as a battery vendor, expense or lost-to-competitor label.
+description: Business rules, data model, access rules, metrics and build order for the Trontek partner module in the iTarang CRM. Use whenever work touches Trontek as a sales partner - Trontek manager or management logins, crediting dealers or customer KYC files to Trontek sales executives, the Trontek team page, the Trontek performance counts, their WhatsApp numbers, Amazon voucher incentives, the Trontek master-data Excel template or bulk upload - even if the user only says "the partner dashboard", "manager wise dealers", "executive code" or "Trontek salesperson". Not for Trontek as a battery vendor, expense or lost-to-competitor label.
 ---
 
 # Trontek partner module
 
-Trontek's field sales team brings dealers into the CRM and earns Amazon vouchers for it.
-Trontek's own sales managers verify those dealers, using iTarang's process. The module
-answers one question reliably: **which Trontek executive, and so which manager, gets credit
-for this dealer and every financing file that follows?** The iTarang flow must not change.
+Trontek's field sales executives bring dealers and customer files into iTarang's CRM and
+earn Amazon vouchers for it. Since 22 Dec 2026 **Trontek is a sales team inside iTarang's
+flow, not a second company**: dealer onboarding, dealer verification, customer KYC, lenders
+and wording are iTarang's, unchanged. The module answers one question reliably: **which
+Trontek executive, and so which manager, gets credit for this dealer and every customer
+file that follows?**
 
 Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing files.
 
@@ -16,94 +18,89 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 
 - `references/requirements.md` - the business brief in full: master-data columns,
   dashboard columns, incentives, deliverables. Read before building any of those.
-- `references/crm-map.md` - what already exists in this codebase, where to hook in, and
-  traps. Read before writing code; re-check the names, since code moves.
+- `references/crm-map.md` - what exists in this codebase, where it hooks in, and traps.
+  Read before writing code; re-check the names, since code moves.
 
-## Settled (brief, then the user's decisions of 21 Dec 2026, which win)
+## Settled (the user's decisions; 22 Dec 2026 replaces the 21 Dec "separate company" model)
 
-1. **Logins are for Trontek managers and management only.** Executives are records under a
-   manager; the database refuses to give one a login.
-2. **A manager sees only their own team; management sees every manager.**
-3. **The Trontek sales manager verifies and approves their own team's dealers**, with the same
-   screens and steps as iTarang's verification. iTarang dealers stay with iTarang.
-4. **Dealers onboard through the existing WhatsApp tool and web wizard**, not a second flow.
-   Web step 1 asks iTarang or Trontek, with iTarang preselected.
-5. **Each executive has a unique code and personal links** that set the chain.
-6. **Inside sales can assign or correct the mapping**, with a reason.
-7. **A dealer already with iTarang may also join Trontek**, as a separate account with a
-   different login ID. A file belongs to the company of the account that created it.
-8. **Trontek has its own lenders.** Neither company's dealers see the other's lenders.
-9. **Disbursement Value** is the CRM's existing `COALESCE(disbursement_amount, loan_amount)`.
-10. **Dealer and customer mobiles are shown in full** to Trontek managers.
-11. **Vouchers are sent by hand at first**; the CRM calculates entitlement and tracks payout.
-12. **Customer KYC of a Trontek dealer's customer goes to that dealer's Trontek manager and to
-    management**, who review it with iTarang's screens at `/trontek/customer-kyc`. Loan steps after
-    KYC stay with iTarang.
-13. **A Trontek manager gives an executive WhatsApp access by phone number** (no login). They get
-    iTarang's salesperson menu, limited to Trontek: onboard dealers, and do customer KYC for
-    their own approved dealers, or any other approved Trontek dealer by mobile ("Other dealer"; the
-    file stays with that dealer's executive and manager). Never iTarang House, its dealer check, or
-    an iTarang dealer.
-14. **An executive may also send a customer with no dealer** (E-412). The file belongs to the one
-    "Trontek (Direct)" account (`ACC-TRONTEK-HOUSE`), and `partner_leads` says who sent it, which
-    decides the reviewing manager. To find a file's executive use `leadExecutive()` in
-    `src/lib/trontek/direct.ts`, never `partner_applications.executive_id` alone.
+1. **Executives have no CRM login.** Each has a login-less `users` row with the **same id**
+   as their `partner_members` row, role `trontek_executive`, placeholder email
+   `exec-<id>@no-login.trontek.invalid` and no Supabase auth user (`executiveUser.ts`). The
+   database still refuses `partner_members.user_id` on an executive; do not try.
+2. **Logins are for Trontek managers and management only, and they only view.** A manager
+   sees their own team; management sees every manager. They act on nothing: no approve,
+   verify, KYC decision or lender step.
+3. **iTarang's Sales Head (and CEO) do everything**, for Trontek's dealers and files too:
+   dealer validation, approval, customer KYC review and sending to the lender.
+4. **One owner list.** At dealer validation the Sales Head picks the salesperson from one
+   list that includes active Trontek executives (`listSalespeople`, label "Trontek"). That
+   writes `salesperson_user_id`; on approval the account owner becomes that executive
+   (`onApproval.ts ownerToTrontekExecutive`). The lead step can credit an executive too.
+5. **Executives work on WhatsApp only.** Their number is an iTarang operator whose
+   `whatsapp_operators.user_id` is their executive id, so they get iTarang's salesperson
+   menu unchanged: onboard dealers, customer KYC for the dealers they own, "Other dealer",
+   iTarang House when there is no dealer.
+6. **A customer file an executive's number sends is credited to them** (`partner_leads`,
+   first credit stands, `creditLeadToExecutive`). Otherwise a file is credited through its
+   dealer's owner when that owner is an executive.
+7. **Disbursement Value** is the CRM's existing `COALESCE(disbursement_amount, loan_amount)`.
+8. **Targets, revenue and vouchers: later phase.** The performance page shows counts only.
+9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
+   Finance" / "Submit to Trontek" wording, no Trontek KYC automation.** All removed on 22 Dec.
 
-## Design rules (recommendations, not in the brief)
+## Credit, in one place
 
-- **No tag means iTarang.** Existing dealers then need no backfill.
-- **First valid code wins.** A later code is logged but does not move the dealer.
-  Otherwise two executives can claim the same dealer.
-- **Resolve codes on the server** and ignore unknown or inactive ones without blocking the
-  dealer. Flag them for inside sales. Never trust a company or executive id from the browser.
-- **Keep change history** on mappings and reporting lines (old, new, who, when, why).
-  Incentives are money, so past credit must be explainable after an executive moves.
-- **Keep attribution separate from the iTarang salesperson.** The Trontek executive goes in
-  the partner tables, never in `salesperson_user_id`, which means an iTarang user.
-- **Scope every query on the server from the logged-in user's own partner record.** A
-  manager id in the URL is a filter within that scope, never the scope itself.
-- **Identity papers:** a manager sees them for their own team's dealers only, because they verify
-  them, and for those dealers' customers, because they review their KYC. Never anyone else's.
+- Dealer onboarding -> `applications.ts creditedDealerExecutive()`: `salesperson_user_id`,
+  else the executive whose number started it (`onboarding_operator_id` ->
+  `whatsapp_operators.user_id`), else a 21 Dec-era `partner_applications.executive_id`.
+- Customer file -> `leads.ts creditedExecutive()`: `partner_leads`, else the dealer
+  account's owner if that owner is an executive, else a 21 Dec-era tagged account.
+- A manager's view = credit IN their current executives (`trontekScopeFor`). Never take a
+  manager or executive id from the request as the scope.
+
+## Design rules
+
+- **Keep iTarang's flow untouched.** A change that makes an iTarang dealer or file behave
+  differently is a bug. Trontek only adds credit and view-only pages.
+- **View only is enforced on the server.** Trontek roles are held to the allow-list in
+  `accessRules.ts` (middleware); KYC actions use `requireKycReviewerForLead`, which refuses
+  them (a contract test checks every `/api/admin/kyc/[leadId]` handler). A new Trontek page
+  or API must be added to the allow-list and narrow with `trontekScopeFor()`.
+- **IDs are masked for Trontek logins** (they do not verify); dealer and customer
+  mobiles may show.
+- **Keep change history** on reporting lines (`partner_member_managers`) and owners
+  (`account_owner_history`). Past results stay with the old manager.
 - **Make the partner a row, not a hard-coded word**, so a second partner needs no rebuild.
+- **Additive only.** The 21 Dec tables (`partner_applications`, `partner_lenders`,
+  `partner_dealer_hints`) stay; they are read only for old credit.
 
-Tables: `drizzle/E-410_trontek_partner.sql` (`src/lib/db/schema-trontek.ts`). Code:
-`src/lib/trontek/`. Read the tables only behind `hasTrontekTables()`, and `partner_operators` (E-411,
-WhatsApp salespersons) behind `hasTrontekWhatsapp()`, and `partner_leads` (E-412) behind
-`hasTrontekDirect()`. Trontek logins are held to an
-allow-list in `accessRules.ts`, enforced by middleware for pages and APIs: a new Trontek page or API
-must be added there, and must still narrow to the caller's team with `trontekScopeFor()`.
+Tables: `drizzle/E-410_trontek_partner.sql`, `E-411` (WhatsApp), `E-412` (`partner_leads`);
+schema in `src/lib/db/schema-trontek.ts`. Code: `src/lib/trontek/`. Read the tables only
+behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 
 ## Open decisions
-
-Assumptions are in use now but unconfirmed. Update this list when one is answered.
 
 | Question | Status |
 |---|---|
 | Incentive slabs: how much, for which event? | Waiting. Do not invent amounts |
-| Which lenders are Trontek's? | Waiting |
-| Which agreement do Trontek dealers sign? | Decided 2026-12-21: the same one as iTarang dealers, counter-signed by Trontek signatories. A Trontek manager or management may skip it with Direct Approve on the dealer review |
-| "Dealers Activated" | Assumed: at least one file entered KYC review |
+| "Dealers Activated" | Assumed: at least one customer file sent for KYC |
 | Executive changes manager | Assumed: past results stay with the old manager |
-| Who adds sales managers? | Decided 2026-12-21: Trontek management (or iTarang) on `/trontek`, as many as needed; the login is created in the same step (`src/lib/trontek/logins.ts`). Management logins stay with iTarang |
-| Can iTarang staff still review Trontek customers' KYC? | Decided 2026-12-21: view only. Action routes under `/api/admin/kyc/[leadId]` use `requireKycReviewerForLead` (a contract test checks it). Assumed: the CEO keeps the actions, as for dealers; loan-stage and Other/Self Finance decisions stay with iTarang |
-| Does iTarang's KYC auto-approval timer apply to Trontek customers? | Decided 2026-12-21: no. Trontek has its own (`src/lib/trontek/kycAutomation.ts`, `/trontek/kyc-automation`): management sets the default, each manager may set their own team's. Off until switched on |
+| Who adds sales managers? | Decided 21 Dec: Trontek management (or iTarang) on `/trontek`; the login is created in the same step (`logins.ts`) |
+| Existing executives in production | `scripts/_trontek-executive-users.mjs` creates their users rows; dry run by default, needs the user's yes to `--apply` |
 | Distributor | Assumed: a label, not a reporting level |
 | Does an incentive reverse if a file is later cancelled? | Open |
 
 ## Build order
 
-1. **Tables, roles, access lock** - built.
-2. **Team setup, Excel template, upload, logins** (`/admin/trontek`) - built.
-3. **Onboarding (web, WhatsApp) and verification by the Trontek manager.**
-4. **Trontek lenders**, filtered both ways.
-5. **Dashboard and incentive ledger.** Until slabs arrive show "slabs pending", not zero.
+1. Tables, roles, access lock - built.
+2. Team setup, Excel template, upload, logins, WhatsApp numbers - built.
+3. Same flow as iTarang, credit, view-only pages (22 Dec) - built.
+4. Performance counts per executive and manager, date filter, CSV (`/trontek/performance`) - built.
+5. Targets, revenue, incentive ledger. Until slabs arrive show "slabs pending", not zero.
 
 ## Before calling a step done
 
-- An iTarang dealer onboards exactly as before, on web and WhatsApp.
-- A dealer who sends the code twice, uses two codes, or starts on both web and WhatsApp
-  still ends as one dealer with one attribution.
-- Manager totals equal the sum of their executives plus "executive not known", and
-  management totals equal the sum of managers.
-- Changing a manager, executive or dealer id in a request returns no other team's data.
+- An iTarang dealer and customer file go through exactly as before, on web and WhatsApp.
+- A Trontek manager's login gets 403/404 on every action and on another team's data.
+- Manager totals equal the sum of their executives, and management totals the sum of managers.
 - `npm run type-check`, `npm run lint` and `npm test` results are reported as they are.

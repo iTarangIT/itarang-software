@@ -117,7 +117,6 @@ type StoreActions = {
     field: string,
     value: any
   ) => void;
-  chooseCompany: (company: CompanyStepData["onboardingCompany"], code?: string) => void;
   hydrateFromApplication: (app: unknown, documents: unknown) => void;
   setErrors: (errors: Record<string, string>) => void;
   clearError: (key: string) => void;
@@ -231,9 +230,6 @@ const initialState: DealerOnboardingState = {
   draftApplicationId: null,
 
   company: {
-    onboardingCompany: "itarang",
-    executiveCode: "",
-    executiveName: "",
     companyName: "",
     companyAddress: "",
     companyType: "",
@@ -382,8 +378,6 @@ function buildSavePayload(state: DealerOnboardingState) {
       state.draftApplicationId ?? state.internalApplicationId ?? undefined,
     draftStep: state.step,
     dealerCode: state.dealerId || undefined,
-    onboardingCompany: c.onboardingCompany,
-    executiveCode: c.executiveCode,
     companyName: c.companyName,
     companyType: c.companyType,
     dealerType: c.dealerType,
@@ -431,9 +425,6 @@ function partializeOnboarding(state: DealerOnboardingState & StoreActions) {
     internalApplicationId: state.internalApplicationId,
     draftApplicationId: state.draftApplicationId,
     company: {
-      onboardingCompany: state.company.onboardingCompany,
-      executiveCode: state.company.executiveCode,
-      executiveName: state.company.executiveName,
       companyName: state.company.companyName,
       companyAddress: state.company.companyAddress,
       companyType: state.company.companyType,
@@ -604,24 +595,6 @@ export const useOnboardingStore = create<DealerOnboardingState & StoreActions>()
       lastSavedAt: new Date().toISOString(),
     })),
 
-  // E-410 — a Trontek application has no iTarang salesperson, and an iTarang
-  // one has no executive code, so each choice clears the other's answer.
-  chooseCompany: (onboardingCompany, code = "") =>
-    set((state) => ({
-      company: { ...state.company, onboardingCompany, executiveCode: code, executiveName: "" },
-      agreement: {
-        ...state.agreement,
-        ...(onboardingCompany === "trontek" && { salesManager: createInitialAgreementState().salesManager }),
-        // The counter-signers belong to the company, so a switch clears them.
-        ...(onboardingCompany !== state.company.onboardingCompany && {
-          itarangSignatory1: createInitialAgreementState().itarangSignatory1,
-          itarangSignatory2: createInitialAgreementState().itarangSignatory2,
-        }),
-      },
-      errors: {},
-      lastSavedAt: new Date().toISOString(),
-    })),
-
   // Pre-fill the wizard from an existing dealer_onboarding_applications row
   // (BRD §0.13). Used when an internal user opens the wizard for a converted
   // lead via /dealer-onboarding?applicationId=<id>. `app` is the raw API row,
@@ -684,22 +657,8 @@ export const useOnboardingStore = create<DealerOnboardingState & StoreActions>()
             aoaDocument: makeUploadItem("AoA"),
           };
 
-      // E-410 — `partner` is absent when the server cannot say (no E-410
-      // tables): the same draft then keeps what the dealer picked here.
-      const partner = a.partner as { code?: unknown; executiveName?: unknown } | null | undefined;
-      const chosen: Pick<CompanyStepData, "onboardingCompany" | "executiveCode" | "executiveName"> = partner
-        ? { onboardingCompany: "trontek", executiveCode: str(partner.code), executiveName: str(partner.executiveName) }
-        : partner === undefined && sameApplication
-          ? {
-              onboardingCompany: state.company.onboardingCompany,
-              executiveCode: state.company.executiveCode,
-              executiveName: state.company.executiveName,
-            }
-          : { onboardingCompany: "itarang", executiveCode: "", executiveName: "" };
-
       const company: CompanyStepData = {
         ...state.company,
-        ...chosen,
         ...(slots
           ? { gstCertificate: slots.gstCertificate, companyPanFile: slots.companyPanFile }
           : {}),

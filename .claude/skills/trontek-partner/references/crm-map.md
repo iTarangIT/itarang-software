@@ -1,79 +1,70 @@
 # Codebase map
 
-Checked on 2026-12-21. Confirm a name still exists before relying on it.
+Checked on 2026-12-22, after the change to "Trontek is a sales team inside iTarang's flow".
+Confirm a name still exists before relying on it.
 
-## Onboarding
+## Where Trontek hooks into iTarang's flow
 
 | What | Where |
 |---|---|
-| WhatsApp turn routing | `src/lib/whatsapp/orchestrator.ts`: `runTurn`, `getOrCreateSession` |
-| WhatsApp "what do you need?" step | same file: `onGreeting`, `onChooseFlow`, `askCompanyType` |
-| Operator-created WhatsApp drafts | `src/lib/whatsapp/operator-orchestrator.ts` |
-| Known-dealer lookup by phone | `src/lib/whatsapp/dealer-identity.ts` |
-| Web wizard | `src/app/dealer-onboarding/page.tsx`, `src/components/onboarding/` |
-| Web save / submit | `src/app/api/dealer-onboarding/save/route.ts`, `src/app/api/dealer/onboarding/submit/route.ts` |
-| Admin approval | `src/app/api/admin/dealer-verifications/[dealerId]/approve/route.ts` |
-| After approval | `src/lib/accounts/onApproval.ts`: natural place to carry attribution to the account |
-| Duplicate check | `src/lib/dealer/duplicate-check.ts` |
+| Executive's login-less users row (same id as partner_members) | `src/lib/trontek/executiveUser.ts`, called from `team.ts` and `editTeam.ts` |
+| Backfill of those rows for executives already in a database | `scripts/_trontek-executive-users.mjs` (dry run; `--apply` only with the user's yes) |
+| Owner list at dealer validation | `src/lib/onboarding/salesperson.ts` (`TRONTEK_EXECUTIVE_ROLE` added to `eligible`, not to `SALESPERSON_ROLES`) |
+| Lead step "who gets the credit" | `src/lib/onboarding/leadMatch.ts` `people` list includes `trontek_executive` |
+| Owner on approval | `src/lib/accounts/onApproval.ts` `ownerToTrontekExecutive` |
+| Assignable owners on Accounts | `src/app/api/admin/accounts/_lib.ts` `ASSIGNABLE_OWNER_ROLES` |
+| Kept out of iTarang staff pickers | `src/lib/users/staff-options.ts` `isStaffRole` excludes `trontek*` |
+| Executive's WhatsApp number | `whatsappTeam.ts allowWhatsapp` sets `whatsapp_operators.user_id` = executive id |
+| Customer file credit from WhatsApp | `operator-orchestrator.ts creditTrontekLead` -> `direct.ts creditLeadToExecutive` |
+| Credit rules | `applications.ts creditedDealerExecutive`, `leads.ts creditedExecutive` |
+| "Trontek KYC" tab and badge in iTarang's KYC queue | `src/app/api/admin/kyc-reviews/route.ts` (`trontekCreditedLeads`), a filter only |
 
-Applications are created in **four** places: web save, web submit, `orchestrator.ts` and
-`operator-orchestrator.ts`. Tag through one shared helper or some dealers will be missed.
+Everything else (web wizard, save/submit, approval, duplicate check, agreement, lenders,
+notifications, WhatsApp wording) is main's iTarang code. Keep it that way.
 
-**Reading the WhatsApp code:** a new sender gets a draft application in
-`getOrCreateSession`, before their text is interpreted. Detect the code in `runTurn` after the
-operator, salesperson and approved-dealer gates, so an existing dealer who sends a code still
-gets their menu. A new dealer with a valid code can skip "How can I help you?" and go
-straight to dealer onboarding.
+## Trontek logins (view only)
 
-## Access
+| Page | Data |
+|---|---|
+| `/trontek` | team: managers, executives, WhatsApp numbers (management edits; managers add to their own team) |
+| `/trontek/performance` | `performance.ts` + pure `performanceRollup.ts`; CSV at `/api/trontek/performance/export` |
+| `/trontek/verification` ("Dealers") | `dealers.ts trontekDealerRows`, stage words in `dealerList.ts` |
+| `/trontek/customer-kyc` (+ `[leadId]`) | `leads.ts trontekCustomerKycRows`; filters/CSV in `customerKycList.ts`; case shown with `CaseReview readOnly` |
+| `/trontek/whatsapp` | iTarang's console reads, narrowed by `whatsappConsole.ts` and `inTrontekScope` |
 
-- **Never give Trontek users the existing `partner` role.** It opens the directory of every
-  dealer and every customer's KYC (`src/lib/partner/directoryRules.ts`) and many admin pages.
-  `sales_manager` and `asm` are iTarang roles too. Add new ones, e.g. `trontek_management`
-  and `trontek_manager`.
-- `src/middleware.ts` ends in a **permissive default**: a page not listed there opens for any
-  signed-in role. Trontek roles need an allow-list, not a set of blocks.
-- Middleware does not role-check `/api/*`. Many API routes call `requireAuth()`, which proves
-  only that someone is signed in. Review them before a Trontek login exists.
-- A new role needs its home page in `roleDashboards` (`src/middleware.ts`) and in the login redirect
-  (`src/app/(auth)/login/actions.ts` and `login/page.tsx`).
-- ID masking: `src/lib/kyc/dealerIdMask.ts`.
-- `src/lib/users/team.ts` and `reportingLines.ts` hold manager/report links between **users**.
-  Executives have no login, so these cannot hold them. Copy the dated-history idea instead.
+- `accessRules.ts` is the allow-list the middleware enforces for pages and APIs. Never give
+  Trontek users the `partner` role (it opens every dealer and customer).
+- `/api/admin/kyc` is allowed for reads: `requireAdminAppUserForLead` lets a Trontek login
+  in only for its team's files; `requireKycReviewerForLead` (every action) refuses Trontek
+  roles. `src/lib/trontek/__tests__/kycGates.contract.test.ts` checks every handler.
+- `requireLeadAccess` / `fullIdsForLead` give Trontek masked IDs; `fileRules.ts` lets them
+  open their team's onboarding and customer papers, nothing else.
+- Dealer verification APIs are closed to Trontek logins (main's `requireSalesHead`).
 
 ## Metrics
 
-Start from `src/lib/admin/funnelCounts.ts`, so Trontek and admin screens agree. It keys
-dealers on `accounts.id` = `leads.dealer_id` and uses IST calendar days (`istRangeTz`,
-`istRangeNaive`). `approved_at` on applications has no time zone; loan columns do.
+Same definitions as `src/lib/admin/funnelCounts.ts`, IST days (`istRangeTz`, and
+`istRangeNaive` for the onboarding table's naive timestamps):
 
-| Column | Source |
+| Count | Source |
 |---|---|
-| Dealers Onboarded | `dealer_onboarding_applications.approved_at` (as in `funnelCounts.ts`) |
-| Files Submitted | distinct `lead_id` in `admin_verification_queue`, first entry (as in `funnelCounts.ts`, "KYC files shared") |
-| Files Disbursed | `loan_sanctions.disbursed_at` (as in `funnelCounts.ts`); count distinct `lead_id` |
-| Files Approved | proposal: distinct `lead_id` in `loan_sanctions`, not rejected, dated by `sanctioned_at` |
-| Disbursement Value | open decision 4: `loan_amount` or `disbursement_amount` |
+| Dealers sent in | `dealer_onboarding_applications.submitted_at` |
+| Dealers approved | `dealer_onboarding_applications.approved_at` |
+| Customer KYC files sent | first `admin_verification_queue` row per lead |
+| Loans disbursed | `loan_sanctions.disbursed_at`, distinct `lead_id` |
+| Disbursement Value (later) | `COALESCE(disbursement_amount, loan_amount)` |
 
-`loan_sanctions` also holds off-platform loans (`external_lender` set, `nbfc_id` NULL). Whether
-they count is settled: only files with a Trontek lender count. Check `status` values against real data before finalising "approved".
+## Tests
 
-## Duplicates
-
-The current check compares **GSTIN only**, at admin review and approval, and a dealer may
-onboard without a GSTIN. Trontek credit also needs normalised mobile and PAN, checked when the
-dealer is tagged. The same GSTIN at a different address is treated as a **branch**, so decide
-how a branch is credited rather than calling it a duplicate.
+- Unit (Vitest, no DB): `src/lib/trontek/__tests__/`.
+- Sample database (PGlite harness, kept outside the repo in the session scratchpad): the
+  22 Dec end-to-end test covers executive users, owner list, Sales Head approval and owner,
+  lead credit, customer credit, view-only gates, other-team refusal and counts.
 
 ## Other constraints
 
-- The web submit route **requires an iTarang salesperson** (active ISR, ASM or Sales Head).
-  A Trontek dealer still needs one, so set a default.
 - Follow the migration rules in `CLAUDE.md`: `npm run migration:next`, additive and
-  idempotent SQL, a checklist row, never `db:push` on a shared database.
-- Prefer new tables over new columns on shared tables. Drizzle names every column, so an
-  unapplied column breaks existing queries. `src/lib/accounts/tables.ts` shows the probe that
-  lets code run before a migration is applied.
-- Excel: `exceljs` is already a dependency.
-- "Trontek" already appears elsewhere as a component vendor and a competitor label
-  (expenses, lost reasons, call scoring). Those are unrelated, so do not rename or reuse them.
+  idempotent SQL, a checklist row, never `db:push` on a shared database. The 22 Dec change
+  needed no migration.
+- "Trontek" also appears as a component vendor and a competitor label (expenses, lost
+  reasons, call scoring). Those are unrelated; do not rename or reuse them.

@@ -2,25 +2,16 @@
  * E-411: a Trontek executive on WhatsApp. Their number is an E-214 operator (the
  * same menu iTarang's salespersons use) linked to their Trontek record. They have
  * no CRM login; the number is their sign-in.
+ *
+ * 22 Dec 2026: the number's whatsapp_operators.user_id is the executive's login-less
+ * users row (executiveUser.ts), so it gets iTarang's salesperson menu unchanged:
+ * their own dealers are the accounts the Sales Head made them owner of.
  */
-import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import {
-  dealerExtraNumbers,
-  dealerOnboardingApplications,
-  dealers,
-  partnerApplications,
-  partnerMembers,
-  partnerOperators,
-  partnerOrgs,
-  users,
-  whatsappOnboardingSessions,
-  whatsappOperators,
-} from "@/lib/db/schema";
-import { closedDealerCodes, type PushTargetDealer } from "@/lib/leads/dealerByMobile";
+import { partnerMembers, partnerOperators, partnerOrgs, whatsappOperators } from "@/lib/db/schema";
 import { resolveWhatsAppDealer } from "@/lib/whatsapp/dealer-identity";
 import { resolveSalesperson } from "@/lib/whatsapp/salesperson-identity";
-import { TRONTEK_DIRECT } from "./direct";
 import { hasTrontekWhatsapp } from "./tables";
 import { TeamError } from "./team";
 
@@ -92,7 +83,7 @@ export async function allowWhatsapp(p: { executiveId: string; mobile: string; by
     const now = new Date();
     const [mine] = await tx
       .update(whatsappOperators)
-      .set({ is_active: true, deactivated_at: null, deactivated_by: null, display_name: m.name, updated_at: now })
+      .set({ is_active: true, deactivated_at: null, deactivated_by: null, display_name: m.name, user_id: p.executiveId, updated_at: now })
       .where(
         and(
           eq(whatsappOperators.wa_phone, waPhone),
@@ -106,7 +97,9 @@ export async function allowWhatsapp(p: { executiveId: string; mobile: string; by
     if (!mine) {
       const [added] = await tx
         .insert(whatsappOperators)
-        .values({ wa_phone: waPhone, display_name: m.name, created_by: p.by, notes: "Trontek" })
+        // user_id: the executive's login-less users row (executiveUser.ts), so the number works
+        // like an iTarang salesperson's: their own dealers are the ones they own.
+        .values({ wa_phone: waPhone, display_name: m.name, user_id: p.executiveId, created_by: p.by, notes: "Trontek" })
         .onConflictDoNothing()
         .returning({ id: whatsappOperators.id });
       if (!added) throw new TeamError("This WhatsApp number is already used by another salesperson.", 409);
@@ -138,99 +131,3 @@ export async function stopWhatsapp(executiveId: string, by: string): Promise<voi
   if (await hasTrontekWhatsapp()) await switchOff(db, executiveId, by);
 }
 
-/** This executive's own approved dealers: the ones their customer KYC list shows. */
-export async function executiveDealers(executiveId: string): Promise<PushTargetDealer[]> {
-  return approvedDealers(eq(partnerApplications.executive_id, executiveId));
-}
-
-/**
- * Any approved dealer of the executive's company, by code or mobile ("Other
- * dealer"). Never an iTarang one. The file stays credited to that dealer's own
- * executive, so it goes to their manager.
- */
-export async function companyDealers(executiveId: string, by: { code: string } | { mobile: string }): Promise<PushTargetDealer[]> {
-  const digits = (column: SQLWrapper) => sql`right(regexp_replace(COALESCE(${column}, ''), '\\D', '', 'g'), 10)`;
-  let match: SQL | undefined;
-  if ("code" in by) match = eq(dealers.dealer_id, by.code);
-  else {
-    const ten = by.mobile.replace(/\D/g, "").slice(-10);
-    if (ten.length !== 10) return [];
-    // E-279 extra numbers; tolerate a database without the table.
-    const extra = await db
-      .select({ code: dealerExtraNumbers.dealer_code })
-      .from(dealerExtraNumbers)
-      .where(and(eq(dealerExtraNumbers.is_active, true), sql`${digits(dealerExtraNumbers.wa_phone)} = ${ten}`))
-      .catch(() => [] as { code: string }[]);
-    match = or(
-      sql`${digits(dealers.owner_phone)} = ${ten}`,
-      inArray(
-        dealers.dealer_id,
-        db
-          .select({ code: users.dealer_id })
-          .from(users)
-          .where(and(eq(users.role, "dealer"), eq(users.is_active, true), sql`${digits(users.phone)} = ${ten}`)),
-      ),
-      extra.length ? inArray(dealers.dealer_id, extra.map((e) => e.code)) : undefined,
-    );
-  }
-  return approvedDealers(
-    and(
-      match,
-      ne(dealers.dealer_id, TRONTEK_DIRECT),
-      inArray(
-        partnerApplications.org_id,
-        db.select({ id: partnerMembers.org_id }).from(partnerMembers).where(eq(partnerMembers.id, executiveId)),
-      ),
-    ),
-  );
-}
-
-async function approvedDealers(where: SQL | undefined): Promise<PushTargetDealer[]> {
-  const rows = await db
-    .select({ dealerId: dealers.dealer_id, name: dealers.company_name, financeEnabled: dealers.finance_enabled })
-    .from(partnerApplications)
-    .innerJoin(dealers, eq(dealers.dealer_id, partnerApplications.account_id))
-    .where(and(where, eq(dealers.onboarding_status, "active")))
-    .orderBy(asc(dealers.company_name));
-  const closed = await closedDealerCodes(rows.map((r) => r.dealerId ?? ""));
-  return rows.flatMap((r) =>
-    r.dealerId && !closed.has(r.dealerId)
-      ? [{ dealerId: r.dealerId, name: r.name, financeEnabled: Boolean(r.financeEnabled) }]
-      : [],
-  );
-}
-
-/**
- * Is this dealer's WhatsApp number already in use with iTarang (an active dealer,
- * or an application sent in)? Their chat must then stay on the iTarang side.
- */
-export async function numberIsWithItarang(waPhone: string, trontekDealerCode?: string): Promise<boolean> {
-  const dealer = await resolveWhatsAppDealer(waPhone);
-  if (dealer && dealer.dealerCode !== trontekDealerCode) return true;
-  const [sent] = await db
-    .select({ id: dealerOnboardingApplications.id })
-    .from(whatsappOnboardingSessions)
-    .innerJoin(dealerOnboardingApplications, eq(dealerOnboardingApplications.id, whatsappOnboardingSessions.application_id))
-    .leftJoin(partnerApplications, eq(partnerApplications.application_id, dealerOnboardingApplications.id))
-    .where(
-      and(
-        eq(whatsappOnboardingSessions.wa_phone, waPhone),
-        ne(whatsappOnboardingSessions.session_kind, "operator_file"),
-        ne(dealerOnboardingApplications.onboarding_status, "draft"),
-        isNull(partnerApplications.application_id),
-      ),
-    )
-    .limit(1);
-  return !!sent;
-}
-
-/** Their dealer's CRM login, recorded as the uploader of a file started for that dealer. */
-export async function dealerLoginId(dealerCode: string): Promise<string | null> {
-  const [u] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.dealer_id, dealerCode), eq(users.role, "dealer"), eq(users.is_active, true)))
-    .orderBy(asc(users.created_at))
-    .limit(1);
-  return u?.id ?? null;
-}
