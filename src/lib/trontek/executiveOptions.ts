@@ -104,3 +104,29 @@ export async function executiveContacts(ids: Array<string | null | undefined>): 
   }
   return out;
 }
+
+/**
+ * For ASM pickers (22 Dec 2026): which of these ASM user ids are Trontek
+ * executives (they have an ASM login), and the active executives who have no
+ * login yet (shown, but a lead cannot be given to them).
+ */
+export async function trontekAsmOptions(asmIds: string[]): Promise<{
+  trontekIds: Set<string>;
+  withoutLogin: Array<{ user_id: string; name: string; email: string; role: string }>;
+}> {
+  if (!(await hasTrontekTables())) return { trontekIds: new Set(), withoutLogin: [] };
+  const rows = rowsOf<{ id: string; name: string; role: string | null }>(
+    await db.execute(sql`
+      SELECT m.id::text AS id, m.full_name AS name, u.role
+        FROM partner_members m LEFT JOIN users u ON u.id = m.id
+       WHERE m.kind = 'executive' AND m.is_active = TRUE
+    `),
+  );
+  const asm = new Set(asmIds);
+  return {
+    trontekIds: new Set(rows.filter((r) => asm.has(r.id)).map((r) => r.id)),
+    withoutLogin: rows
+      .filter((r) => (r.role ?? ROLE).toLowerCase() === ROLE)
+      .map((r) => ({ user_id: r.id, name: r.name, email: "", role: ROLE })),
+  };
+}

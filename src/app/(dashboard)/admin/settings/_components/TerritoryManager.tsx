@@ -113,6 +113,7 @@ export function TerritoryManager({
                         {asms.map((a) => (
                             <option key={a.user_id} value={a.user_id}>
                                 {a.name ?? a.email}
+                                {a.trontek ? " (Trontek)" : ""}
                             </option>
                         ))}
                     </select>

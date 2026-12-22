@@ -27,6 +27,7 @@ import { InterestChip } from "@/app/(dashboard)/inside-sales/_components/Interes
 import type { LeadStatus } from "@/lib/lifecycle/transitions";
 import { VISIT_OUTCOME_LABELS, type VisitOutcome } from "@/lib/asm/types";
 import type { UserOption } from "@/lib/admin/types";
+import { userOptionRole } from "@/lib/admin/userOptionLabel";
 import { LEAD_ASSIGNEE_ROLES, type LeadsCapabilities } from "@/lib/leads/access";
 import {
     INTENT_BUCKET_LABEL,
@@ -155,7 +156,7 @@ export function LeadDrawer({ lead, caps, onClose, onDone }: Props) {
         enabled: open && caps.canBulkAct,
         queryFn: async () => {
             const res = await fetch(
-                `/api/admin/users?roles=${encodeURIComponent(assigneeRoles)}`,
+                `/api/admin/users?roles=${encodeURIComponent(assigneeRoles)}&trontek=all`,
                 { cache: "no-store" },
             );
             if (!res.ok) throw new Error("Failed to load users");
@@ -523,9 +524,9 @@ export function LeadDrawer({ lead, caps, onClose, onDone }: Props) {
                                                 : "Select a user…"}
                                         </option>
                                         {userOptions.map((u) => (
-                                            <option key={u.user_id} value={u.user_id}>
+                                            <option key={u.user_id} value={u.user_id} disabled={u.noLogin}>
                                                 {u.name ?? u.email}
-                                                {u.role ? ` · ${pretty(u.role)}` : ""}
+                                                {u.role ? ` · ${u.trontek ? userOptionRole(u) : pretty(u.role)}` : ""}
                                             </option>
                                         ))}
                                     </select>
