@@ -1,3 +1,5 @@
+import { onboardedByMany, onboardedByWords } from "@/lib/onboarding/onboardedBy";
+import { executiveContacts, isPlaceholderEmail } from "@/lib/trontek/executiveOptions";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db/index";
 import {
@@ -200,6 +202,15 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     ]);
 
     const row = application[0];
+    // 22 Dec 2026: who onboarded it on WhatsApp, shown while no salesperson is set.
+    const by = row?.onboarding_operator_id
+      ? (await onboardedByMany([String(row.onboarding_operator_id)])).get(String(row.onboarding_operator_id))
+      : undefined;
+    // A Trontek executive picked before their real details were copied: show them, not the placeholder.
+    const ec =
+      row?.salesperson_user_id && (isPlaceholderEmail(row.sales_manager_email) || !row.sales_manager_mobile)
+        ? (await executiveContacts([String(row.salesperson_user_id)])).get(String(row.salesperson_user_id))
+        : undefined;
 
     if (!row) {
       return NextResponse.json(
@@ -442,10 +453,13 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 
         // Sales manager — prefer structured columns; fall back to snapshot
         salesManagerName: row.sales_manager_name || salesManagerSnapshot?.name || "",
-        salesManagerEmail: row.sales_manager_email || salesManagerSnapshot?.email || "",
-        salesManagerMobile: row.sales_manager_mobile || salesManagerSnapshot?.mobile || "",
+        salesManagerEmail: ec ? ec.email : row.sales_manager_email || salesManagerSnapshot?.email || "",
+        salesManagerMobile: (ec && !row.sales_manager_mobile ? ec.mobile : row.sales_manager_mobile) || salesManagerSnapshot?.mobile || "",
         // ID 66 — null until someone picks; approval is blocked while null.
         salespersonUserId: row.salesperson_user_id ?? null,
+        onboardedBy: by
+          ? { name: by.name, mobile: by.mobile, detail: onboardedByWords(by), userId: by.userId }
+          : null,
 
         // ✅ NEW — agreement language preference
         agreementLanguage: row.agreement_language,

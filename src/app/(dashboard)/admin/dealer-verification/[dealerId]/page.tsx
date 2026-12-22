@@ -188,6 +188,8 @@ type DealerReviewData = {
   salesManagerMobile?: string;
   /** ID 66 (E-321) — users.id of the salesperson; approval is blocked while empty. */
   salespersonUserId?: string | null;
+  /** 22 Dec 2026: the WhatsApp salesperson (e.g. a Trontek executive) who onboarded it. */
+  onboardedBy?: { name: string; mobile: string; detail: string; userId: string | null } | null;
   partners?: OwnershipPerson[];
   directors?: OwnershipPerson[];
   agreementLanguage?: string;   // ✅ NEW
@@ -842,8 +844,11 @@ function ActionCard({
   branchAck, setBranchAck,
   hasSalesperson,
   onSetSalesperson,
+  suggestedSalesperson = null,
   leadMatchBlocked = false,
 }: {
+  /** Pre-picked in the blocker: the person who onboarded it, when pickable. */
+  suggestedSalesperson?: string | null;
   remarks: string;
   setRemarks: (value: string) => void;
   submitting: boolean;
@@ -890,7 +895,7 @@ function ActionCard({
   const approvalBlocked =
     financeGateBlock || duplicateBlock || submissionGateBlock || branchAckBlock || salespersonBlock ||
     (leadMatchBlocked && !submissionGateBlock);
-  const [quickSalesperson, setQuickSalesperson] = useState("");
+  const [quickSalesperson, setQuickSalesperson] = useState(suggestedSalesperson ?? "");
   const [quickSalespersonSaving, setQuickSalespersonSaving] = useState(false);
 
   return (
@@ -2736,6 +2741,15 @@ export default function DealerReviewPage() {
                 No salesperson is set on this onboarding. Click Edit and pick one — approval is blocked until then.
               </p>
             )}
+            {!data.salespersonUserId && data.onboardedBy && (
+              <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">Onboarded by (WhatsApp)</p>
+                <p className="mt-1 font-semibold">{data.onboardedBy.name}</p>
+                <p className="text-xs text-sky-800">{data.onboardedBy.detail}</p>
+                <p className="text-xs text-sky-700">{data.onboardedBy.mobile}</p>
+
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {isEditing ? (
                 <div>
@@ -3531,6 +3545,7 @@ export default function DealerReviewPage() {
           branchAck={branchAck}
           setBranchAck={setBranchAck}
           hasSalesperson={!!data.salespersonUserId}
+          suggestedSalesperson={data.onboardedBy?.userId ?? null}
           onSetSalesperson={handleQuickSetSalesperson}
           leadMatchBlocked={data.onboardingStatus !== "approved" && leadMatchBlocked}
         />}
