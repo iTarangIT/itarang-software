@@ -23,10 +23,14 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 
 ## Settled (the user's decisions; 22 Dec 2026 replaces the 21 Dec "separate company" model)
 
-1. **Executives have no CRM login.** Each has a login-less `users` row with the **same id**
-   as their `partner_members` row, role `trontek_executive`, placeholder email
-   `exec-<id>@no-login.trontek.invalid` and no Supabase auth user (`executiveUser.ts`). The
-   database still refuses `partner_members.user_id` on an executive; do not try.
+1. **An executive's `users` row has the same id** as their `partner_members` row. Without a
+   login it is role `trontek_executive`, placeholder email
+   `exec-<id>@no-login.trontek.invalid`, no Supabase auth user (`executiveUser.ts`). Since
+   22 Dec they may get an **ASM login** (`logins.ts`): the same row becomes role `asm` with
+   their real email, and the Supabase user is created with that id, so all credit stays.
+   Their manager, Trontek management, or iTarang Sales Head/CEO/admin creates it. They are
+   still Trontek because of `partner_members` (check that, never the role). The database
+   refuses `partner_members.user_id` on an executive; do not try.
 2. **Logins are for Trontek managers and management only, and they only view.** A manager
    sees their own team; management sees every manager. They act on nothing: no approve,
    verify, KYC decision or lender step.

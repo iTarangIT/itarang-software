@@ -449,8 +449,8 @@ export async function loadLeadMatchPanel(appId: string): Promise<LeadMatchPanel>
     );
     // Trontek executives whose users row is not made yet (made when picked, see change_credit).
     {
-        const { executivesWithoutUser, mergeByName } = await import("@/lib/trontek/executiveOptions");
-        people.splice(0, people.length, ...mergeByName(people, await executivesWithoutUser()));
+        const { executivesWithoutUser, labelExecutives, mergeByName } = await import("@/lib/trontek/executiveOptions");
+        people.splice(0, people.length, ...mergeByName(await labelExecutives(people), await executivesWithoutUser()));
     }
     const method = (app.lead_match_method as MatchMethod | null) ?? null;
     return {

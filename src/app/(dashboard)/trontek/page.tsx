@@ -58,6 +58,9 @@ export default async function TrontekHomePage() {
             mobile: partnerMembers.mobile,
             territory: partnerMembers.territory,
             code: partnerMembers.code,
+            email: partnerMembers.email,
+            // 22 Dec 2026: their sign-in, if any, is an ASM login on their own id.
+            loginEmail: users.email,
             managerId: manager.id,
             managerName: manager.full_name,
           })
@@ -67,6 +70,7 @@ export default async function TrontekHomePage() {
             and(eq(partnerMemberManagers.executive_id, partnerMembers.id), isNull(partnerMemberManagers.effective_to)),
           )
           .leftJoin(manager, eq(manager.id, partnerMemberManagers.manager_id))
+          .leftJoin(users, and(eq(users.id, partnerMembers.id), eq(users.role, "asm")))
           .where(
             and(
               eq(partnerMembers.kind, "executive"),
@@ -93,8 +97,10 @@ export default async function TrontekHomePage() {
     <main className="mx-auto max-w-7xl p-6">
       <TeamBoard
         managers={managers?.map(({ loginEmail, ...m }) => ({ ...m, kind: "manager" as const, email: loginEmail ?? m.email, hasLogin: !!loginEmail })) ?? null}
-        team={team.map((e) => ({
+        team={team.map(({ loginEmail, ...e }) => ({
           ...e,
+          email: loginEmail ?? e.email,
+          hasLogin: !!loginEmail,
           kind: "executive" as const,
           onWhatsapp: onWhatsapp.has(e.id),
           webLink: e.code ? webLink(e.code, base) : null,

@@ -1,6 +1,6 @@
 "use client";
 
-// E-410 — one sales manager's login: create it, or set a new temporary password.
+// E-410 — one sales manager's login (22 Dec 2026: or a sales executive's ASM login): create it, or set a new temporary password.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";

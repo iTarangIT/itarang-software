@@ -28,6 +28,11 @@ const managerSchema = person.extend({
 });
 const schema = person.extend({
   designation: z.literal("Sales executive").default("Sales executive"),
+  /** Optional: needed only when they are given a login. */
+  email: z
+    .union([z.literal(""), z.string().trim().toLowerCase().max(150).email("Enter a valid email")])
+    .optional()
+    .transform((v) => v || undefined),
   managerId: z.string().uuid("Pick the manager this person reports to").optional(),
   /** E-411: this number may onboard dealers and customers on WhatsApp. */
   whatsapp: z.boolean().default(false),

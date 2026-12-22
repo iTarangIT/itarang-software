@@ -20,6 +20,7 @@ import { db } from "@/lib/db";
 import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
 import { assignOwner, recordAccountOrigin } from "@/lib/accounts/ownership";
 import { SALESPERSON_ROLES, TRONTEK_EXECUTIVE_ROLE } from "@/lib/onboarding/salesperson";
+import { hasTrontekTables } from "@/lib/trontek/tables";
 import { linkOnboardingToLead } from "@/lib/onboarding/linkToLead";
 import { checkCustomerGstin, normalizeGstin } from "@/lib/leads/gstin";
 
@@ -74,11 +75,15 @@ export async function onDealerAccountApproved(input: {
  * account has no owner yet.
  */
 async function ownerToTrontekExecutive(accountId: string, salespersonId: string, approvedBy: string | null): Promise<void> {
+    if (!(await hasTrontekTables())) return;
     const rows = (await db.execute(sql`
         SELECT u.id::text AS id,
                (SELECT ao.owner_user_id::text FROM account_ownership ao WHERE ao.account_id = ${accountId}) AS owner_id
           FROM users u
-         WHERE u.id::text = ${salespersonId} AND lower(u.role) = ${TRONTEK_EXECUTIVE_ROLE} AND u.is_active IS NOT FALSE
+         WHERE u.id::text = ${salespersonId} AND u.is_active IS NOT FALSE
+           -- login-less, or (22 Dec 2026) their ASM login: their Trontek record says who they are
+           AND lower(u.role) IN (${TRONTEK_EXECUTIVE_ROLE}, 'asm')
+           AND EXISTS (SELECT 1 FROM partner_members pm WHERE pm.id = u.id AND pm.kind = 'executive')
     `)) as unknown as Array<{ id: string; owner_id: string | null }>;
     const r = rows[0];
     if (!r || r.owner_id) return;

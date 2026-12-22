@@ -45,9 +45,29 @@ export async function ensureExecutiveUser(id: string): Promise<boolean> {
   );
   if (!m) return false;
   const [u] = rowsOf<{ role: string }>(await db.execute(sql`SELECT role FROM users WHERE id::text = ${id} LIMIT 1`));
-  if (u) return u.role === ROLE;
+  // Their row exists: login-less, or (22 Dec 2026) their ASM login.
+  if (u) return u.role === ROLE || u.role === "asm";
   await syncExecutiveUser(db, { executiveId: id, name: m.name, active: true });
   return true;
+}
+
+/**
+ * Picker rows whose person is a Trontek executive show as "Trontek", even when
+ * their row is now an ASM login: role becomes 'trontek_executive' (a label only).
+ */
+export async function labelExecutives<T extends { id: string; role: string | null }>(rows: T[]): Promise<T[]> {
+  if (!rows.length || !(await hasTrontekTables())) return rows;
+  const ids = rows.filter((r) => r.role?.toLowerCase() === "asm").map((r) => r.id);
+  if (!ids.length) return rows;
+  const execs = new Set(
+    rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT id::text AS id FROM partner_members
+         WHERE kind = 'executive' AND id::text IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      `),
+    ).map((r) => r.id),
+  );
+  return rows.map((r) => (execs.has(r.id) ? { ...r, role: ROLE } : r));
 }
 
 /** Merge picker lists by id and sort by name. */

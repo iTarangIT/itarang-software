@@ -17,6 +17,8 @@ import WhatsappAccess from "./WhatsappAccess";
 export type Manager = Person & { kind: "manager"; hasLogin: boolean };
 export type Executive = Person & {
   kind: "executive";
+  /** 22 Dec 2026: an ASM login of their own. */
+  hasLogin: boolean;
   managerName: string | null;
   code: string | null;
   webLink: string | null;
@@ -199,7 +201,7 @@ export default function TeamBoard({ managers, team, removed, whatsappReady }: {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
                 <tr>
-                  {["Name", ...(managers ? ["Reports to"] : []), "Mobile", "WhatsApp", "Code"].map((h) => (
+                  {["Name", ...(managers ? ["Reports to"] : []), "Mobile", "WhatsApp", "Login", "Code"].map((h) => (
                     <th key={h} className="whitespace-nowrap px-5 py-3 font-semibold">{h}</th>
                   ))}
                   <th className="px-5 py-3"><span className="sr-only">Edit or delete</span></th>
@@ -221,6 +223,10 @@ export default function TeamBoard({ managers, team, removed, whatsappReady }: {
                     <td className="px-5 py-4 tabular-nums text-slate-700">{e.mobile ?? "—"}</td>
                     <td className="px-5 py-4">
                       {whatsappReady ? <WhatsappAccess id={e.id} name={e.name} mobile={e.mobile} active={!!e.onWhatsapp} /> : "Not set up yet"}
+                    </td>
+                    <td className="px-5 py-4 text-slate-700">
+                      <ManagerLogin id={e.id} name={e.name} email={e.email ?? null} hasLogin={e.hasLogin} />
+                      {!e.hasLogin && !e.email && <p className="text-xs text-slate-400">Add an email (Edit) to give a login</p>}
                     </td>
                     <td className="px-5 py-4">
                       <span className="whitespace-nowrap rounded-lg bg-slate-100 px-2 py-1 font-mono text-xs font-semibold text-slate-800">{e.code ?? "—"}</span>

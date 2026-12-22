@@ -40,8 +40,8 @@ export async function listSalespeople(): Promise<SalespersonOption[]> {
         .where(eligible)
         .orderBy(asc(users.name));
     // Trontek executives whose users row is not made yet: it is made when picked.
-    const { executivesWithoutUser, mergeByName } = await import("@/lib/trontek/executiveOptions");
-    return mergeByName(rows, await executivesWithoutUser());
+    const { executivesWithoutUser, labelExecutives, mergeByName } = await import("@/lib/trontek/executiveOptions");
+    return mergeByName(await labelExecutives(rows), await executivesWithoutUser());
 }
 
 /** The picked user, or null when the id is not an active ISR / ASM / Sales Head. */
