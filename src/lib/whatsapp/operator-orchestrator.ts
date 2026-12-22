@@ -27,12 +27,13 @@
 // one lazily (`await import`) inside the gate, so there is no module-eval cycle.
 
 import { linkOnboardingToLead } from "@/lib/onboarding/linkToLead";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
 import {
   dealerOnboardingApplications,
   whatsappOnboardingSessions,
+  whatsappOperators,
 } from "@/lib/db/schema";
 import { notifyOnboardingChatStarted } from "@/lib/notifications/events";
 
@@ -72,6 +73,7 @@ import {
 } from "@/lib/leads/pushToDealer";
 import { creditLeadToExecutive } from "@/lib/trontek/direct";
 import { trontekOperator } from "@/lib/trontek/whatsappTeam";
+import { ensureExecutiveUser } from "@/lib/trontek/executiveOptions";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
 import { parseLeadAction } from "./leadActionButton";
@@ -180,6 +182,21 @@ export async function runOperatorTurn(
   if (leadId) await creditTrontekLead(operator.id, leadId);
 }
 
+/** Give a Trontek executive's number its users row (made if missing). Null when that fails. */
+async function linkTrontekNumber(operatorId: string, executiveId: string): Promise<string | null> {
+  try {
+    if (!(await ensureExecutiveUser(executiveId))) return null;
+    await db
+      .update(whatsappOperators)
+      .set({ user_id: executiveId })
+      .where(and(eq(whatsappOperators.id, operatorId), isNull(whatsappOperators.user_id)));
+    return executiveId;
+  } catch (err) {
+    console.warn("[WhatsApp/operator] Trontek link failed", err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
 async function creditTrontekLead(operatorId: string, leadId: string): Promise<void> {
   try {
     const trontek = await trontekOperator(operatorId);
@@ -225,7 +242,10 @@ async function runOperatorTurnInner(
     }
     // 22 Dec 2026: otherwise exactly an iTarang salesperson's flow (their own dealers
     // come from Account ownership, via whatsapp_operators.user_id = the executive).
-    const operator: WhatsAppOperator = known;
+    // A number added before that link existed has no user_id: link it now, so
+    // "Customer KYC" lists the dealers the Sales Head made this executive owner of.
+    const operator: WhatsAppOperator =
+      trontek && !known.userId ? { ...known, userId: await linkTrontekNumber(known.id, trontek.executiveId) } : known;
     const ctx = (hub.context ?? {}) as Ctx;
     const text = (event.text ?? "").trim();
     const isEscape = event.type === "text" && OP_ESCAPE.test(text);

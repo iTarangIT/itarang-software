@@ -447,6 +447,11 @@ export async function loadLeadMatchPanel(appId: string): Promise<LeadMatchPanel>
              ORDER BY name ASC
         `),
     );
+    // Trontek executives whose users row is not made yet (made when picked, see change_credit).
+    {
+        const { executivesWithoutUser, mergeByName } = await import("@/lib/trontek/executiveOptions");
+        people.splice(0, people.length, ...mergeByName(people, await executivesWithoutUser()));
+    }
     const method = (app.lead_match_method as MatchMethod | null) ?? null;
     return {
         enabled: true,
@@ -511,6 +516,11 @@ export async function applyLeadMatchAction(appId: string, actorId: string, a: Le
         const r = await attachOnboardingToLead(appId, { actorId });
         if (!r.done) throw new LeadMatchError("Could not look for the lead; try again.", 409);
         return;
+    }
+    if (a.action === "change_credit" && a.userId) {
+        // A Trontek executive from the list may not have their users row yet.
+        const { ensureExecutiveUser } = await import("@/lib/trontek/executiveOptions");
+        await ensureExecutiveUser(a.userId);
     }
     await db.transaction(async (tx) => {
         const app = await loadApp(tx, appId);

@@ -12,6 +12,8 @@ import { type CompanyType, docTypeLabel, requiredDocuments } from "@/lib/whatsap
 import { buildLocationHaystack } from "@/lib/dealer/location-haystack";
 import { approvalTagsFor } from "@/lib/dealer/approval-tag";
 import { inTrontekScope } from "@/lib/trontek/applications";
+import { onboardedByMany, onboardedByWords } from "@/lib/onboarding/onboardedBy";
+import { executiveContacts, isPlaceholderEmail } from "@/lib/trontek/executiveOptions";
 
 export async function GET() {
   // ID 166 item 11: Sales Head, CEO and Admin see the whole queue; the owner
@@ -69,10 +71,12 @@ export async function GET() {
         ownerEmail: dealerOnboardingApplications.owner_email,
         salesManagerName: dealerOnboardingApplications.sales_manager_name,
         salesManagerEmail: dealerOnboardingApplications.sales_manager_email,
+        salespersonUserId: dealerOnboardingApplications.salesperson_user_id,
         salesManagerMobile: dealerOnboardingApplications.sales_manager_mobile,
         // E-167: collection channel + bot-surfaced verification warnings so the
         // queue can badge WhatsApp-collected applications and flag failed checks.
         source: dealerOnboardingApplications.source,
+        onboardingOperatorId: dealerOnboardingApplications.onboarding_operator_id,
         verificationWarnings: dealerOnboardingApplications.verification_warnings,
         waSessionId: dealerOnboardingApplications.wa_session_id,
       })
@@ -211,8 +215,17 @@ export async function GET() {
       })),
     );
 
+    // 22 Dec 2026: who onboarded it on WhatsApp, shown while no salesperson is set.
+    const onboardedBy = await onboardedByMany(applications.map((a) => a.onboardingOperatorId));
+    // A Trontek executive picked before their real details were copied: show them, not the placeholder.
+    const execContacts = await executiveContacts(
+      applications.filter((a) => isPlaceholderEmail(a.salesManagerEmail) || (a.salespersonUserId && !a.salesManagerMobile)).map((a) => a.salespersonUserId),
+    );
+
     // Shape the response for the admin dashboard table
     const formatted = applications.map((item) => {
+      const by = item.onboardingOperatorId ? onboardedBy.get(String(item.onboardingOperatorId)) : undefined;
+      const ec = item.salespersonUserId ? execContacts.get(String(item.salespersonUserId)) : undefined;
       const docCount = docCountMap.get(item.id) ?? 0;
       const classification = classificationMap.get(item.id);
       const duplicateFlag = classification?.conflict ?? "none";
@@ -310,8 +323,9 @@ export async function GET() {
         // "Not specified" rather than hiding them.
         dealerType: item.dealerType || null,
         salesManagerName: item.salesManagerName,
-        salesManagerEmail: item.salesManagerEmail,
-        salesManagerMobile: item.salesManagerMobile,
+        salesManagerEmail: ec ? ec.email || null : item.salesManagerEmail,
+        salesManagerMobile: ec ? item.salesManagerMobile || ec.mobile || null : item.salesManagerMobile,
+        onboardedBy: by ? { name: by.name, mobile: by.mobile, detail: onboardedByWords(by) } : null,
         duplicateFlag,
         isBranchDealer: item.isBranchDealer,
         // E-167: 'web' (default) | 'whatsapp'. warningCount drives a red flag on

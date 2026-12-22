@@ -25,6 +25,11 @@ export function creditedDealerExecutive(): SQL<string | null> {
   const app = dealerOnboardingApplications;
   return sql<string | null>`COALESCE(
     ${app.salesperson_user_id},
+    -- The Trontek executive behind the WhatsApp number (E-411), even when the
+    -- number was added before it was linked to their users row. A dealer the
+    -- number started before it joined Trontek stays iTarang's.
+    (SELECT po.member_id FROM partner_operators po
+      WHERE po.operator_id = ${app.onboarding_operator_id} AND ${app.created_at} >= po.created_at),
     (SELECT wo.user_id FROM whatsapp_operators wo WHERE wo.id = ${app.onboarding_operator_id}),
     (SELECT pa.executive_id FROM partner_applications pa WHERE pa.application_id = ${app.id})
   )`;

@@ -99,6 +99,8 @@ type DealerVerificationItem = {
   // E-202 — 'new' | 'scrap' | 'both'; null for pre-E-202 applications.
   dealerType?: string | null;
   salesManagerName?: string | null;
+  /** 22 Dec 2026: the WhatsApp salesperson (e.g. a Trontek executive) who onboarded it. */
+  onboardedBy?: { name: string; mobile: string; detail: string } | null;
   salesManagerEmail?: string | null;
   salesManagerMobile?: string | null;
   duplicateFlag?: DuplicateFlag | null;
@@ -284,7 +286,7 @@ function DocumentBadge({ value }: { value: string }) {
 const QUEUE_SORT: SortSpec<DealerVerificationItem>[] = [
   { key: "dealer", type: "text", value: (i) => i.dealerName },
   { key: "company", type: "text", value: (i) => i.companyName },
-  { key: "sales_manager", type: "text", value: (i) => i.salesManagerName },
+  { key: "sales_manager", type: "text", value: (i) => i.salesManagerName || i.onboardedBy?.name },
   { key: "documents", type: "text" },
   { key: "agreement", type: "text" },
   { key: "status", type: "text" },
@@ -459,7 +461,7 @@ export default function DealerVerificationPage() {
           item.companyType || "",
           // Search the human label ("scrap dealer") rather than the raw slug.
           dealerTypeLabel(item.dealerType, ""),
-          item.salesManagerName || "",
+          item.salesManagerName || item.onboardedBy?.name || "",
           item.salesManagerEmail || "",
         ]
           .join(" ")
@@ -940,6 +942,18 @@ export default function DealerVerificationPage() {
                                 {item.salesManagerMobile}
                               </p>
                             )}
+                          </div>
+                        </div>
+                      ) : item.onboardedBy ? (
+                        <div className="flex items-start gap-2">
+                          <div className="mt-0.5 rounded-xl bg-amber-50 p-1.5 text-amber-600">
+                            <UserCog className="h-3.5 w-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-800">{item.onboardedBy.name}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">{item.onboardedBy.detail}</p>
+                            <p className="mt-0.5 truncate text-xs text-slate-400">{item.onboardedBy.mobile}</p>
+                            <p className="mt-1 text-[11px] font-medium text-amber-700">Onboarded by · salesperson not set</p>
                           </div>
                         </div>
                       ) : (
