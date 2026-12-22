@@ -34,23 +34,36 @@ const eligible = and(
 
 /** Dropdown options. Name and role only — the wizard is open to the public. */
 export async function listSalespeople(): Promise<SalespersonOption[]> {
-    return db
+    const rows = await db
         .select({ id: users.id, name: users.name, role: users.role })
         .from(users)
         .where(eligible)
         .orderBy(asc(users.name));
+    // Trontek executives whose users row is not made yet: it is made when picked.
+    const { executivesWithoutUser, mergeByName } = await import("@/lib/trontek/executiveOptions");
+    return mergeByName(rows, await executivesWithoutUser());
 }
 
 /** The picked user, or null when the id is not an active ISR / ASM / Sales Head. */
 export async function resolveSalesperson(userId: string | null | undefined): Promise<Salesperson | null> {
     const id = (userId ?? "").trim();
     if (!UUID_RE.test(id)) return null;
+    // A Trontek executive picked before their users row existed: make it now.
+    const { ensureExecutiveUser, executiveContacts } = await import("@/lib/trontek/executiveOptions");
+    await ensureExecutiveUser(id);
     const [row] = await db
         .select({ id: users.id, name: users.name, role: users.role, email: users.email, phone: users.phone })
         .from(users)
         .where(and(eq(users.id, id), eligible))
         .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    // A Trontek executive's users row has a placeholder email and no phone:
+    // the dealer gets their real email and mobile from their Trontek record.
+    if (row.role?.toLowerCase() === TRONTEK_EXECUTIVE_ROLE) {
+        const c = (await executiveContacts([row.id])).get(row.id);
+        return { ...row, email: c?.email ?? "", phone: c?.mobile || null };
+    }
+    return row;
 }
 
 /** "+91 98765-43210" → "9876543210"; anything else → null. */
