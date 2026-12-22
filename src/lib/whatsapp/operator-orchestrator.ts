@@ -43,6 +43,7 @@ import {
   runCustomerTurn,
   resumeDraft,
   runOnboardingStates,
+  saveLadderPosition,
   startOperatorCustomerFlow,
 } from "./orchestrator";
 import { getDealerDraft, loadApplication, resolveHouseDealer, resolvePushedCustomerDealer } from "./customer-lead";
@@ -300,6 +301,10 @@ async function showOperatorMenu(
   // — otherwise the operator gate would have locked them out of their own shop.
   const ownDealer = await resolveWhatsAppDealer(hub.wa_phone).catch(() => null);
   if (ownDealer?.dealerUserId) rows.push(DEALER_CONSOLE_ROW);
+
+  // Leaving a customer KYC mid-way: remember the exact step, so My Leads ›
+  // Continue picks it up there instead of at the start of that step.
+  if (((hub.context ?? {}) as Ctx).flow === "customer") await saveLadderPosition(hub);
 
   await mergeContext(hub, (ctx) => {
     ctx.op = { ...(ctx.op ?? {}), operatorId: operator.id };
