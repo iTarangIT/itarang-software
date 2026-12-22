@@ -705,6 +705,7 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
         { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
+        { id: "admin-trontek-performance", label: "Trontek performance", icon: TrendingUp, href: "/trontek/performance" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",
@@ -2003,6 +2004,7 @@ const roleNavigation: Record<string, any[]> = {
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
         { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
+        { id: "admin-trontek-performance", label: "Trontek performance", icon: TrendingUp, href: "/trontek/performance" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",

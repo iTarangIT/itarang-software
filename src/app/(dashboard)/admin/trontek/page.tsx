@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Trontek team" };
 
 // E-410 — iTarang sets up Trontek's people here: managers and management (who
-// get a login) and sales executives (who get a code, never a login).
+// get a login) and sales executives (an ASM login once they have an email).
 export default async function TrontekTeamPage() {
   await requireRole(TRONTEK_ADMIN_ROLES);
   return (
@@ -14,7 +14,7 @@ export default async function TrontekTeamPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Trontek team</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Managers and management sign in to the CRM. Sales executives do not: each one shares a personal code with dealers.
+          Managers and management sign in to the CRM. A sales executive can get an ASM login too: add their email, then Create login.
         </p>
       </header>
       <TrontekTeam />
