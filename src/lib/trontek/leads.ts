@@ -1,29 +1,51 @@
-/** Customer files of Trontek's dealers: who may review them, and who is told. Server only. */
-import { and, eq, inArray, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+/**
+ * Customer files credited to Trontek sales executives. Server only.
+ *
+ * 22 Dec 2026: Trontek is a sales team inside iTarang's flow. Every customer file is
+ * iTarang's: the Sales Head and CEO review it and send it to the lender. A file is
+ * *credited* to a Trontek executive, which only decides who in Trontek may view it:
+ *   1. partner_leads: the executive whose WhatsApp number sent it in;
+ *   2. else the dealer's account owner, when that owner is a Trontek executive
+ *      (tagged by the Sales Head at dealer validation);
+ *   3. else the executive an old Trontek dealer account was tagged to (E-410 history).
+ */
+import { and, eq, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { accounts, leads, partnerApplications } from "@/lib/db/schema";
-import { trontekDealerViewOnly } from "./accessRules";
-import { managerUserIds } from "./applications";
-import { leadExecutive, TRONTEK_DIRECT } from "./direct";
+import { accounts, leads } from "@/lib/db/schema";
+import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
+import { TRONTEK_DIRECT } from "./direct";
 import { trontekScopeFor } from "./scope";
 import type { TrontekScope } from "./scopeRules";
 import { hasTrontekDirect, hasTrontekTables } from "./tables";
 
-/**
- * WHERE clause on a leads.id column: files of Trontek's dealers in this scope. A
- * file is Trontek's when the dealer account it belongs to is (leads.dealer_id).
- */
-export async function trontekLeadsWhere(scope: TrontekScope, leadIdColumn: SQLWrapper): Promise<SQL> {
-  if (scope.kind === "team" && !scope.executiveIds.length) return sql`false`;
-  const team =
-    scope.kind === "team"
-      ? sql`WHERE ${await leadExecutive()} IN (${sql.join(scope.executiveIds.map((id) => sql`${id}::uuid`), sql`, `)})`
-      : sql``;
-  return sql`${leadIdColumn} IN (
-    SELECT tl.id FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id ${team})`;
+/** SQL: the executive (partner_members.id) a file is credited to, or NULL. */
+export async function creditedExecutive(leadIdColumn: SQLWrapper): Promise<SQL> {
+  const parts: SQL[] = [];
+  if (await hasTrontekDirect()) {
+    parts.push(sql`(SELECT pl.executive_id FROM partner_leads pl WHERE pl.lead_id = ${leadIdColumn})`);
+  }
+  if (await hasAccountOwnershipTables()) {
+    parts.push(sql`(SELECT ao.owner_user_id FROM leads xl
+        JOIN account_ownership ao ON ao.account_id = xl.dealer_id
+        JOIN partner_members xm ON xm.id = ao.owner_user_id AND xm.kind = 'executive'
+       WHERE xl.id = ${leadIdColumn})`);
+  }
+  parts.push(sql`(SELECT pa.executive_id FROM leads xl JOIN partner_applications pa ON pa.account_id = xl.dealer_id
+     WHERE xl.id = ${leadIdColumn} LIMIT 1)`);
+  return parts.length === 1 ? parts[0] : sql`COALESCE(${sql.join(parts, sql`, `)})`;
 }
 
-/** May this Trontek login work on this customer file? Never true for an iTarang dealer's. */
+/** WHERE clause on a leads.id column: files credited to an executive in this scope. */
+export async function trontekLeadsWhere(scope: TrontekScope, leadIdColumn: SQLWrapper): Promise<SQL> {
+  if (!(await hasTrontekTables())) return sql`false`;
+  if (scope.kind === "team" && !scope.executiveIds.length) return sql`false`;
+  const executive = await creditedExecutive(leadIdColumn);
+  return scope.kind === "team"
+    ? sql`${executive} IN (${sql.join(scope.executiveIds.map((id) => sql`${id}::uuid`), sql`, `)})`
+    : sql`${executive} IS NOT NULL`;
+}
+
+/** May this Trontek login view this customer file? Only one credited to their team. */
 export async function trontekCoversLead(user: { id: string; role: string | null }, leadId: string): Promise<boolean> {
   const scope = leadId ? await trontekScopeFor(user) : null;
   if (!scope || !(await hasTrontekTables())) return false;
@@ -35,31 +57,11 @@ export async function trontekCoversLead(user: { id: string; role: string | null 
   return !!row;
 }
 
-export const TRONTEK_KYC_VIEW_ONLY = "Trontek reviews this customer. You can view the KYC but not change it.";
-
-/** Is this customer's KYC view-only for this iTarang user? The file's own dealer is not iTarang staff. */
-export async function trontekKycViewOnly(role: string | null, leadId: string): Promise<boolean> {
-  if ((role ?? "").toLowerCase() === "dealer" || !trontekDealerViewOnly(role)) return false;
-  return isTrontekLead(leadId);
-}
-
-/** Does this customer file belong to a Trontek dealer? */
-export async function isTrontekLead(leadId: string): Promise<boolean> {
-  if (!leadId || !(await hasTrontekTables())) return false;
-  const [row] = await db
-    .select({ id: leads.id })
-    .from(leads)
-    .innerJoin(partnerApplications, eq(partnerApplications.account_id, leads.dealer_id))
-    .where(eq(leads.id, leadId))
-    .limit(1);
-  return !!row;
-}
 
 /**
  * The customer files waiting for or past review, newest first: sent in for KYC, or
- * holding a video a reviewer must check before the dealer can send the file in.
- * Its own query because iTarang's queue looks only at everyone's newest documents,
- * where a small team's files could be missed.
+ * holding a video a reviewer must check. Its own query because iTarang's queue looks
+ * only at everyone's newest documents, where a small team's files could be missed.
  */
 export async function trontekCustomerFiles(scope: TrontekScope) {
   if (!(await hasTrontekTables())) return [];
@@ -69,12 +71,9 @@ export async function trontekCustomerFiles(scope: TrontekScope) {
     SELECT 1 FROM kyc_verifications kv WHERE kv.lead_id = ${leads.id}
       AND kv.verification_type IN ('video_kyc', 'active_video_kyc')
       AND kv.status = 'admin_review_pending' AND kv.admin_action IS NULL)`;
-  // A direct file has no dealer; show who sent it.
-  const dealer = (await hasTrontekDirect())
-    ? sql<string | null>`CASE WHEN ${leads.dealer_id} = ${TRONTEK_DIRECT} THEN 'Direct: ' || COALESCE((
-        SELECT m.full_name FROM partner_leads pl JOIN partner_members m ON m.id = pl.executive_id WHERE pl.lead_id = ${leads.id}), 'salesperson not known')
-        ELSE ${accounts.business_entity_name} END`
-    : accounts.business_entity_name;
+  // An old "Trontek (Direct)" file (E-412) has no dealer of its own.
+  const dealer = sql<string | null>`CASE WHEN ${leads.dealer_id} = ${TRONTEK_DIRECT} THEN 'No dealer'
+      ELSE ${accounts.business_entity_name} END`;
   return db
     .select({
       leadId: leads.id,
@@ -97,34 +96,33 @@ export async function trontekCustomerFiles(scope: TrontekScope) {
     .orderBy(sql`${submittedAt} DESC NULLS FIRST`);
 }
 
-/** Of these dealer accounts, the Trontek ones. */
-export async function trontekAccountsOf(accountIds: Array<string | null | undefined>): Promise<Set<string>> {
-  const ids = [...new Set(accountIds.filter((id): id is string => !!id))];
+
+/** Of these customer files, the ones credited to a Trontek executive. */
+export async function trontekCreditedLeads(leadIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(leadIds.filter(Boolean))];
   if (!ids.length || !(await hasTrontekTables())) return new Set();
-  const rows = await db
-    .select({ id: partnerApplications.account_id })
-    .from(partnerApplications)
-    .where(inArray(partnerApplications.account_id, ids));
-  return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
+  const rows = (await db.execute(sql`
+    SELECT tl.id FROM leads tl
+     WHERE tl.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+       AND ${await creditedExecutive(sql`tl.id`)} IS NOT NULL`)) as unknown as Array<{ id: string }>;
+  return new Set(rows.map((r) => r.id));
 }
 
-/** The salesperson each of these customer files is credited to, by lead id. */
+/** The executive each of these customer files is credited to, by lead id. */
 export async function leadExecutiveNames(leadIds: string[]): Promise<Map<string, string>> {
-  if (!leadIds.length || !(await hasTrontekTables())) return new Map();
+  const ids = [...new Set(leadIds.filter(Boolean))];
+  if (!ids.length || !(await hasTrontekTables())) return new Map();
   const rows = (await db.execute(sql`
     SELECT tl.id, m.full_name
-      FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
-      JOIN partner_members m ON m.id = ${await leadExecutive()}
-     WHERE tl.id IN (${sql.join(leadIds.map((id) => sql`${id}`), sql`, `)})`)) as unknown as Array<{ id: string; full_name: string }>;
+      FROM leads tl JOIN partner_members m ON m.id = ${await creditedExecutive(sql`tl.id`)}
+     WHERE tl.id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`)) as unknown as Array<{ id: string; full_name: string }>;
   return new Map(rows.map((r) => [r.id, r.full_name]));
 }
 
-/** Who reviews this customer file: its salesperson's manager, else management. Empty for iTarang's. */
-export async function trontekReviewerUserIds(leadId: string): Promise<string[]> {
-  if (!(await hasTrontekTables())) return [];
-  const [row] = (await db.execute(sql`
-    SELECT ${await leadExecutive()} AS executive_id
-      FROM leads tl JOIN partner_applications tpa ON tpa.account_id = tl.dealer_id
-     WHERE tl.id = ${leadId} LIMIT 1`)) as unknown as Array<{ executive_id: string | null }>;
-  return row ? managerUserIds(row.executive_id) : [];
+
+/** The Customer KYC list's rows: each file with the salesperson it is credited to. */
+export async function trontekCustomerKycRows(scope: TrontekScope) {
+  const files = await trontekCustomerFiles(scope);
+  const names = await leadExecutiveNames(files.map((f) => f.leadId));
+  return files.map((f) => ({ ...f, salesperson: names.get(f.leadId) ?? null }));
 }

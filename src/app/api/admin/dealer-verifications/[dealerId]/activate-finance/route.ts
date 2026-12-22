@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db/index";
 import { dealerOnboardingApplications, dealers } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { insertAgreementEvent } from "@/lib/agreement/tracking";
 import { ensureDealerAuditTrailUrl } from "@/lib/digio/ensure-audit-trail";
 import { ensureDealerSignedAgreementUrl } from "@/lib/digio/ensure-signed-agreement";
@@ -29,7 +29,7 @@ type RouteContext = {
  * document on file — so finance can never go live on an unsigned agreement.
  */
 export async function POST(_req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

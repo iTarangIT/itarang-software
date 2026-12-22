@@ -19,7 +19,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
 import { assignOwner, recordAccountOrigin } from "@/lib/accounts/ownership";
-import { SALESPERSON_ROLES } from "@/lib/onboarding/salesperson";
+import { SALESPERSON_ROLES, TRONTEK_EXECUTIVE_ROLE } from "@/lib/onboarding/salesperson";
 import { linkOnboardingToLead } from "@/lib/onboarding/linkToLead";
 import { checkCustomerGstin, normalizeGstin } from "@/lib/leads/gstin";
 
@@ -51,6 +51,7 @@ export async function onDealerAccountApproved(input: {
                 dealerLeadId: link.leadId,
                 applicationId: input.applicationId,
             });
+            if (app?.salesperson_id) await ownerToTrontekExecutive(input.accountId, app.salesperson_id, input.approvedBy ?? null);
             if (link.leadId) await defaultOwnerToCloser(input.accountId, link.leadId, input.approvedBy ?? null);
         }
 
@@ -64,6 +65,27 @@ export async function onDealerAccountApproved(input: {
     } catch (err) {
         console.warn("[onDealerAccountApproved] skipped", input, err);
     }
+}
+
+/**
+ * 22 Dec 2026: a dealer the Sales Head tagged to a Trontek sales executive is owned
+ * by that executive, so it is "their" dealer: it is credited to them and their
+ * manager, and their WhatsApp number offers it for customer KYC. Only when the
+ * account has no owner yet.
+ */
+async function ownerToTrontekExecutive(accountId: string, salespersonId: string, approvedBy: string | null): Promise<void> {
+    const rows = (await db.execute(sql`
+        SELECT u.id::text AS id,
+               (SELECT ao.owner_user_id::text FROM account_ownership ao WHERE ao.account_id = ${accountId}) AS owner_id
+          FROM users u
+         WHERE u.id::text = ${salespersonId} AND lower(u.role) = ${TRONTEK_EXECUTIVE_ROLE} AND u.is_active IS NOT FALSE
+    `)) as unknown as Array<{ id: string; owner_id: string | null }>;
+    const r = rows[0];
+    if (!r || r.owner_id) return;
+    await assignOwner([accountId], r.id, {
+        reason: "Default owner: the Trontek sales executive tagged at dealer validation",
+        actorId: approvedBy ?? r.id,
+    });
 }
 
 /**

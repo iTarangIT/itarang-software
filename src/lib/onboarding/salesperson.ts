@@ -14,6 +14,14 @@ export const SALESPERSON_ROLE_LABEL: Record<(typeof SALESPERSON_ROLES)[number], 
     sales_head: "Sales Head",
 };
 
+/**
+ * 22 Dec 2026 — a Trontek sales executive may also be a dealer's salesperson: the
+ * Sales Head tags them at dealer validation and the credit goes to them and their
+ * manager. They have a login-less users row (src/lib/trontek/executiveUser.ts).
+ * Kept out of SALESPERSON_ROLES, which also decides who may own leads and log in flows.
+ */
+export const TRONTEK_EXECUTIVE_ROLE = "trontek_executive";
+
 export type SalespersonOption = { id: string; name: string; role: string };
 export type Salesperson = SalespersonOption & { email: string; phone: string | null };
 
@@ -21,7 +29,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const eligible = and(
     eq(users.is_active, true),
-    inArray(sql`LOWER(${users.role})`, [...SALESPERSON_ROLES]),
+    inArray(sql`LOWER(${users.role})`, [...SALESPERSON_ROLES, TRONTEK_EXECUTIVE_ROLE]),
 );
 
 /** Dropdown options. Name and role only — the wizard is open to the public. */

@@ -248,11 +248,12 @@ describe("Trontek logins (E-410)", () => {
 
   it("are refused on every API outside their list", async () => {
     for (const role of ROLES) {
-      for (const p of ["/api/leads", "/api/admin/dealers", "/api/admin/trontek/members", "/api/partner/dealers", "/api/nbfc-uploads/a.pdf", "/api/trontek-other"]) {
+      // 22 Dec 2026: iTarang verifies every dealer; Trontek only reads the queue and one dealer.
+      for (const p of ["/api/leads", "/api/admin/dealers", "/api/admin/dealer-verifications/a/approve", "/api/admin/dealer-verifications/a/reject", "/api/admin/dealer-verifications/a/lead-match", "/api/admin/trontek/members", "/api/partner/dealers", "/api/nbfc-uploads/a.pdf", "/api/trontek-other"]) {
         expect(await visit(p, as(role)), `${role} ${p}`).toBe("403");
       }
-      // Verification and files pass here; each route then checks the team.
-      for (const p of ["/api/admin/dealer-verifications", "/api/files/dealer-documents/a.pdf", "/api/trontek/team", "/api/user/profile", "/api/notifications", "/api/auth/change-password/confirm"]) {
+      // Their view-only reads pass here; each route then checks the team.
+      for (const p of ["/api/admin/dealer-verifications", "/api/admin/dealer-verifications/a", "/api/admin/dealer-verifications/a/audit-trail", "/api/admin/kyc/l1/case-review", "/api/trontek/performance/export", "/api/files/dealer-documents/a.pdf", "/api/trontek/team", "/api/user/profile", "/api/notifications", "/api/auth/change-password/confirm"]) {
         expect(await visit(p, as(role)), `${role} ${p}`).toBe("pass");
       }
     }

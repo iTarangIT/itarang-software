@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { trontekDealerViewOnly } from "../accessRules";
 import { decideTrontekScope, scopeCoversExecutive } from "../scopeRules";
 
 const manager = { id: "m1", kind: "manager", isActive: true };
@@ -36,17 +35,6 @@ describe("decideTrontekScope", () => {
   it("refuses every other role", () => {
     for (const role of ["dealer", "partner", "sales_manager", "asm", "user", "", null]) {
       expect(decideTrontekScope({ role, member: management, executiveIds: [] })).toBeNull();
-    }
-  });
-});
-
-describe("trontekDealerViewOnly", () => {
-  it("lets iTarang's Sales Head look at a Trontek dealer but not act on it", () => {
-    for (const role of ["sales_head", "SALES_HEAD", "admin", "business_head", "", null]) {
-      expect(trontekDealerViewOnly(role)).toBe(true);
-    }
-    for (const role of ["trontek_manager", "trontek_management", "ceo"]) {
-      expect(trontekDealerViewOnly(role)).toBe(false);
     }
   });
 });

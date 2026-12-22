@@ -1,6 +1,6 @@
 /** POST /api/admin/other-finance/files/[id]/decision — Approve · Approve with a condition · Ask for a document · Reject. */
 import { z } from "zod";
-import { adminCallerForFile, ofRoute, ok, readJson } from "@/lib/other-finance/api";
+import { adminCaller, ofRoute, ok, readJson } from "@/lib/other-finance/api";
 import { decideFile } from "@/lib/other-finance/decision";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +21,8 @@ const body = z.object({
 });
 
 export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
+  const admin = await adminCaller();
   const { id } = await ctx.params;
-  const admin = await adminCallerForFile(id);
   const data = body.parse(await readJson(req));
   const r = await decideFile(id, { decision: data.decision, condition: data.condition ?? null, reason: data.reason ?? null, requestedDoc: data.requested_doc ?? null, by: admin.id, byName: admin.name });
   return ok(r);

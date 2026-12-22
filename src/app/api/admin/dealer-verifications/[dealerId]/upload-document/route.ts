@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dealerOnboardingApplications, dealerOnboardingDocuments } from "@/lib/db/schema";
-import { requireDealerVerifier } from "@/lib/auth/requireSalesHead";
+import { requireSalesHead } from "@/lib/auth/requireSalesHead";
 import { removeMedia, saveMedia } from "@/lib/whatsapp/storage";
 
 type RouteContext = { params: Promise<{ dealerId: string }> };
@@ -28,7 +28,7 @@ const ALLOWED_MIME = new Set([
 const MAX_BYTES = 20 * 1024 * 1024; // 20 MB
 
 export async function POST(req: NextRequest, context: RouteContext) {
-  const auth = await requireDealerVerifier((await context.params).dealerId);
+  const auth = await requireSalesHead();
   if (!auth.ok) return auth.response;
   try {
     const { dealerId } = await context.params;

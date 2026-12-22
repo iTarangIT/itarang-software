@@ -7,7 +7,6 @@ import { eq, and, desc } from 'drizzle-orm';
 import { requireRole } from '@/lib/auth-utils';
 import { kycDecisionLine, recordStaffKycStep } from '@/lib/kyc/kycEventLog';
 import { backOfficeMayReachLead } from '@/lib/auth/requireLeadAccess';
-import { TRONTEK_KYC_VIEW_ONLY, trontekKycViewOnly } from '@/lib/trontek/leads';
 
 type RouteContext = {
     params: Promise<{ leadId: string }>;
@@ -28,9 +27,6 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         const { leadId } = await params;
         // ID 119: a Business Head decides only on customers they own.
         if (!(await backOfficeMayReachLead(user, leadId))) return forbidden();
-        if (await trontekKycViewOnly(user.role, leadId)) {
-            return NextResponse.json({ success: false, error: { message: TRONTEK_KYC_VIEW_ONLY } }, { status: 403 });
-        }
         const body = await req.json();
 
         const { decision, reviewerNotes, rejectionReason, consent_for: consentForParam } = body;

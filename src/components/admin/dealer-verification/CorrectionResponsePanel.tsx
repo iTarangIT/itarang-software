@@ -50,8 +50,6 @@ type Props = {
   dealerId: string;
   round: CorrectionRound;
   onApplied: () => void;
-  /** Show the dealer's answers without the Update button. */
-  readOnly?: boolean;
 };
 
 function formatDate(value?: string | null) {
@@ -95,7 +93,7 @@ function StatusPill({ status }: { status: CorrectionRound["status"] }) {
   );
 }
 
-export default function CorrectionResponsePanel({ dealerId, round, onApplied, readOnly = false }: Props) {
+export default function CorrectionResponsePanel({ dealerId, round, onApplied }: Props) {
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -312,9 +310,7 @@ export default function CorrectionResponsePanel({ dealerId, round, onApplied, re
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          {isSubmitted && readOnly
-            ? "Waiting for Trontek to check these answers."
-            : isSubmitted
+          {isSubmitted
             ? "Once you click Update application, these values overwrite the originals and the Approve button will unlock."
             : round.status === "applied"
               ? "This round has already been applied to the application."
@@ -322,7 +318,7 @@ export default function CorrectionResponsePanel({ dealerId, round, onApplied, re
                 ? "Waiting for the dealer to submit. The link in their email is valid for 72 hours."
                 : null}
         </p>
-        {!readOnly && <button
+        <button
           onClick={handleApply}
           disabled={!isSubmitted || applying}
           className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -333,7 +329,7 @@ export default function CorrectionResponsePanel({ dealerId, round, onApplied, re
             <CheckCircle2 className="h-4 w-4" />
           )}
           Update application
-        </button>}
+        </button>
       </div>
     </section>
   );

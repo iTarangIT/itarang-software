@@ -13,6 +13,7 @@ const ROLE_LABEL: Record<string, string> = {
   inside_sales_rep: "Inside Sales",
   asm: "ASM",
   sales_head: "Sales Head",
+  trontek_executive: "Trontek",
 };
 
 let cached: Promise<SalespersonOption[]> | null = null;

@@ -21,7 +21,7 @@ export type WhatsAppOnboardingSummary = {
   byType: Record<string, number>;
 };
 
-/** Unfiltered (no search, no stage) — so it doesn't move as the admin types. `only` narrows it to a Trontek team. */
+/** Unfiltered (no search, no stage) — so it doesn't move as the admin types. `only` narrows it to a Trontek team (view only). */
 export async function whatsappOnboardingSummary(only?: SQL): Promise<WhatsAppOnboardingSummary> {
   const summaryRows = await db
     .select({

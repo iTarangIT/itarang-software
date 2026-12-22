@@ -14,7 +14,6 @@
 import { and, eq, inArray, isNotNull, notInArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { dealerNbfcAssignments, nbfc, nbfcLoanProducts } from '@/lib/db/schema';
-import { lendersForDealer } from '@/lib/trontek/lenders';
 import type { LoanProductRow } from './match';
 
 export type LoadedLoanProduct = LoanProductRow & {
@@ -90,10 +89,7 @@ export async function loadActiveProductsForDealer(
     conditions.push(notInArray(nbfcLoanProducts.nbfc_id, blockedNbfcIds));
   }
 
-  // E-410: Trontek dealers get only Trontek's lenders, everyone else none of them.
-  const rows = await baseSelect.where(
-    and(...conditions, await lendersForDealer(dealerInternalId, nbfcLoanProducts.nbfc_id)),
-  );
+  const rows = await baseSelect.where(and(...conditions));
 
   return rows.map((r) => ({
     id: r.id,

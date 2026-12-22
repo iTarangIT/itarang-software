@@ -1,6 +1,5 @@
 import type { UploadCardValue } from "./FileUploadCard";
 import type { DealerTypeValue } from "@/lib/dealer/dealer-type";
-import type { OnboardingCompany } from "@/lib/trontek/companyChoice";
 
 export type CompanyType =
   | "sole_proprietorship"
@@ -55,11 +54,6 @@ export type ContactCard = {
 };
 
 export type CompanyStepData = {
-  // E-410 — iTarang (default) or Trontek, with the Trontek executive's code.
-  onboardingCompany: OnboardingCompany;
-  executiveCode: string;
-  /** Shown to the dealer only; the server resolves the code itself. */
-  executiveName: string;
   companyName: string;
   companyAddress: string;
   companyType: CompanyType;

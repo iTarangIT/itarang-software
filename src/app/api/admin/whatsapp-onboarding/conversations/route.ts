@@ -81,10 +81,10 @@ const lastActivity = sql<Date>`GREATEST(
 export const GET = withErrorHandler(async (req: Request) => {
   const user = await requireRole(READ_ROLES);
   // ID 119: full PAN only for the full-ID roles (masked for the partner login).
-  // E-410: a Trontek login verifies these dealers, so sees theirs in full, and sees only its own team's.
+  // E-410: a Trontek login sees only its own team's (view only, so IDs stay masked).
   const scope = await whatsappConsoleScope(user);
   const team = scope ? inTrontekScope(scope) : undefined;
-  const fullIds = seesFullDealerIds(user.role) || !!scope;
+  const fullIds = seesFullDealerIds(user.role);
 
   const url = new URL(req.url);
   const { page, limit, q, stage, type, approvedOnly } = QuerySchema.parse(

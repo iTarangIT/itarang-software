@@ -43,62 +43,12 @@ import {
   nbfcParty,
   type Party,
 } from "@/lib/notifications/provenance";
-import { partnerVerifierUserIds } from "@/lib/trontek/applications";
-import { trontekReviewerUserIds } from "@/lib/trontek/leads";
 
 /* ------------------------------------------------------------------ *
  * Shared helpers
  * ------------------------------------------------------------------ */
 
-/**
- * E-410 — the Trontek people who verify this application, besides the admins:
- * the executive's manager, else Trontek management. Empty for an iTarang one.
- */
-async function trontekVerifiers(applicationId: string | null | undefined): Promise<Recipient[]> {
-  if (!applicationId) return [];
-  try {
-    return (await partnerVerifierUserIds(applicationId)).map((userId) => ({
-      audience: { kind: "user" as const, userId },
-      as: TRONTEK_PARTY,
-      href: `/trontek/verification/${applicationId}`,
-    }));
-  } catch (error) {
-    console.error("[notify] could not list the Trontek verifiers:", error);
-    return [];
-  }
-}
-
-/** E-410 — the Trontek people who review this customer's KYC. Empty for an iTarang dealer's customer. */
-async function trontekReviewers(leadId: string): Promise<Recipient[]> {
-  try {
-    return (await trontekReviewerUserIds(leadId)).map((userId) => ({
-      audience: { kind: "user" as const, userId },
-      as: TRONTEK_PARTY,
-      href: `/trontek/customer-kyc/${leadId}`,
-    }));
-  } catch (error) {
-    console.error("[notify] could not list the Trontek reviewers:", error);
-    return [];
-  }
-}
-
-/** E-410 — staff set or corrected the sales executive, so the dealer is now this manager's. */
-export async function notifyTrontekAssigned(applicationId: string) {
-  const to = await trontekVerifiers(applicationId);
-  if (to.length === 0) return;
-  await emit({
-    type: "onboarding.trontek_assigned",
-    title: "A dealer was assigned to your team",
-    message: "The sales executive on a dealer's onboarding was changed. The dealer is now with your team for verification.",
-    stage: "Onboarding",
-    from: await actingParty(),
-    data: { application_id: applicationId },
-    to,
-  });
-}
-
 /** Admin's workspace for a lead — the one page that holds the whole file. */
-const TRONTEK_PARTY: Party = { ...ADMIN_PARTY, label: "Trontek" };
 const adminLead = (leadId: string, hash = "") => `/admin/kyc-review/${leadId}${hash}`;
 const nbfcLead = (leadId: string, hash = "") => `/nbfc/acquire/${leadId}${hash}`;
 const dealerLead = (leadId: string, sub = "") => `/dealer-portal/leads/${leadId}${sub}`;
@@ -312,10 +262,7 @@ export async function notifyOnboardingBankChanged(p: {
     stage: "Onboarding",
     from: dealerParty(p.businessName),
     data: { application_id: p.applicationId, fields: p.fields },
-    to: [
-      toAdmins({ href: `/admin/dealer-verification/${p.applicationId}` }),
-      ...(await trontekVerifiers(p.applicationId)),
-    ],
+    to: [toAdmins({ href: `/admin/dealer-verification/${p.applicationId}` })],
   });
 }
 
@@ -336,7 +283,7 @@ export async function notifyOnboardingSubmitted(p: {
     stage: "Onboarding",
     from: dealerParty(p.businessName),
     data: { dealerId: p.dealerId ?? null, application_id: p.applicationId ?? null },
-    to: [toAdmins({ href }), ...(await trontekVerifiers(p.applicationId))],
+    to: [toAdmins({ href })],
   });
 }
 
@@ -373,7 +320,6 @@ export async function notifyDealerAgreementInitiated(p: {
     },
     to: [
       toAdmins({ href: `/admin/dealer-verification/${p.dealerId}` }),
-      ...(await trontekVerifiers(p.dealerId)),
       {
         audience: { kind: "dealer", dealerId: p.dealerId },
         as: dealerParty(p.businessName),
@@ -410,7 +356,6 @@ export async function notifyDealerAgreementSigned(p: {
     data: { dealerId: p.dealerId, signer: signer, signer_side: p.signerSide, all_signed: p.allSigned },
     to: [
       toAdmins({ href: `/admin/dealer-verification/${p.dealerId}` }),
-      ...(await trontekVerifiers(p.dealerId)),
       {
         audience: { kind: "dealer", dealerId: p.dealerId },
         as: dealerParty(p.businessName),
@@ -620,7 +565,6 @@ export async function notifyKycSubmitted(p: {
     from: p.dealerName ? dealerParty(p.dealerName) : await actingParty(),
     to: [
       ...(held ? [] : [toAdmins({ href: adminLead(p.leadId) })]),
-      ...(await trontekReviewers(p.leadId)),
       toLeadNbfcs(p.leadId, { message: `KYC for ${who} was submitted and is now available.` }),
     ],
   });
@@ -674,7 +618,6 @@ export async function notifyConsentSigned(p: {
     data: { signer_name: p.signerName ?? null, signer_role: p.signerRole ?? "borrower", method: p.method ?? null },
     to: [
       toAdmins({ href: adminLead(p.leadId, "#consent") }),
-      ...(await trontekReviewers(p.leadId)),
       toLeadNbfcs(p.leadId, { href: nbfcLead(p.leadId, "#consent") }),
     ],
   });
@@ -703,7 +646,6 @@ export async function notifyDocsShared(p: {
     data: { doc_label: p.docLabel, count: n },
     to: [
       toAdmins({ href: adminLead(p.leadId, "#other-documentation") }),
-      ...(await trontekReviewers(p.leadId)),
       toLeadNbfcs(p.leadId, { href: nbfcLead(p.leadId, "#documents") }),
     ],
   });
@@ -2074,7 +2016,7 @@ export async function notifyKycAutoApproved(p: {
       blockers: p.blockers ?? null,
       providers_called: false,
     },
-    to: [toAdmins({ href: adminLead(p.leadId) }), ...(await trontekReviewers(p.leadId))],
+    to: [toAdmins({ href: adminLead(p.leadId) })],
   });
 }
 

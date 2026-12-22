@@ -131,22 +131,21 @@ export async function requireAdminAppUser(): Promise<AppUser | null> {
  */
 export async function requireAdminAppUserForLead(leadId: string): Promise<AppUser | null> {
   const appUser = await getAuthenticatedAppUser();
-  // E-410: a Trontek login passes only for its own dealers' customers (below).
+  // A Trontek login passes only to VIEW its own team's customer files
+  // (backOfficeMayReachLead). Every action uses requireKycReviewerForLead.
   if (!appUser || !leadId || !(ADMIN_ROLES.has(appUser.role) || isTrontekRole(appUser.role))) return null;
   const { backOfficeMayReachLead } = await import("@/lib/auth/requireLeadAccess");
   return (await backOfficeMayReachLead(appUser, leadId)) ? appUser : null;
 }
 
 /**
- * E-410: requireAdminAppUserForLead for a step that CHANGES the customer's KYC.
- * iTarang staff only view a Trontek customer's. Every action route under
- * /api/admin/kyc/[leadId] uses this; loan-stage routes keep the gate above.
+ * requireAdminAppUserForLead for a step that CHANGES the customer's KYC. Every
+ * action route under /api/admin/kyc/[leadId] uses this. 22 Dec 2026: Trontek
+ * logins only view; iTarang's Sales Head and CEO act on every file, Trontek's too.
  */
 export async function requireKycReviewerForLead(leadId: string): Promise<AppUser | null> {
   const appUser = await requireAdminAppUserForLead(leadId);
-  if (!appUser) return null;
-  const { trontekKycViewOnly } = await import("@/lib/trontek/leads");
-  return (await trontekKycViewOnly(appUser.role, leadId)) ? null : appUser;
+  return appUser && !isTrontekRole(appUser.role) ? appUser : null;
 }
 
 export async function requireDealerAppUser(): Promise<AppUser | null> {

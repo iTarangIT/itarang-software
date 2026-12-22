@@ -160,11 +160,10 @@ export async function otherFinanceGate(session: SessionRow, dealer: ActiveDealer
     const { getDealerConfig, effectivePrices } = await import("@/lib/other-finance/settings");
     const cfg = await getDealerConfig(dealer.dealerCode);
     if (!cfg.enabled) {
-      const { companyOf } = await import("@/lib/trontek/applications");
       await reply(
         session,
         "⚠️ *Other/Self Finance isn't switched on for your dealership yet.*\n\n" +
-          `Ask iTarang to enable it (Admin → Other/Self Finance). Until then please pick *${await companyOf(dealer.dealerCode)} Finance* or *Cash*.`,
+          "Ask iTarang to enable it (Admin → Other/Self Finance). Until then please pick *iTarang Finance* or *Cash*.",
       );
       return { ok: false };
     }

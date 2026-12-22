@@ -33,7 +33,7 @@ const SESSION_CHECK = new RegExp(
   [
     String.raw`\brequire[A-Z]\w*\s*\(`, // requireRole, requireAuth, requireLeadAccess, requireNbfcAccess, …
     String.raw`\bguardApi\s*\(`,
-    String.raw`\b(dealerCaller|adminCaller|adminCallerForFile)\s*\(`, // Other Finance: src/lib/other-finance/api.ts — all call requireRole
+    String.raw`\b(dealerCaller|adminCaller)\s*\(`, // Other Finance: src/lib/other-finance/api.ts — both call requireRole
     String.raw`\bgetSessionUser\s*\(`,
     String.raw`\bresolve\w*Actor\s*\(`,
     String.raw`\bgetAuthenticatedAppUser\s*\(`,
@@ -251,7 +251,6 @@ const OPEN_BY_DESIGN: Record<string, string> = {
   "/api/vendor/register": "scrap-vendor self-registration; creates a pending vendor for admin review",
   "/api/uploads/dealer-documents": "pre-login dealer onboarding and the correction link upload here",
   "/api/dealer-onboarding/salespeople": "salesperson dropdown on the pre-login onboarding form; names and roles only (ID 66)",
-  "/api/dealer-onboarding/partner-code": "company question on the pre-login onboarding form; answers an executive's name for a valid code, nothing else (E-410)",
   "/api/internal/log-client-error": "browser error log; a signed-out page can fail too",
   // No provider signature exists. These only FLAG a row or record consent; the
   // result itself is fetched from Decentro with our credentials, so a forged

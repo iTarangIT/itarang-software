@@ -92,8 +92,6 @@ export interface ActiveDealer {
     /** E-390 — open the iTarang admin's dealer check when the lead is created. */
     dealerCheck?: { reasonKind: string; candidates: Array<{ dealerId: string; name: string }>; waPhone: string | null };
   };
-  /** E-412 — a Trontek customer with no dealer: the salesperson the new lead is credited to. */
-  trontekDirectBy?: string;
 }
 
 /**
@@ -194,28 +192,7 @@ export async function resolvePushedCustomerDealer(target: {
   byUserId: string | null;
   byName: string;
   check?: { reasonKind: string; candidates: Array<{ dealerId: string; name: string }>; waPhone: string | null };
-  trontekExecutiveId?: string;
 }): Promise<ActiveDealer | null> {
-  // E-411: checked on every message, so a dealer moved to another salesperson
-  // stops being reachable. The file is the dealer's own from the start.
-  if (target.trontekExecutiveId) {
-    const { companyDealers, dealerLoginId } = await import("@/lib/trontek/whatsappTeam");
-    const { trontekDirectDealer, TRONTEK_DIRECT } = await import("@/lib/trontek/direct");
-    const direct = target.dealerCode === TRONTEK_DIRECT;
-    const own = direct
-      ? await trontekDirectDealer(target.trontekExecutiveId)
-      : (await companyDealers(target.trontekExecutiveId, { code: target.dealerCode }))[0];
-    const uploaderId = own ? await dealerLoginId(own.dealerId) : null;
-    if (!own || !uploaderId) return null;
-    return {
-      dealerCode: own.dealerId,
-      uploaderId,
-      dealerName: own.name,
-      financeEnabled: own.financeEnabled,
-      actor: { role: "dealer", displayName: `${target.byName} (Trontek)` },
-      ...(direct ? { trontekDirectBy: target.trontekExecutiveId } : {}),
-    };
-  }
   const house = await resolveHouseDealer();
   if (!house) return null;
   const financeEnabled = await resolveDealerFinanceEnabled(target.dealerCode);
@@ -373,11 +350,6 @@ export async function createCustomerLead(
       id: crypto.randomUUID(),
       lead_id: leadId,
     });
-
-    if (dealer.trontekDirectBy) {
-      const { creditDirectLead } = await import("@/lib/trontek/direct");
-      await creditDirectLead(tx, leadId, dealer.trontekDirectBy);
-    }
 
     if (dealer.pushedBy) {
       await tx.insert(auditLogs).values({

@@ -70,10 +70,8 @@ import {
   OPERATOR_DEALER_SKIP_ID,
   parseOperatorDealerAnswer,
 } from "@/lib/leads/pushToDealer";
-import { findTrontekDuplicate, tagApplication } from "@/lib/trontek/applications";
-import { webLink } from "@/lib/trontek/codes";
-import { trontekDirectDealer } from "@/lib/trontek/direct";
-import { companyDealers, executiveDealers, numberIsWithItarang, trontekOperator } from "@/lib/trontek/whatsappTeam";
+import { creditLeadToExecutive } from "@/lib/trontek/direct";
+import { trontekOperator } from "@/lib/trontek/whatsappTeam";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
 import { parseLeadAction } from "./leadActionButton";
@@ -176,25 +174,40 @@ export async function runOperatorTurn(
   await runOperatorTurnInner(hub, event, operator);
   // 20 Nov — remember any customer lead this turn created or touched, so
   // "My Leads" finds it later (a Skip / house-kept lead has no other trace).
-  await rememberCustomerLead(hub.id);
+  const leadId = await rememberCustomerLead(hub.id);
+  // 22 Dec 2026 — a Trontek sales executive's number: the customer file is
+  // credited to them (and so viewed by their manager). The first credit stands.
+  if (leadId) await creditTrontekLead(operator.id, leadId);
 }
 
-async function rememberCustomerLead(hubId: string): Promise<void> {
+async function creditTrontekLead(operatorId: string, leadId: string): Promise<void> {
+  try {
+    const trontek = await trontekOperator(operatorId);
+    if (trontek) await creditLeadToExecutive(leadId, trontek.executiveId);
+  } catch (err) {
+    console.warn("[WhatsApp/operator] Trontek credit failed", err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** The customer lead this turn is on, if any (remembered in My Leads). */
+async function rememberCustomerLead(hubId: string): Promise<string | null> {
   try {
     const fresh = await loadSession(hubId);
     const ctx = (fresh?.context ?? {}) as Ctx;
     const leadId = ctx.lead?.leadId;
-    if (!leadId || !ctx.op) return;
+    if (!leadId || !ctx.op) return null;
     const list = ctx.op.myLeadIds ?? [];
-    if (list[list.length - 1] === leadId) return;
+    if (list[list.length - 1] === leadId) return leadId;
     await mergeContext(fresh, (c) => {
       if (!c.op) return;
       const next = (c.op.myLeadIds ?? []).filter((id) => id !== leadId);
       next.push(leadId);
       c.op.myLeadIds = next.slice(-MY_LEAD_IDS_CAP);
     });
+    return leadId;
   } catch (err) {
     console.warn("[WhatsApp/operator] remember lead failed", err instanceof Error ? err.message : String(err));
+    return null;
   }
 }
 
@@ -210,7 +223,9 @@ async function runOperatorTurnInner(
     if (trontek && !trontek.active) {
       return await reply(hub, "Your Trontek WhatsApp access is switched off. Please contact your manager.");
     }
-    const operator: WhatsAppOperator = trontek ? { ...known, trontek } : known;
+    // 22 Dec 2026: otherwise exactly an iTarang salesperson's flow (their own dealers
+    // come from Account ownership, via whatsapp_operators.user_id = the executive).
+    const operator: WhatsAppOperator = known;
     const ctx = (hub.context ?? {}) as Ctx;
     const text = (event.text ?? "").trim();
     const isEscape = event.type === "text" && OP_ESCAPE.test(text);
@@ -396,18 +411,7 @@ async function onMenuChoice(
 }
 
 function helpText(operator: WhatsAppOperator): string {
-  if (operator.trontek) {
-    return (
-      "*How this works*\n\n" +
-      "🆕 *New Dealer* — give me the dealer's own WhatsApp number and name, then send their " +
-      "documents here. Or tap *Invite Dealer* and they upload from their own WhatsApp.\n\n" +
-      "✅ When the file is complete it goes to your Trontek manager for verification.\n\n" +
-      "📂 *Open Files* — carry on with a dealer you started.\n\n" +
-      "👤 *Customer KYC* — start a customer's KYC for one of your approved dealers, another Trontek dealer, or with no dealer.\n\n" +
-      "📋 *My Leads* — the customers you started from this number, with their stage.\n\n" +
-      "Type *menu* at any point to come back here."
-    );
-  }
+  void operator; // 22 Dec 2026: Trontek's salespeople get iTarang's menu and words.
   return (
     "*How onboarding over WhatsApp works*\n\n" +
     "1️⃣ *New Dealer* — give me the dealer's own WhatsApp number and name. " +
@@ -434,7 +438,6 @@ const CUSTOMER_DEALER_QUESTION =
   "👤 *Customer KYC*\n\nWhich dealer is this for? Send the dealer's mobile, or Skip.";
 
 const SKIP_BUTTON = [{ id: OPERATOR_DEALER_SKIP_ID, title: "Skip" }];
-const NO_DEALER_BUTTON = [{ id: OPERATOR_DEALER_SKIP_ID, title: "👤 No dealer" }];
 
 async function askCustomerDealer(hub: SessionRow, operator?: WhatsAppOperator): Promise<void> {
   await mergeContext(hub, (ctx) => {
@@ -445,13 +448,6 @@ async function askCustomerDealer(hub: SessionRow, operator?: WhatsAppOperator): 
     }
   });
 
-  // E-411 — a Trontek salesperson picks one of their own approved dealers, types
-  // another Trontek dealer's mobile, or (E-412) sends the customer with no dealer.
-  if (operator?.trontek) {
-    const own = await executiveDealers(operator.trontek.executiveId);
-    const direct = await trontekDirectDealer(operator.trontek.executiveId);
-    return await showCustomerDealerPick(hub, own, 0, true, !!direct);
-  }
 
   // E-390 — Battery Pool diagram 1: the dealers this iTarang salesperson owns
   // (Account ownership). One → tagged automatically; several → pick from a
@@ -478,10 +474,10 @@ const PICK_MOBILE_ID = "opdl_mobile";
 const PICK_MORE_ID = "opdl_more";
 
 /** E-390 — "Which dealer is this for?" as a list of the dealers the operator owns (or a shared number matches). */
-async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number, trontek = false, direct = false): Promise<void> {
+async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer[], page: number): Promise<void> {
   const start = page * DEALER_PICK_PAGE;
   const slice = dealers.slice(start, start + DEALER_PICK_PAGE);
-  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0, trontek, direct);
+  if (!slice.length && page > 0) return await showCustomerDealerPick(hub, dealers, 0);
   const rows: ListRow[] = slice.map((d) => ({
     id: `opdl_${d.dealerId}`,
     title: truncate(d.name, 24),
@@ -489,18 +485,14 @@ async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer
   }));
   if (start + DEALER_PICK_PAGE < dealers.length) rows.push({ id: PICK_MORE_ID, title: "➡️ More", description: "Next page" });
   rows.push({ id: PICK_MOBILE_ID, title: "📱 Other dealer", description: "Type the dealer's mobile" });
-  if (!trontek) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "⏭️ Skip", description: "Keep with iTarang House" });
-  if (direct) rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "👤 No dealer", description: "Send straight to Trontek" });
+  rows.push({ id: OPERATOR_DEALER_SKIP_ID, title: "⏭️ Skip", description: "Keep with iTarang House" });
   await mergeContext(hub, (ctx) => {
     if (ctx.op) ctx.op.dealerPickPage = page;
   });
   await setSession(hub.id, { current_state: "OP_CUST_DEALER_PICK" });
   await replyList(
     await loadSession(hub.id),
-    "👤 *Customer KYC*\n\nWhich dealer is this customer for? " +
-      (trontek
-        ? `Pick ${dealers.length ? "one of your dealers, *Other dealer*" : "*Other dealer*"}${direct ? " or *No dealer*" : ""}.`
-        : "Pick one of your dealers."),
+    "👤 *Customer KYC*\n\nWhich dealer is this customer for? Pick one of your dealers.",
     "Pick dealer",
     rows,
   );
@@ -509,26 +501,6 @@ async function showCustomerDealerPick(hub: SessionRow, dealers: PushTargetDealer
 async function onCustomerDealerPick(hub: SessionRow, event: InboundEvent, operator: WhatsAppOperator): Promise<void> {
   const choice = (event.text ?? "").trim();
   const ctx = (hub.context ?? {}) as Ctx;
-  if (operator.trontek) {
-    const own = await executiveDealers(operator.trontek.executiveId);
-    const direct = await trontekDirectDealer(operator.trontek.executiveId);
-    if (choice === PICK_MOBILE_ID) {
-      await setSession(hub.id, { current_state: "OP_CUST_DEALER" });
-      return await reply(
-        await loadSession(hub.id),
-        `Send the dealer's 10-digit mobile${direct ? ", or tap *No dealer*" : ""}.`,
-        direct ? NO_DEALER_BUTTON : undefined,
-      );
-    }
-    const picked =
-      choice === OPERATOR_DEALER_SKIP_ID
-        ? direct
-        : choice.startsWith("opdl_") && choice !== PICK_MORE_ID
-          ? (await companyDealers(operator.trontek.executiveId, { code: choice.slice("opdl_".length) }))[0]
-          : undefined;
-    if (picked) return await startWithCustomerDealer(hub, operator, picked, { reasonKind: "", candidates: [] });
-    return await showCustomerDealerPick(hub, own, (ctx.op?.dealerPickPage ?? 0) + (choice === PICK_MORE_ID ? 1 : 0), true, !!direct);
-  }
   const owned = await eligibleDealersForStaff(operator.userId).catch(() => [] as PushTargetDealer[]);
 
   if (choice === PICK_MORE_ID) return await showCustomerDealerPick(hub, owned, (ctx.op?.dealerPickPage ?? 0) + 1);
@@ -574,21 +546,13 @@ async function startWithCustomerDealer(
     name: target.name,
     byUserId: operator.userId,
     byName: operator.displayName,
-    ...(operator.trontek
-      ? { trontekExecutiveId: operator.trontek.executiveId }
-      : {
-          check: {
-            reasonKind: check.reasonKind,
-            candidates: check.candidates.map((d) => ({ dealerId: d.dealerId, name: d.name })),
-            waPhone: hub.wa_phone ?? null,
-          },
-        }),
+    check: {
+      reasonKind: check.reasonKind,
+      candidates: check.candidates.map((d) => ({ dealerId: d.dealerId, name: d.name })),
+      waPhone: hub.wa_phone ?? null,
+    },
   };
   const dealer = await resolvePushedCustomerDealer(picked);
-  if (!dealer && operator.trontek) {
-    await reply(hub, `Sorry, ${target.name} can't take this customer right now. Please check with your manager.`);
-    return await showOperatorMenu(hub, operator);
-  }
   if (!dealer) {
     await reply(hub, `Sorry, ${target.name} can't take this customer right now. Send another dealer's mobile, or Skip.`, SKIP_BUTTON);
     await setSession(hub.id, { current_state: "OP_CUST_DEALER" });
@@ -650,23 +614,6 @@ async function onCustomerDealer(
   operator: WhatsAppOperator,
 ): Promise<void> {
   const answer = parseOperatorDealerAnswer(event.text);
-  // Trontek: another Trontek dealer's mobile, or no dealer. Never the iTarang house.
-  if (operator.trontek) {
-    const { executiveId } = operator.trontek;
-    const direct = await trontekDirectDealer(executiveId);
-    const found =
-      answer.kind === "mobile" ? await companyDealers(executiveId, { mobile: answer.mobile }) : answer.kind === "skip" && direct ? [direct] : [];
-    if (found.length === 1) return await startWithCustomerDealer(hub, operator, found[0], { reasonKind: "", candidates: [] });
-    if (found.length > 1) {
-      await reply(hub, "That mobile belongs to more than one dealer — pick the right one.");
-      return await showCustomerDealerPick(hub, found, 0, true, !!direct);
-    }
-    return await reply(
-      hub,
-      `No approved Trontek dealer has that mobile number. Send it again${direct ? ", or tap *No dealer*" : ""}. Send *menu* to go back.`,
-      direct ? NO_DEALER_BUTTON : undefined,
-    );
-  }
   const ctx = (hub.context ?? {}) as Ctx;
 
   if (answer.kind === "mobile") {
@@ -794,7 +741,7 @@ async function showLeadCard(hub: SessionRow, operator: WhatsAppOperator, leadId:
     await reply(hub, "I couldn't find that lead any more.");
     return await showMyLeads(hub, operator, 0);
   }
-  if (operator.trontek) card.body = card.body.replace("KYC under iTarang review", "KYC under Trontek review");
+
   const draft = card.dealerId ? await getDealerDraft(card.dealerId, leadId).catch(() => null) : null;
 
   await mergeContext(hub, (ctx) => {
@@ -817,9 +764,7 @@ async function showLeadCard(hub: SessionRow, operator: WhatsAppOperator, leadId:
     card.body +
       (draft
         ? "\n\nThis lead is still open on WhatsApp — tap *Continue* to pick up where it stopped."
-        : operator.trontek
-          ? "\n\nThis lead has been sent in. Open it here any time to see its stage."
-          : "\n\nThis lead has left the WhatsApp capture steps — iTarang keeps you posted here."),
+        : "\n\nThis lead has left the WhatsApp capture steps — iTarang keeps you posted here."),
     buttons,
   );
 }
@@ -848,7 +793,7 @@ async function continueOperatorLead(hub: SessionRow, operator: WhatsAppOperator,
     return await showLeadCard(hub, operator, leadId);
   }
 
-  const house = operator.trontek ? null : await resolveHouseDealer();
+  const house = await resolveHouseDealer();
   const picked =
     house && card.dealerId === house.dealerCode
       ? undefined
@@ -857,7 +802,6 @@ async function continueOperatorLead(hub: SessionRow, operator: WhatsAppOperator,
           name: card.dealerName,
           byUserId: operator.userId,
           byName: operator.displayName,
-          ...(operator.trontek ? { trontekExecutiveId: operator.trontek.executiveId } : {}),
         };
   const dealer = (picked ? await resolvePushedCustomerDealer(picked) : null) ?? house;
   if (!dealer) {
@@ -876,8 +820,6 @@ async function continueOperatorLead(hub: SessionRow, operator: WhatsAppOperator,
 
 // ── New dealer file ─────────────────────────────────────────────────────────
 
-/** Matches no application: "every Trontek dealer" for findTrontekDuplicate. */
-const NO_APPLICATION = "00000000-0000-0000-0000-000000000000";
 
 async function onNewDealerPhone(
   hub: SessionRow,
@@ -894,19 +836,7 @@ async function onNewDealerPhone(
 
   // Don't let an operator start a file on a number that already belongs to a
   // live dealer — that number is already an identity in the system.
-  // E-411: for Trontek only an existing Trontek dealer stops here. One who is
-  // with iTarang may join Trontek as well, as a separate account.
-  if (operator.trontek) {
-    const mine = await findTrontekDuplicate({ id: NO_APPLICATION, gst_number: null, pan_number: null, owner_phone: waPhone });
-    if (mine) {
-      return await reply(
-        hub,
-        `⚠️ *${waPhone}* is already a Trontek dealer (${mine.companyName ?? mine.dealerCode}). ` +
-          "Send a different number, or type *menu* to go back.",
-      );
-    }
-  }
-  const existingDealer = operator.trontek ? null : await resolveWhatsAppDealer(waPhone).catch(() => null);
+  const existingDealer = await resolveWhatsAppDealer(waPhone).catch(() => null);
   if (existingDealer) {
     await reply(
       hub,
@@ -994,10 +924,6 @@ async function openFile(
       stamp_status: "pending",
       completion_status: "pending",
     }).returning();
-    // E-411: tagged in the same step, so the file is never seen as iTarang's.
-    if (operator.trontek) {
-      await tagApplication(tx, { applicationId: row.id, partner: true, code: operator.trontek.code, channel: "whatsapp", by: null });
-    }
     return row;
   });
 
@@ -1025,8 +951,7 @@ async function openFile(
     .where(eq(dealerOnboardingApplications.id, application.id));
 
   // ID 67 / P1-4: link this onboarding to the dealer's lead by phone.
-  // A Trontek dealer is on no iTarang lead.
-  if (!operator.trontek) await linkOnboardingToLead(application.id);
+  await linkOnboardingToLead(application.id);
 
   // One "chat started" signal per real dealer (the hub greeting fires none).
   await notifyOnboardingChatStarted({
@@ -1266,23 +1191,12 @@ async function onFileMenuChoice(
       await reply(hub, "This file has no dealer WhatsApp number to invite.");
       return await showFileMenu(hub, operator);
     }
-    // E-411: that number already opens the dealer's iTarang menu, and an invite would replace it.
-    if (operator.trontek && (await numberIsWithItarang(application.wa_phone))) {
-      await reply(
-        hub,
-        "This dealer already uses this number with *iTarang*, so I can't invite them here. " +
-          "Send me their documents yourself, or share your web form with them:\n\n" +
-          webLink(operator.trontek.code, process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://crm.itarang.com"),
-      );
-      return await showFileMenu(hub, operator);
-    }
     const { inviteDealerToApplication } = await import("./operator-handoff");
     const res = await inviteDealerToApplication({
       applicationId,
       dealerWaPhone: application.wa_phone,
       dealerName: application.owner_name || application.company_name || null,
       operatorFileSessionId: fileSessionId,
-      company: operator.trontek ? "Trontek" : "iTarang",
     });
     if (!res.ok) {
       await reply(
