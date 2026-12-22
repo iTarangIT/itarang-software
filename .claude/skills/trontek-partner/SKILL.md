@@ -92,7 +92,7 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 
 | Question | Status |
 |---|---|
-| Incentive slabs: how much, for which event? | Waiting. Do not invent amounts |
+| Incentive slabs: how much, for which event? | Waiting. iTarang enters them on the Slabs screen; never invent amounts |
 | "Dealers Activated" | Assumed: at least one customer file sent for KYC |
 | Executive changes manager | Assumed: past results stay with the old manager |
 | Who adds sales managers? | Decided 21 Dec: Trontek management (or iTarang) on `/trontek`; the login is created in the same step (`logins.ts`) |
@@ -106,8 +106,9 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 2. Team setup, Excel template, upload, logins, WhatsApp numbers - built.
 3. Same flow as iTarang, credit, view-only pages (22 Dec) - built.
 4. Performance counts per executive and manager, date filter, CSV (`/trontek/performance`) - built.
-5. Incentive ledger phase 1 - built. Next: incentive columns on Performance + ledger CSV, then a
-   slabs screen (slabs are entered by hand until then). Targets and revenue later.
+5. Incentive ledger phase 1 and the slabs screen (Slabs on /trontek/incentives: add, end, delete
+   if unused; overlaps refused; a back-dated slab pays past events at once) - built. Next:
+   incentive columns on Performance + ledger CSV.
 
 ## Before calling a step done
 

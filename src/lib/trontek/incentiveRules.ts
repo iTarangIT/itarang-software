@@ -83,3 +83,57 @@ export function referenceProblem(ref: string): string | null {
 
 export const inr = (n: number) =>
   `₹${n.toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+// ── Slabs ────────────────────────────────────────────────────────────────────
+// One row per rate: event, count range in the executive's IST month (to = open
+// ended when null), amount, and the IST days it is in force (to = open ended).
+// Slabs are never edited (earned rows point at them): to change a rate, end the
+// old one and add a new one from the next day.
+
+export type SlabInput = {
+  event: IncentiveEvent;
+  minCount: number;
+  maxCount: number | null;
+  amount: number;
+  from: string;
+  to: string | null;
+};
+export type SlabRange = { id?: string; event: string; minCount: number; maxCount: number | null; from: string; to: string | null };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const isDay = (s: unknown): s is string => typeof s === "string" && DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+const overlaps = (a1: number, a2: number | null, b1: number, b2: number | null) =>
+  a1 <= (b2 ?? Infinity) && b1 <= (a2 ?? Infinity);
+const daysOverlap = (a1: string, a2: string | null, b1: string, b2: string | null) =>
+  a1 <= (b2 ?? "9999-12-31") && b1 <= (a2 ?? "9999-12-31");
+
+/** Why this slab cannot be added, or null. */
+export function slabProblem(s: SlabInput, existing: SlabRange[]): string | null {
+  if (!(INCENTIVE_EVENTS as readonly string[]).includes(s.event)) return "Pick what earns the incentive.";
+  if (!Number.isInteger(s.minCount) || s.minCount < 1) return "\"From\" count must be 1 or more.";
+  if (s.maxCount !== null && (!Number.isInteger(s.maxCount) || s.maxCount < s.minCount)) {
+    return "\"To\" count must be at least the \"from\" count, or left blank for no limit.";
+  }
+  if (!(s.amount > 0)) return "Enter the amount in rupees.";
+  if (!isDay(s.from)) return "Pick the date the rate starts.";
+  if (s.to !== null && (!isDay(s.to) || s.to < s.from)) return "The end date must be on or after the start date.";
+  const clash = existing.find(
+    (e) => e.event === s.event && overlaps(s.minCount, s.maxCount, e.minCount, e.maxCount) && daysOverlap(s.from, s.to, e.from, e.to),
+  );
+  if (clash) {
+    return `This overlaps the ${EVENT_LABEL[s.event].toLowerCase()} slab for ${countLabel(clash.minCount, clash.maxCount)} from ${clash.from}${clash.to ? ` to ${clash.to}` : ""}. End that slab first, or change the counts or dates.`;
+  }
+  return null;
+}
+
+/** Why a slab cannot end on this day, or null. */
+export function endProblem(slab: { from: string; to: string | null }, day: string): string | null {
+  if (!isDay(day)) return "Pick the last day of this rate.";
+  if (day < slab.from) return "The last day cannot be before the rate started. Delete the slab instead, if nothing was earned at it.";
+  if (slab.to !== null && day > slab.to) return "This slab already ends earlier.";
+  return null;
+}
+
+export const countLabel = (min: number, max: number | null) =>
+  max === null ? (min === 1 ? "every one" : `no. ${min} onward`) : min === max ? `no. ${min}` : `no. ${min}–${max}`;

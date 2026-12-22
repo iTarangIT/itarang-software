@@ -69,7 +69,7 @@ export default function IncentiveBoard({ summary, canAct }: { summary: Summary; 
     <>
       {!summary.slabsReady && (
         <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <strong>Slabs pending.</strong> Trontek has not sent the incentive amounts yet, so nothing is earned yet. Once
+          <strong>Slabs pending.</strong> No incentive amounts have been entered yet (see Slabs below), so nothing is earned yet. Once
           the slabs are entered, earlier dealers and files are counted at the slab in force on their day.
         </p>
       )}

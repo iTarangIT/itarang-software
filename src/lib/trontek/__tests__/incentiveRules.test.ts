@@ -50,3 +50,37 @@ describe("Trontek incentive rules", () => {
     expect(inr(99.5)).toBe("₹99.50");
   });
 });
+
+import { endProblem, slabProblem, countLabel } from "../incentiveRules";
+
+describe("Trontek incentive slabs", () => {
+  const base = { event: "dealer_onboarded" as const, minCount: 1, maxCount: 2, amount: 300, from: "2026-12-01", to: null };
+  const existing = [{ event: "dealer_onboarded", minCount: 1, maxCount: 2, from: "2026-12-01", to: "2026-12-31" }];
+
+  it("checks the fields", () => {
+    expect(slabProblem(base, [])).toBeNull();
+    expect(slabProblem({ ...base, minCount: 0 }, [])).toMatch(/1 or more/);
+    expect(slabProblem({ ...base, maxCount: 0 }, [])).toMatch(/at least/);
+    expect(slabProblem({ ...base, amount: 0 }, [])).toMatch(/amount/);
+    expect(slabProblem({ ...base, from: "2026-13-01" }, [])).toMatch(/starts/);
+    expect(slabProblem({ ...base, to: "2026-11-30" }, [])).toMatch(/on or after/);
+  });
+
+  it("refuses overlapping counts on overlapping days for the same event", () => {
+    expect(slabProblem(base, existing)).toMatch(/overlaps/);
+    expect(slabProblem({ ...base, minCount: 2, maxCount: null }, existing)).toMatch(/overlaps/);
+    expect(slabProblem({ ...base, minCount: 3, maxCount: null }, existing)).toBeNull(); // next tier
+    expect(slabProblem({ ...base, from: "2027-01-01" }, existing)).toBeNull(); // after it ends
+    expect(slabProblem({ ...base, event: "file_disbursed" }, existing)).toBeNull(); // another event
+  });
+
+  it("ends a slab only inside its days", () => {
+    expect(endProblem({ from: "2026-12-01", to: null }, "2026-12-31")).toBeNull();
+    expect(endProblem({ from: "2026-12-01", to: null }, "2026-11-30")).toMatch(/before/);
+    expect(endProblem({ from: "2026-12-01", to: "2026-12-10" }, "2026-12-20")).toMatch(/already ends/);
+  });
+
+  it("labels counts", () => {
+    expect([countLabel(1, null), countLabel(3, null), countLabel(1, 2), countLabel(4, 4)]).toEqual(["every one", "no. 3 onward", "no. 1–2", "no. 4"]);
+  });
+});

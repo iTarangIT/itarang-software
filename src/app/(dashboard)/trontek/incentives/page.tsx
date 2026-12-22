@@ -5,10 +5,11 @@
  */
 import { requireRole } from "@/lib/auth-utils";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
-import { incentiveSummary } from "@/lib/trontek/incentives";
+import { incentiveSummary, listSlabs } from "@/lib/trontek/incentives";
 import { trontekScopeFor } from "@/lib/trontek/scope";
 import { TRONTEK_ADMIN_ROLES } from "@/lib/trontek/team";
 import IncentiveBoard from "./IncentiveBoard";
+import SlabsPanel from "./SlabsPanel";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Trontek incentives" };
@@ -17,6 +18,7 @@ export default async function TrontekIncentivesPage() {
   const user = await requireRole([...TRONTEK_PAGE_ROLES]);
   const scope = await trontekScopeFor(user);
   const summary = scope ? await incentiveSummary(scope) : null;
+  const slabs = scope ? await listSlabs() : [];
   const canAct = TRONTEK_ADMIN_ROLES.includes((user.role ?? "").toLowerCase());
 
   return (
@@ -31,7 +33,10 @@ export default async function TrontekIncentivesPage() {
           Your login is not linked to a Trontek team yet. Please ask iTarang to check it.
         </p>
       ) : (
-        <IncentiveBoard summary={summary} canAct={canAct} />
+        <>
+          <IncentiveBoard summary={summary} canAct={canAct} />
+          <SlabsPanel slabs={slabs} canAct={canAct} />
+        </>
       )}
     </main>
   );

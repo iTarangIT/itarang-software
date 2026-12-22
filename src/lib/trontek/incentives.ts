@@ -15,7 +15,10 @@ import { db } from "@/lib/db";
 import { partnerIncentiveLedger, partnerIncentiveSlabs, partnerMembers, users } from "@/lib/db/schema";
 import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
 import { creditedDealerExecutive } from "./applications";
-import { addTotals, EVENT_LABEL, parseEventKey, releaseProblem, totalsOf, ZERO, type Totals } from "./incentiveRules";
+import {
+  addTotals, endProblem, EVENT_LABEL, parseEventKey, releaseProblem, slabProblem, totalsOf, ZERO,
+  type SlabInput, type SlabRange, type Totals,
+} from "./incentiveRules";
 import { creditedExecutive } from "./leads";
 import { executivesOf } from "./performance";
 import type { TrontekScope } from "./scopeRules";
@@ -208,4 +211,97 @@ export async function recordAdjustment(p: { executiveId: string; amount: number;
     });
     console.log(`[trontek/incentives] ${p.by} adjusted ${p.executiveId} by ${p.amount}`);
   });
+}
+
+// ── Slabs ────────────────────────────────────────────────────────────────────
+
+export type Slab = SlabRange & { id: string; amount: number; used: number; createdBy: string | null; createdAt: string };
+
+/** Every slab, newest rates first, with how many earned rows used it. */
+export async function listSlabs(): Promise<Slab[]> {
+  if (!(await hasTrontekTables())) return [];
+  const s = partnerIncentiveSlabs;
+  const rows = await db
+    .select({
+      id: s.id, event: s.event, minCount: s.min_count, maxCount: s.max_count, amount: s.amount,
+      from: s.effective_from, to: s.effective_to, createdBy: users.name, createdAt: s.created_at,
+      used: sql<number>`(SELECT count(*)::int FROM partner_incentive_ledger l WHERE l.slab_id = ${s.id})`,
+    })
+    .from(s)
+    .leftJoin(users, eq(users.id, s.created_by))
+    .orderBy(s.event, desc(s.effective_from), s.min_count);
+  return rows.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    used: Number(r.used),
+    from: String(r.from).slice(0, 10),
+    to: r.to ? String(r.to).slice(0, 10) : null,
+    createdAt: new Date(r.createdAt).toISOString(),
+  }));
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** One writer at a time, so two people cannot add clashing slabs together. */
+async function lockOrg(tx: Tx): Promise<string> {
+  const rows = rowsOf<{ id: string }>(await tx.execute(sql`SELECT id FROM partner_orgs WHERE slug = 'trontek' FOR UPDATE`));
+  if (!rows[0]) throw new TeamError("The Trontek module is not set up on this environment yet.", 503);
+  return rows[0].id;
+}
+
+async function rangesOf(tx: Tx, orgId: string): Promise<SlabRange[]> {
+  const s = partnerIncentiveSlabs;
+  const rows = await tx
+    .select({ id: s.id, event: s.event, minCount: s.min_count, maxCount: s.max_count, from: s.effective_from, to: s.effective_to })
+    .from(s)
+    .where(eq(s.org_id, orgId));
+  return rows.map((r) => ({ ...r, from: String(r.from).slice(0, 10), to: r.to ? String(r.to).slice(0, 10) : null }));
+}
+
+export async function addSlab(input: SlabInput, by: string): Promise<{ id: string; earned: number }> {
+  const id = await db.transaction(async (tx) => {
+    const orgId = await lockOrg(tx);
+    const problem = slabProblem(input, await rangesOf(tx, orgId));
+    if (problem) throw new TeamError(problem, 409);
+    const [row] = await tx
+      .insert(partnerIncentiveSlabs)
+      .values({
+        org_id: orgId, event: input.event, min_count: input.minCount, max_count: input.maxCount,
+        amount: input.amount.toFixed(2), effective_from: input.from, effective_to: input.to, created_by: by,
+      })
+      .returning({ id: partnerIncentiveSlabs.id });
+    return row.id;
+  });
+  console.log(`[trontek/incentives] ${by} added slab ${id} (${input.event} ${input.minCount}-${input.maxCount ?? "∞"} ₹${input.amount} from ${input.from})`);
+  // Past events in its days earn now.
+  return { id, earned: await syncEarned() };
+}
+
+/** Set the last day a slab is in force. Rows already earned at it stay. */
+export async function endSlab(id: string, day: string, by: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const orgId = await lockOrg(tx);
+    const slab = (await rangesOf(tx, orgId)).find((r) => r.id === id);
+    if (!slab) throw new TeamError("That slab was not found.", 404);
+    const problem = endProblem(slab, day);
+    if (problem) throw new TeamError(problem, 409);
+    await tx.update(partnerIncentiveSlabs).set({ effective_to: day }).where(eq(partnerIncentiveSlabs.id, id));
+  });
+  console.log(`[trontek/incentives] ${by} ended slab ${id} on ${day}`);
+}
+
+/** Delete a slab nothing was earned at (a typing mistake). */
+export async function deleteSlab(id: string, by: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockOrg(tx);
+    const [used] = await tx
+      .select({ id: partnerIncentiveLedger.id })
+      .from(partnerIncentiveLedger)
+      .where(eq(partnerIncentiveLedger.slab_id, id))
+      .limit(1);
+    if (used) throw new TeamError("Incentives were already earned at this slab, so it stays. End it instead.", 409);
+    const gone = await tx.delete(partnerIncentiveSlabs).where(eq(partnerIncentiveSlabs.id, id)).returning({ id: partnerIncentiveSlabs.id });
+    if (!gone.length) throw new TeamError("That slab was not found.", 404);
+  });
+  console.log(`[trontek/incentives] ${by} deleted unused slab ${id}`);
 }
