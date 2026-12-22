@@ -124,11 +124,11 @@ async function getJson<T>(url: string): Promise<T> {
     return (await res.json()).data as T;
 }
 
-// "Read every 30 s": each active-tab query re-fetches on this interval (only the enabled
-// queries for the current tab poll, and only while the tab is focused). Honest caveat lives on
-// the cadence readout — the stored feed updates ~every 8.5 min, so most refetches return the
-// same values; polling faster than the poller writes does not raise resolution.
-const LIVE_30S = { refetchInterval: 30_000 } as const;
+// Each active-tab query re-fetches every 60 s (only the enabled queries for the current tab
+// poll, and only while the tab is focused). The live poller stores a snapshot every 5 min
+// (POLL_STATE_SEC=300, 22 Dec 2026), so polling faster than that only re-reads the same rows;
+// 60 s keeps the "last sample" age current without hammering the IoT DB.
+const LIVE_REFRESH = { refetchInterval: 60_000 } as const;
 
 function fmtInterval(s: number | null): string {
     if (s == null) return '—';
@@ -148,7 +148,7 @@ function fmtAge(iso: string | null): string {
 
 /**
  * The honest telemetry-cadence line under the stat cards. It says out loud what "reads every
- * 30 s" really means here: the page refreshes every 30 s, but the poller stores samples ~8.5 min
+ * minute" really means here: the page refreshes every 60 s, but the poller stores samples ~5 min
  * apart, so most refreshes re-read the same values. Better to state the real cadence than to let
  * a fast refresh imply a fast feed.
  */
@@ -158,7 +158,7 @@ function CadenceReadout({ cadence }: { cadence: TelemetryCadence | undefined }) 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-gray-400">
             <span className="inline-flex items-center gap-1.5 text-emerald-600">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Live · refreshes every 30 s
+                Live · refreshes every 60 s
             </span>
             <span className="text-gray-300">·</span>
             <span>
@@ -173,9 +173,9 @@ function CadenceReadout({ cadence }: { cadence: TelemetryCadence | undefined }) 
             )}
             <span
                 className="text-gray-400/90 underline decoration-dotted underline-offset-2"
-                title="The device streams every ~30 s, but the AWS poller subsamples to ~100 rows/day. Refreshing every 30 s re-reads the same stored samples between writes — it does not raise the data's resolution."
+                title="The device streams every ~30 s, but the live poller stores one snapshot every 5 min. Refreshing faster re-reads the same stored samples between writes — it does not raise the data's resolution."
             >
-                why not 30 s?
+                why not live 30 s?
             </span>
         </div>
     );
@@ -215,12 +215,12 @@ export function BatteryAnalytics() {
     });
 
     // Real stored-sample cadence for the header readout — always on when a battery is picked,
-    // and polled every 30 s so the "last sample" age stays live.
+    // and polled every 60 s so the "last sample" age stays live.
     const { data: cadence } = useQuery<TelemetryCadence>({
         queryKey: ['intellicar-cadence', battery, qp],
         enabled: !!battery,
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<TelemetryCadence>(`/api/telemetry/analytics/cadence?vehicleno=${encodeURIComponent(battery)}&${qp}`),
     });
 
@@ -230,7 +230,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-ah-trend', battery, qp],
         enabled: on(needs.ah),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<AhAnalytics>(`/api/telemetry/analytics/ah-trend?vehicleno=${v}&${qp}`),
     });
 
@@ -238,7 +238,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-discharge', battery, qp],
         enabled: on(needs.discharge),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<DischargeAnalytics>(`/api/telemetry/analytics/discharge-cycles?vehicleno=${v}&${qp}`),
     });
 
@@ -246,7 +246,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-deep-discharge', battery, qp],
         enabled: on(needs.deep),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<DeepDischargeData>(`/api/telemetry/analytics/deep-discharge?vehicleno=${v}&${qp}`),
     });
 
@@ -257,7 +257,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-energy-monthly', battery, wp],
         enabled: on(needs.monthly),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () =>
             getJson<EnergyDataT>(
                 `/api/telemetry/analytics/energy-trend?vehicleno=${v}&${wp}&granularity=month`,
@@ -267,7 +267,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-distance-monthly', battery, wp],
         enabled: on(needs.monthly),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () =>
             getJson<DistanceData>(
                 `/api/telemetry/analytics/distance-trend?vehicleno=${v}&${wp}&granularity=month`,
@@ -278,7 +278,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-distance', battery, qp],
         enabled: on(needs.distance),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<DistanceData>(`/api/telemetry/analytics/distance-trend?vehicleno=${v}&${qp}`),
     });
 
@@ -286,7 +286,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-discharge-km', battery, qp],
         enabled: on(needs.km),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<DischargeKmData>(`/api/telemetry/analytics/discharge-vs-km?vehicleno=${v}&${qp}`),
     });
 
@@ -294,7 +294,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-electrical', battery, qp],
         enabled: on(needs.electrical),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<ElectricalData>(`/api/telemetry/analytics/electrical-trend?vehicleno=${v}&${qp}`),
     });
 
@@ -302,7 +302,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-geo', battery, qp],
         enabled: on(needs.geo),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<BatteryGeoData>(`/api/telemetry/analytics/geo?vehicleno=${v}&${qp}`),
     });
 
@@ -310,7 +310,7 @@ export function BatteryAnalytics() {
         queryKey: ['intellicar-soc-timeline', battery, qp],
         enabled: on(needs.timeline),
         placeholderData: keepPreviousData,
-        ...LIVE_30S,
+        ...LIVE_REFRESH,
         queryFn: () => getJson<SocTimeline>(`/api/telemetry/analytics/soc-timeline?vehicleno=${v}&${qp}`),
     });
 
