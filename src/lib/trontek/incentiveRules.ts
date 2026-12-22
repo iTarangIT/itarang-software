@@ -69,16 +69,37 @@ export function releaseProblem(amount: number, pending: number): string | null {
   return null;
 }
 
-/** A voucher code is cash: keep only a reference (order id, last digits). */
-export function referenceProblem(ref: string): string | null {
-  const r = ref.trim();
-  if (r.length < 3) return "Enter a reference for the voucher (order id or its last 4 digits).";
-  if (r.length > 80) return "Keep the reference under 80 characters.";
-  // Amazon gift card claim codes look like XXXX-XXXXXX-XXXX (14+ letters/digits).
-  if (/^[A-Z0-9]{4}-?[A-Z0-9]{6}-?[A-Z0-9]{4,5}$/i.test(r)) {
-    return "This looks like the voucher code itself. Enter only a reference, such as the order id or the last 4 digits.";
-  }
+/**
+ * 22 Dec 2026 (user): the voucher's coupon code or link is optional, and the
+ * executive sees it on their own login. It is cash, so Trontek sales managers
+ * see only that it was sent (voucherForViewer).
+ */
+/** Who may record a voucher sent: iTarang's Sales Head, CEO, admin, and Trontek management. */
+export const INCENTIVE_RELEASE_ROLES = ["admin", "sales_head", "ceo", "trontek_management"] as const;
+
+export function voucherProblem(voucher: string | null | undefined): string | null {
+  const v = (voucher ?? "").trim();
+  if (!v) return null;
+  if (v.length > 500) return "Keep the coupon code or link under 500 characters.";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !isVoucherLink(v)) return "A link must start with https:// or http://.";
   return null;
+}
+
+/** A link we may show as clickable: http(s) only, never javascript: and the like. */
+export function isVoucherLink(v: string): boolean {
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+/** Who may read the code: the executive and the people who send it; a Trontek sales manager may not. */
+export function voucherForViewer(voucher: string | null, viewerRole: string | null | undefined): { voucher: string | null; voucherHidden: boolean } {
+  if (!voucher) return { voucher: null, voucherHidden: false };
+  if ((viewerRole ?? "").trim().toLowerCase() === "trontek_manager") return { voucher: null, voucherHidden: true };
+  return { voucher, voucherHidden: false };
 }
 
 export const inr = (n: number) =>

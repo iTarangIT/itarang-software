@@ -12,6 +12,7 @@
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { istRangeTz } from "@/lib/digests/window";
 import { partnerIncentiveLedger, partnerIncentiveSlabs, partnerMembers, users } from "@/lib/db/schema";
 import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
 import { creditedDealerExecutive } from "./applications";
@@ -129,7 +130,10 @@ export type LedgerLine = {
   amount: number;
   what: string;
   record: string | null;
+  /** The coupon code or link, when the viewer may see it. */
   voucherReference: string | null;
+  /** A voucher was sent with a code, kept from this viewer. */
+  voucherHidden?: boolean;
   by: string | null;
   at: string;
 };
@@ -186,7 +190,7 @@ async function lockExecutive(tx: Parameters<Parameters<typeof db.transaction>[0]
 }
 
 /** Record a voucher sent by hand. Never more than is pending. */
-export async function recordRelease(p: { executiveId: string; amount: number; reference: string; note?: string; by: string }) {
+export async function recordRelease(p: { executiveId: string; amount: number; voucher?: string | null; note?: string; by: string }) {
   await syncEarned();
   return db.transaction(async (tx) => {
     const { orgId, totals } = await lockExecutive(tx, p.executiveId);
@@ -194,7 +198,7 @@ export async function recordRelease(p: { executiveId: string; amount: number; re
     if (problem) throw new TeamError(problem, 409);
     await tx.insert(partnerIncentiveLedger).values({
       org_id: orgId, executive_id: p.executiveId, kind: "released", amount: p.amount.toFixed(2),
-      voucher_reference: p.reference.trim(), note: p.note?.trim() || null, created_by: p.by,
+      voucher_reference: p.voucher?.trim() || null, note: p.note?.trim() || null, created_by: p.by,
     });
     console.log(`[trontek/incentives] ${p.by} released ${p.amount} to ${p.executiveId}`);
     return { pending: totals.pending - p.amount };
@@ -304,4 +308,41 @@ export async function deleteSlab(id: string, by: string): Promise<void> {
     if (!gone.length) throw new TeamError("That slab was not found.", 404);
   });
   console.log(`[trontek/incentives] ${by} deleted unused slab ${id}`);
+}
+
+/**
+ * Per executive, in paise, for the performance page:
+ *   earned    earned rows whose dealer/file event falls in the IST days, plus adjustments recorded in them
+ *   released  vouchers recorded in the IST days
+ *   pending   owed today (all time)
+ * The event's own date comes from the record the key names, as syncEarned dated it.
+ */
+export async function incentiveMoney(from: string | null, to: string | null) {
+  const key = sql`partner_incentive_ledger.event_key`;
+  const id = sql`split_part(${key}, ':', 2)`;
+  const eventAt = sql`COALESCE(CASE split_part(${key}, ':', 1)
+      WHEN 'dealer_onboarded' THEN (SELECT a.approved_at AT TIME ZONE 'UTC' FROM dealer_onboarding_applications a WHERE a.id::text = ${id})
+      WHEN 'file_disbursed' THEN (SELECT min(s.disbursed_at) FROM loan_sanctions s WHERE s.lead_id = ${id})
+      WHEN 'dealer_activated' THEN (SELECT min(q.created_at) FROM admin_verification_queue q JOIN leads l ON l.id = q.lead_id WHERE l.dealer_id = ${id})
+    END, partner_incentive_ledger.created_at)`;
+  const rows = rowsOf<{ ex: string; earned: string | number; released: string | number; pending: string | number }>(
+    await db.execute(sql`
+      SELECT executive_id::text AS ex,
+             COALESCE(round(100 * sum(amount) FILTER (WHERE
+               (kind = 'earned' AND ${istRangeTz(eventAt, from, to)})
+               OR (kind = 'adjustment' AND ${istRangeTz(sql`partner_incentive_ledger.created_at`, from, to)}))), 0) AS earned,
+             COALESCE(round(100 * sum(amount) FILTER (WHERE kind = 'released'
+               AND ${istRangeTz(sql`partner_incentive_ledger.created_at`, from, to)})), 0) AS released,
+             COALESCE(round(100 * sum(CASE WHEN kind = 'released' THEN -amount ELSE amount END)), 0) AS pending
+        FROM partner_incentive_ledger
+       GROUP BY 1
+    `),
+  );
+  const map = (k: "earned" | "released" | "pending") => new Map(rows.map((r) => [r.ex, Number(r[k])]));
+  return { earned: map("earned"), released: map("released"), pending: map("pending") };
+}
+
+export async function slabsReady(): Promise<boolean> {
+  const [slab] = await db.select({ id: partnerIncentiveSlabs.id }).from(partnerIncentiveSlabs).limit(1);
+  return !!slab;
 }

@@ -51,8 +51,11 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 8. **Incentives phase 1 is built** (`incentiveRules.ts`, `incentives.ts`, `/trontek/incentives`):
    earned rows are written automatically (dealer onboarded, dealer activated, file disbursed;
    one per event key, at the slab in force on the IST day, tiered by count in the IST month);
-   iTarang Sales Head/CEO/admin record vouchers sent (never above pending, a reference, never
-   the code) and signed adjustments with a reason. Trontek logins view their team. Rows are
+   iTarang Sales Head/CEO/admin and Trontek management record vouchers sent (never above
+   pending), with an optional coupon code or link in `voucher_reference` (user, 22 Dec 2026).
+   The executive sees it on their ASM login at `/asm/incentives`; a Trontek sales manager sees
+   only that it was sent (`voucherForViewer`). Signed adjustments with a reason: iTarang only.
+   Trontek logins view their team. Rows are
    never edited. A credit changed later does not move an earned row: adjust instead.
    Targets and revenue: later phase.
 9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
@@ -107,8 +110,9 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 3. Same flow as iTarang, credit, view-only pages (22 Dec) - built.
 4. Performance counts per executive and manager, date filter, CSV (`/trontek/performance`) - built.
 5. Incentive ledger phase 1 and the slabs screen (Slabs on /trontek/incentives: add, end, delete
-   if unused; overlaps refused; a back-dated slab pays past events at once) - built. Next:
-   incentive columns on Performance + ledger CSV.
+   if unused; overlaps refused; a back-dated slab pays past events at once) and incentive
+   columns on Performance + its CSV (earned by the event's own date, released by the day
+   recorded, pending as of today; money kept in paise) - built. Next: targets.
 
 ## Before calling a step done
 

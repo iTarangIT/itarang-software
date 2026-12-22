@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { addTotals, inr, parseAmount, parseEventKey, referenceProblem, releaseProblem, totalsOf, ZERO } from "../incentiveRules";
+import {
+  addTotals, INCENTIVE_RELEASE_ROLES, inr, isVoucherLink, parseAmount, parseEventKey, releaseProblem, totalsOf,
+  voucherForViewer, voucherProblem, ZERO,
+} from "../incentiveRules";
 
 describe("Trontek incentive rules", () => {
   it("pending = earned + adjustments − released, without float drift", () => {
@@ -37,12 +40,25 @@ describe("Trontek incentive rules", () => {
     expect(releaseProblem(100, 0)).toMatch(/pending/);
   });
 
-  it("keeps voucher codes out of the reference", () => {
-    expect(referenceProblem("Order 402-1234567")).toBeNull();
-    expect(referenceProblem("…4821")).toBeNull();
-    expect(referenceProblem("AQ7X-RT6Y2B-K9PL")).toMatch(/voucher code itself/);
-    expect(referenceProblem("AQ7XRT6Y2BK9PL")).toMatch(/voucher code itself/);
-    expect(referenceProblem("ab")).toMatch(/reference/);
+  it("takes an optional coupon code or an http(s) link", () => {
+    expect(voucherProblem("")).toBeNull();
+    expect(voucherProblem(undefined)).toBeNull();
+    expect(voucherProblem("AQ7X-RT6Y2B-K9PL")).toBeNull();
+    expect(voucherProblem("https://www.amazon.in/gc/redeem?code=X")).toBeNull();
+    expect(voucherProblem("javascript:alert(1)")).toMatch(/https:\/\//);
+    expect(voucherProblem("x".repeat(501))).toMatch(/500/);
+    expect(isVoucherLink("https://amazon.in/x")).toBe(true);
+    expect(isVoucherLink("AQ7X-RT6Y2B-K9PL")).toBe(false);
+    expect(isVoucherLink("javascript:alert(1)")).toBe(false);
+  });
+
+  it("hides the code from a Trontek sales manager only", () => {
+    expect(voucherForViewer("AQ7X", "trontek_manager")).toEqual({ voucher: null, voucherHidden: true });
+    expect(voucherForViewer("AQ7X", "trontek_management")).toEqual({ voucher: "AQ7X", voucherHidden: false });
+    expect(voucherForViewer("AQ7X", "sales_head")).toEqual({ voucher: "AQ7X", voucherHidden: false });
+    expect(voucherForViewer(null, "trontek_manager")).toEqual({ voucher: null, voucherHidden: false });
+    expect(INCENTIVE_RELEASE_ROLES).toContain("trontek_management");
+    expect(INCENTIVE_RELEASE_ROLES).not.toContain("trontek_manager");
   });
 
   it("formats rupees the Indian way", () => {

@@ -1,7 +1,16 @@
 /** Pure: per-executive counts rolled up to managers and a total. No I/O, so unit-tested. */
 
 export const METRICS = ["dealersSentIn", "dealersApproved", "kycFilesSent", "loansDisbursed"] as const;
-export type Metric = (typeof METRICS)[number];
+/**
+ * Incentives (22 Dec 2026), in PAISE so sums never drift; shown in rupees.
+ *   earned    earned rows whose dealer/file event is in the days picked, plus
+ *             adjustments recorded in those days
+ *   released  vouchers recorded in those days
+ *   pending   owed today, whatever the days picked
+ */
+export const MONEY = ["incentiveEarned", "incentiveReleased", "incentivePending"] as const;
+export const ALL_METRICS = [...METRICS, ...MONEY] as const;
+export type Metric = (typeof ALL_METRICS)[number];
 export type Counts = Record<Metric, number>;
 
 export const METRIC_LABEL: Record<Metric, string> = {
@@ -9,16 +18,26 @@ export const METRIC_LABEL: Record<Metric, string> = {
   dealersApproved: "Dealers approved",
   kycFilesSent: "Customer KYC files sent",
   loansDisbursed: "Loans disbursed",
+  incentiveEarned: "Incentive earned",
+  incentiveReleased: "Incentive released",
+  incentivePending: "Incentive pending (today)",
+};
+
+export const isMoney = (m: Metric) => (MONEY as readonly string[]).includes(m);
+/** A paise amount as rupees, Indian grouping. */
+export const rupees = (paise: number) => {
+  const r = paise / 100;
+  return `₹${r.toLocaleString("en-IN", { minimumFractionDigits: r % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 };
 
 export type ExecutiveInfo = { id: string; name: string; managerId: string | null; managerName: string | null };
 export type ExecutiveRow = ExecutiveInfo & Counts;
 export type ManagerGroup = { managerId: string | null; managerName: string; executives: ExecutiveRow[]; total: Counts };
 
-export const zero = (): Counts => ({ dealersSentIn: 0, dealersApproved: 0, kycFilesSent: 0, loansDisbursed: 0 });
+export const zero = (): Counts => Object.fromEntries(ALL_METRICS.map((m) => [m, 0])) as Counts;
 
 function add(into: Counts, c: Counts): void {
-  for (const m of METRICS) into[m] += c[m];
+  for (const m of ALL_METRICS) into[m] += c[m];
 }
 
 /**
@@ -34,7 +53,7 @@ export function rollUp(
   const groups = new Map<string, ManagerGroup>();
   for (const e of executives) {
     const row: ExecutiveRow = { ...e, ...zero() };
-    for (const m of METRICS) row[m] = counts[m]?.get(e.id) ?? 0;
+    for (const m of ALL_METRICS) row[m] = counts[m]?.get(e.id) ?? 0;
     const key = e.managerId ?? "";
     let g = groups.get(key);
     if (!g) {
@@ -59,14 +78,22 @@ const cell = (v: string | number) => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-/** CSV (BOM, CRLF): one row per executive, then one per manager total, then the total. */
-export function performanceCsv(r: { groups: ManagerGroup[]; total: Counts }): string {
-  const head = ["Manager", "Sales executive", ...METRICS.map((m) => METRIC_LABEL[m])];
+/**
+ * CSV (BOM, CRLF): one row per executive, then one per manager total, then the
+ * total. Incentive columns are plain rupees (no ₹, so they add up in Excel), or
+ * "Slabs pending" before any slab exists.
+ */
+export function performanceCsv(r: { groups: ManagerGroup[]; total: Counts; slabsReady?: boolean }): string {
+  const head = ["Manager", "Sales executive", ...METRICS.map((m) => METRIC_LABEL[m]), ...MONEY.map((m) => `${METRIC_LABEL[m]} (Rs)`)];
+  const val = (c: Counts) => [
+    ...METRICS.map((m) => String(c[m])),
+    ...MONEY.map((m) => (r.slabsReady === false ? "Slabs pending" : (c[m] / 100).toFixed(2))),
+  ];
   const lines = [head];
   for (const g of r.groups) {
-    for (const e of g.executives) lines.push([g.managerName, e.name, ...METRICS.map((m) => String(e[m]))]);
-    lines.push([g.managerName, "Team total", ...METRICS.map((m) => String(g.total[m]))]);
+    for (const e of g.executives) lines.push([g.managerName, e.name, ...val(e)]);
+    lines.push([g.managerName, "Team total", ...val(g.total)]);
   }
-  lines.push(["All", "Total", ...METRICS.map((m) => String(r.total[m]))]);
+  lines.push(["All", "Total", ...val(r.total)]);
   return "\uFEFF" + lines.map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
 }

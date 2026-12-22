@@ -1,6 +1,7 @@
 "use client";
 
-// Trontek incentives: per-executive totals, their ledger, and (iTarang only) record a voucher or an adjustment.
+// Trontek incentives: per-executive totals and their ledger. A voucher sent is
+// recorded by iTarang or Trontek management (canRelease); an adjustment by iTarang only (canAct).
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +9,7 @@ import { toast } from "sonner";
 import { inr, type Totals } from "@/lib/trontek/incentiveRules";
 import type { IncentiveGroup, LedgerLine } from "@/lib/trontek/incentives";
 import Modal, { INPUT, PRIMARY, SECONDARY, teamApi } from "../Modal";
+import VoucherText from "./VoucherText";
 
 type Summary = { slabsReady: boolean; groups: IncentiveGroup[]; total: Totals };
 type Exec = IncentiveGroup["executives"][number];
@@ -29,7 +31,7 @@ function Money({ t, k, strong }: { t: Totals; k: keyof Totals; strong?: boolean 
   );
 }
 
-export default function IncentiveBoard({ summary, canAct }: { summary: Summary; canAct: boolean }) {
+export default function IncentiveBoard({ summary, canAct, canRelease }: { summary: Summary; canAct: boolean; canRelease: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [lines, setLines] = useState<Record<string, LedgerLine[] | "loading">>({});
@@ -116,13 +118,13 @@ export default function IncentiveBoard({ summary, canAct }: { summary: Summary; 
                           <button type="button" className={LINK} onClick={() => toggle(e.id)} aria-expanded={open === e.id}>
                             {open === e.id ? "Hide" : "Details"}
                           </button>
+                          {canRelease && (
+                            <button type="button" className={LINK} disabled={e.pending <= 0} onClick={() => setDialog({ kind: "release", exec: e })}>
+                              Voucher sent
+                            </button>
+                          )}
                           {canAct && (
-                            <>
-                              <button type="button" className={LINK} disabled={e.pending <= 0} onClick={() => setDialog({ kind: "release", exec: e })}>
-                                Voucher sent
-                              </button>
-                              <button type="button" className={LINK} onClick={() => setDialog({ kind: "adjust", exec: e })}>Adjust</button>
-                            </>
+                            <button type="button" className={LINK} onClick={() => setDialog({ kind: "adjust", exec: e })}>Adjust</button>
                           )}
                         </div>
                       </td>
@@ -174,7 +176,12 @@ function Ledger({ lines }: { lines: LedgerLine[] | "loading" | undefined }) {
             </td>
             <td className="py-1.5 pr-4 text-slate-700">{KIND_LABEL[l.kind] ?? l.kind}</td>
             <td className="py-1.5 pr-4 text-slate-700">
-              {[l.record, l.what, l.voucherReference ? `Ref: ${l.voucherReference}` : null].filter(Boolean).join(" · ")}
+              {[l.record, l.what].filter(Boolean).join(" · ")}
+              {(l.voucherReference || l.voucherHidden) && (
+                <div className="mt-0.5">
+                  <VoucherText voucher={l.voucherReference} hidden={l.voucherHidden} />
+                </div>
+              )}
             </td>
             <td className={`py-1.5 pr-4 text-right tabular-nums ${l.kind === "released" || l.amount < 0 ? "text-rose-700" : "text-emerald-700"}`}>
               {l.kind === "released" ? `−${inr(l.amount)}` : l.amount < 0 ? `−${inr(-l.amount)}` : `+${inr(l.amount)}`}
@@ -211,7 +218,7 @@ function ReleaseDialog({ exec, onClose, onSaved }: { exec: Exec; onClose: () => 
         onSubmit={(e) => {
           e.preventDefault();
           const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-          void submit({ action: "release", executiveId: exec.id, amount: f.amount, reference: f.reference, note: f.note }, "Voucher recorded.");
+          void submit({ action: "release", executiveId: exec.id, amount: f.amount, voucher: f.voucher, note: f.note }, "Voucher recorded. The executive can see it on their login.");
         }}
       >
         <p className="text-sm text-slate-600">Pending for {exec.name}: <strong>{inr(exec.pending)}</strong></p>
@@ -220,9 +227,11 @@ function ReleaseDialog({ exec, onClose, onSaved }: { exec: Exec; onClose: () => 
           <input name="amount" required inputMode="decimal" defaultValue={exec.pending} className={INPUT} />
         </label>
         <label className="mt-3 block text-sm font-semibold text-slate-700">
-          Reference
-          <input name="reference" required maxLength={80} placeholder="Order id or last 4 digits" className={INPUT} />
-          <span className="mt-1 block text-xs font-normal text-slate-500">Never the voucher code itself: it is cash.</span>
+          Coupon code or link (optional)
+          <input name="voucher" maxLength={500} placeholder="e.g. AQ7X-RT6Y2B-K9PL or https://…" className={INPUT} autoComplete="off" />
+          <span className="mt-1 block text-xs font-normal text-slate-500">
+            {exec.name} sees it on their own login. Trontek sales managers see only that it was sent.
+          </span>
         </label>
         <label className="mt-3 block text-sm font-semibold text-slate-700">
           Note (optional)
