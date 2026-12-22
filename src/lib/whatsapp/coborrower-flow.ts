@@ -29,6 +29,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
+import { companyOfLead } from "@/lib/trontek/applications";
 import {
   coBorrowerDocuments,
   coBorrowers,
@@ -891,7 +892,7 @@ async function onCoBorrowerConsentManual(
     session,
     stored.signature.verdict === "signed"
       ? "✅ *Signed consent received* — signature found."
-      : "✅ *Consent form received.* iTarang will check the signature.",
+      : `✅ *Consent form received.* ${await companyOfLead(leadId)} will check the signature.`,
   );
   await showReview(session, leadId);
 }
@@ -1475,7 +1476,7 @@ async function onCoBorrowerReview(
     return;
   }
   if (t !== "cb_submit" && t !== "submit") {
-    await reply(session, "Tap *Submit* to send this to iTarang, or type *restart* to re-enter the details.", [
+    await reply(session, `Tap *Submit* to send this to ${await companyOfLead(leadId)}, or type *restart* to re-enter the details.`, [
       { id: "cb_submit", title: "📤 Submit" },
     ]);
     return;
@@ -1491,11 +1492,12 @@ async function onCoBorrowerReview(
     }
   }
   await submitCoBorrowerVerification(leadId);
-  await recordWhatsAppKycStep({ session, leadId, action: "Co-borrower submitted to iTarang", notify: true });
+  const company = await companyOfLead(leadId);
+  await recordWhatsAppKycStep({ session, leadId, action: `Co-borrower submitted to ${company}`, notify: true });
   await setSession(session.id, { current_state: DC_CB_WAIT });
   await reply(
     session,
-    "🎉 *Co-borrower submitted.*\n\nThe iTarang team is reviewing the details and " +
+    `🎉 *Co-borrower submitted.*\n\nThe ${company} team is reviewing the details and ` +
       "documents now. We'll message you here as soon as there's an update.",
   );
 }
@@ -1504,7 +1506,7 @@ async function onCoBorrowerReview(
 async function onCoBorrowerWait(session: SessionRow): Promise<void> {
   await reply(
     session,
-    "Your co-borrower details are with the iTarang team for review — nothing more is needed right now. " +
+    `Your co-borrower details are with the ${await companyOfLead(cbCtx(session).leadId)} team for review — nothing more is needed right now. ` +
       "We'll message you here with the outcome.",
   );
 }

@@ -307,7 +307,19 @@ export async function isTrontekAccount(accountId: string): Promise<boolean> {
 /** The company name a dealer sees, e.g. "Trontek Finance". iTarang when it can't be read. */
 export async function companyOf(accountId: string | null | undefined): Promise<"iTarang" | "Trontek"> {
   if (!accountId) return "iTarang";
+  if (accountId === "ACC-TRONTEK-HOUSE") return "Trontek"; // a Trontek customer sent with no dealer (E-412)
   return (await isTrontekAccount(accountId).catch(() => false)) ? "Trontek" : "iTarang";
+}
+
+/** The company a customer file goes to, from its dealer. iTarang when it can't be read. */
+export async function companyOfLead(leadId: string | null | undefined): Promise<"iTarang" | "Trontek"> {
+  if (!leadId) return "iTarang";
+  try {
+    const rows = (await db.execute(sql`SELECT dealer_id FROM leads WHERE id = ${leadId} LIMIT 1`)) as unknown as Array<{ dealer_id: string | null }>;
+    return await companyOf(rows[0]?.dealer_id);
+  } catch {
+    return "iTarang";
+  }
 }
 
 /** After approval: which account the application became. */
