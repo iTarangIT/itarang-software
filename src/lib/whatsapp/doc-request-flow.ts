@@ -40,7 +40,8 @@ import {
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
-import { pushToLead } from "./lead-push";
+import { pushToLeadAndInitiator, type LeadMessage, type LeadPushTarget } from "./lead-push";
+import { preferTemplate } from "./templates";
 import { registerLeadState } from "./lead-states";
 import { patchLeadSub, reply, setSession, type SessionRow } from "./session-store";
 import { saveMedia } from "./storage";
@@ -66,6 +67,11 @@ export interface DocRequestItem {
  * Best-effort by contract: called with `void … .catch()` from the admin route so
  * a WhatsApp failure can never fail the admin's action or roll back the rows
  * that were just created.
+ *
+ * 22 Dec 2026 (user): also to the salesperson who sent the file in (an iTarang
+ * operator or a Trontek sales executive); their chat takes the Send-here tap.
+ * Past 24 hours the itarang_documents_request template names the documents, and
+ * their reply replays this message with its button.
  */
 export async function pushDocRequestToWhatsApp(opts: {
   leadId: string;
@@ -94,7 +100,13 @@ export async function pushDocRequestToWhatsApp(opts: {
 
   const plural = items.length > 1;
 
-  await pushToLead(leadId, (t) => {
+  // The template names the documents on one line (Meta refuses newlines in a parameter).
+  const named = items.map((i) => i.docLabel.trim()).filter(Boolean);
+  const docList = oneLine(named.length > 4 ? `${named.slice(0, 4).join(", ")} and ${named.length - 4} more` : named.join(", "));
+
+  await pushToLeadAndInitiator(leadId, build, build);
+
+  function build(t: LeadPushTarget): LeadMessage {
     // "your document" is right for the customer and wrong for the dealer, who
     // is being asked for somebody else's paperwork.
     const whose =
@@ -118,20 +130,26 @@ export async function pushDocRequestToWhatsApp(opts: {
           links,
         buttons: [{ id: leadActionId("dr_send", leadId), title: "📎 Send here" }],
       },
-      nudge: {
-        template: "lead_action",
-        params: [
-          oneLine(t.greetName),
-          oneLine(t.referenceId),
-          oneLine(
-            items.length === 1
-              ? `${items[0].docLabel} is needed`
-              : `${items.length} documents are needed`,
-          ),
-        ],
-      },
+      nudge: preferTemplate(
+        "docs_request",
+        [oneLine(t.greetName), oneLine(t.customerName), oneLine(t.referenceId), docList],
+        {
+          template: "lead_action",
+          params: [
+            oneLine(t.greetName),
+            oneLine(t.referenceId),
+            oneLine(
+              items.length === 1
+                ? `${items[0].docLabel} is needed`
+                : `${items.length} documents are needed`,
+            ),
+          ],
+        },
+        // Template button: "Send documents" asks for them one by one.
+        [leadActionId("dr_send", leadId)],
+      ),
     };
-  });
+  }
 }
 
 /** Open (not-yet-uploaded, unexpired) requests for a lead, oldest first. */

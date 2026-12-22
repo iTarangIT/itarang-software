@@ -105,6 +105,14 @@ export async function resolveAssignTarget(
     if (targets[0].is_active === false) {
         return { ok: false, status: 400, message: "Target user is inactive." };
     }
+    // 22 Dec 2026: a Trontek sales executive without a CRM login cannot work a lead.
+    if ((targets[0].role ?? "").toLowerCase() === "trontek_executive") {
+        return {
+            ok: false,
+            status: 400,
+            message: `${targets[0].name ?? "This Trontek executive"} has no CRM login yet. Create one on the Trontek team page first.`,
+        };
+    }
     return {
         ok: true,
         target: {

@@ -80,8 +80,22 @@ export default function TrontekTeam() {
   };
 
   const setActive = (m: Member) => {
-    if (m.isActive && !window.confirm(`Switch off ${m.name}? ${m.kind === "executive" ? "Their code will stop working." : "They will not be able to sign in."}`)) return;
+    if (m.isActive && !window.confirm(`Switch off ${m.name}? ${m.kind === "executive" ? "They leave the owner lists, and their login (if any) stops working." : "They will not be able to sign in."}`)) return;
     void run(() => send("members", "PATCH", { id: m.id, active: !m.isActive }));
+  };
+  /** An executive's email is their login ID; it is added or changed here, on the same edit route the Trontek team page uses. */
+  const setEmail = (m: Member) => {
+    const email = window.prompt(`Email for ${m.name}. It becomes their CRM login ID.`, m.email ?? "")?.trim();
+    if (!email || email.toLowerCase() === (m.email ?? "").toLowerCase()) return;
+    void run(async () => {
+      const res = await fetch(`/api/trontek/members/${m.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ edit: { name: m.name, employeeId: m.employeeId, mobile: m.mobile ?? "", territory: m.territory ?? "", email } }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.success) throw new Error(body?.error?.message ?? body?.message ?? "Could not save the email.");
+    }, "Email saved.");
   };
   const login = (m: Member) => {
     if (m.loginEmail && !window.confirm(`Set a new temporary password for ${m.name}? The current one stops working.`)) return;
@@ -140,7 +154,7 @@ export default function TrontekTeam() {
             ))}
           </Section>
 
-          <Section title={`Sales executives (${executives.length})`} head={["Name", "Employee ID", "Mobile", "Territory", "Reports to", "Code and links", ""]} empty="No sales executives yet.">
+          <Section title={`Sales executives (${executives.length})`} head={["Name", "Employee ID", "Mobile", "Territory", "Reports to", "Code", "Login", ""]} empty="No sales executives yet.">
             {executives.map((m) => (
               <tr key={m.id} className={m.isActive ? "" : "opacity-50"}>
                 <td className="px-4 py-3 font-medium">{m.name}</td>
@@ -164,12 +178,20 @@ export default function TrontekTeam() {
                     {managers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>
                 </td>
+                <td className="px-4 py-3 font-mono">{m.code ?? "—"}</td>
                 <td className="px-4 py-3">
-                  <div className="font-mono">{m.code}</div>
-                  <div className="flex gap-3">
-                    {m.whatsappLink && <button type="button" className={LINK} onClick={() => copy(m.whatsappLink!, "WhatsApp link")}>Copy WhatsApp link</button>}
-                    {m.webLink && <button type="button" className={LINK} onClick={() => copy(m.webLink!, "Web link")}>Copy web link</button>}
-                  </div>
+                  {/* 22 Dec 2026: an executive may sign in as an ASM, with their email as the login ID. */}
+                  <div className="text-xs text-gray-600">{m.loginEmail ?? m.email ?? "No email"}</div>
+                  {m.isActive && (
+                    <div className="flex gap-3">
+                      {!m.loginEmail && (
+                        <button type="button" disabled={busy} className={LINK} onClick={() => setEmail(m)}>{m.email ? "Change email" : "Add email"}</button>
+                      )}
+                      {(m.loginEmail || m.email) && (
+                        <button type="button" disabled={busy} className={LINK} onClick={() => login(m)}>{m.loginEmail ? "New password" : "Create login"}</button>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right"><button type="button" disabled={busy} className={LINK} onClick={() => setActive(m)}>{m.isActive ? "Switch off" : "Switch on"}</button></td>
               </tr>
@@ -222,10 +244,13 @@ function AddForm({ managers, busy, onAdd }: { managers: Member[]; busy: boolean;
         <input name="mobile" required inputMode="numeric" aria-label="Mobile number" placeholder="Mobile number" className={INPUT} />
         <input name="territory" aria-label="Territory" placeholder="Territory" className={INPUT} />
         {kind === "executive" ? (
-          <select key="manager" name="managerId" required aria-label="Reports to" defaultValue="" className={INPUT}>
-            <option value="" disabled>Reports to…</option>
-            {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
+          <>
+            <select key="manager" name="managerId" required aria-label="Reports to" defaultValue="" className={INPUT}>
+              <option value="" disabled>Reports to…</option>
+              {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <input key="exec-email" name="email" type="email" aria-label="Email (optional)" placeholder="Email (optional, for a login)" className={INPUT} />
+          </>
         ) : (
           <input key="email" name="email" type="email" required aria-label="Official email" placeholder="Official email (login ID)" className={INPUT} />
         )}

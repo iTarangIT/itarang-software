@@ -598,4 +598,8 @@ export type UserOption = {
     name: string | null;
     email: string;
     role: string | null;
+    /** 22 Dec 2026: a Trontek sales executive (shown in ASM lists). */
+    trontek?: boolean;
+    /** A Trontek executive with no CRM login yet: listed, but a lead cannot be given to them. */
+    noLogin?: boolean;
 };

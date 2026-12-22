@@ -24,6 +24,7 @@ import {
     LOST_REASON,
 } from "@/lib/lifecycle/transitions";
 import type { UserOption } from "@/lib/admin/types";
+import { userOptionRole } from "@/lib/admin/userOptionLabel";
 import { lostReasonWords } from "@/lib/leads/lostReasons";
 
 type Mode = null | "reassign" | "mark_lost";
@@ -33,7 +34,8 @@ type Mode = null | "reassign" | "mark_lost";
 // path (owner + Assigned_Not_Contacted), not the ASM transfer.
 const TARGET_GROUPS = {
     isr: { label: "ISR", roles: "inside_sales_rep,partner" },
-    asm: { label: "ASM", roles: "asm" },
+    // trontek=all: Trontek executives too, the ones without a login shown but not offered.
+    asm: { label: "ASM", roles: "asm&trontek=all" },
 } as const;
 type TargetGroup = keyof typeof TARGET_GROUPS;
 
@@ -426,8 +428,8 @@ export function BulkActionBar({
                                         : `Select an ${TARGET_GROUPS[targetGroup].label}…`}
                                 </option>
                                 {users.map((u) => (
-                                    <option key={u.user_id} value={u.user_id}>
-                                        {u.name ?? u.email} ({u.role})
+                                    <option key={u.user_id} value={u.user_id} disabled={u.noLogin}>
+                                        {u.name ?? u.email} ({userOptionRole(u)})
                                     </option>
                                 ))}
                             </select>

@@ -11,7 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { deleteOperatorIn, OperatorError } from "@/lib/whatsapp/operator-admin";
-import { deleteExecutiveUser, setExecutiveUserActive, syncExecutiveUser } from "./executiveUser";
+import { deleteExecutiveUser, EXECUTIVE_LOGIN_ROLE, hasExecutiveLogin, setExecutiveUserActive, syncExecutiveUser } from "./executiveUser";
 import { employeeKey } from "./masterData";
 import { hasTrontekWhatsapp } from "./tables";
 import { lockTeam, requireActiveManager, setManager, TeamError, type Tx } from "./team";
@@ -62,7 +62,8 @@ export async function editMember(
     if (dup) throw new TeamError("This employee ID is already used by someone else.", 409);
 
     const now = new Date();
-    const email = m.kind === "manager" ? (p.email ?? m.email) : m.email;
+    // 22 Dec 2026: an executive's email is optional; it is needed for their login.
+    const email = p.email ?? m.email;
     await tx
       .update(partnerMembers)
       .set({ full_name: p.name, employee_id: p.employeeId, mobile: p.mobile, territory: p.territory || null, email, updated_at: now })
@@ -80,6 +81,10 @@ export async function editMember(
           .set({ display_name: p.name, updated_at: now })
           .where(inArray(whatsappOperators.id, operatorsOf(tx, m.id)));
       }
+      // Their sign-in (an ASM login on their own row) carries the same details.
+      if (await hasExecutiveLogin(tx, m.id)) {
+        await editLogin(tx, m.id, { name: p.name, mobile: p.mobile, email }, EXECUTIVE_LOGIN_ROLE);
+      }
     } else if (m.user_id) {
       await editLogin(tx, m.user_id, { name: p.name, mobile: p.mobile, email });
     }
@@ -88,10 +93,15 @@ export async function editMember(
 }
 
 /** A manager's sign-in carries the same name, mobile and email. Last step: a refused email undoes the edit. */
-async function editLogin(tx: Tx, userId: string, p: { name: string; mobile: string; email: string | null }) {
+async function editLogin(
+  tx: Tx,
+  userId: string,
+  p: { name: string; mobile: string; email: string | null },
+  role = "trontek_manager",
+) {
   const [login] = await tx.select({ email: users.email, role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
   // Never touch a login that is no longer a Trontek one.
-  if (!login || login.role !== "trontek_manager") return;
+  if (!login || login.role !== role) return;
   const email = p.email && p.email !== login.email.toLowerCase() ? p.email : null;
   if (email) {
     const [taken] = await tx
@@ -155,6 +165,8 @@ export async function removeMember(p: Who & { moveTeamTo?: string }): Promise<{ 
 
 /** Delete an executive nothing points at. Answers false, changing nothing, when something does. */
 async function deleteUnused(tx: Tx, id: string): Promise<boolean> {
+  // Someone with a sign-in is switched off and kept, never deleted.
+  if (await hasExecutiveLogin(tx, id)) return false;
   // The history has no foreign key, so it is looked up; the rest is refused by the database.
   const [tagged] = await tx
     .select({ id: partnerAttributionHistory.id })

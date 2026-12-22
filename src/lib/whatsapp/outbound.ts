@@ -37,6 +37,7 @@ import {
 } from "./session-store";
 import {
   assertParamCount,
+  quickReplyPayloads,
   resolveTemplate,
   type WaTemplateKey,
 } from "./templates";
@@ -58,6 +59,8 @@ export interface NudgeSpec {
   template: WaTemplateKey;
   /** In template-spec order. Each is flattened by oneLine() before sending. */
   params: string[];
+  /** Payloads for the template's quick-reply buttons, in order (templates.ts quickReplies). */
+  buttons?: string[];
 }
 
 export type SendOrParkResult =
@@ -109,6 +112,7 @@ export async function sendOrPark(
     tpl.name,
     tpl.lang,
     params,
+    quickReplyPayloads(nudge.template, nudge.buttons),
   );
   await logOutbound(session.id, res, {
     messageType: "template",
