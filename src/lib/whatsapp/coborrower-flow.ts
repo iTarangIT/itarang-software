@@ -65,7 +65,8 @@ import { classifyDocument } from "./extraction";
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
-import { pushToLead } from "./lead-push";
+import { pushToLeadAndInitiator, type LeadMessage, type LeadPushTarget } from "./lead-push";
+import { preferTemplate } from "./templates";
 import { registerLeadState } from "./lead-states";
 import {
   patchLeadSub,
@@ -234,6 +235,11 @@ const CO_BORROWER_QUESTIONS: CbQuestion[] = [
 /**
  * Announce a co-borrower request. Best-effort — hung off the side of
  * requestCoBorrowerForLead(), which has already committed.
+ *
+ * 22 Dec 2026 (user): also to the salesperson who sent the file in (an iTarang
+ * operator or a Trontek sales executive); their chat takes the Add-now tap. Past
+ * 24 hours the itarang_coborrower_request template says what is needed, and their
+ * reply replays this message with its buttons.
  */
 export async function pushCoBorrowerRequest(
   leadId: string,
@@ -245,7 +251,9 @@ export async function pushCoBorrowerRequest(
   // changes. A dealer running the file is told WHOSE application this is — they
   // are holding several — and that the relative belongs to the customer, not to
   // them.
-  await pushToLead(leadId, (t) => {
+  await pushToLeadAndInitiator(leadId, build, build);
+
+  function build(t: LeadPushTarget): LeadMessage {
     const dealerSide = t.audience === "dealer";
     const whose = dealerSide
       ? `your customer *${t.customerName}*'s application ${t.referenceId}`
@@ -269,18 +277,22 @@ export async function pushCoBorrowerRequest(
           { id: leadActionId("cb_later", leadId), title: "⏰ Later" },
         ],
       },
-      nudge: {
-        template: "lead_action",
-        params: [
-          oneLine(t.greetName),
-          oneLine(t.referenceId),
-          dealerSide
-            ? `a co-borrower is required for ${t.customerName}`
-            : "a co-borrower is required",
-        ],
-      },
+      nudge: preferTemplate(
+        "coborrower_request",
+        [oneLine(t.greetName), oneLine(t.customerName), oneLine(t.referenceId), oneLine(why || "the lender needs one for this loan")],
+        {
+          template: "lead_action",
+          params: [
+            oneLine(t.greetName),
+            oneLine(t.referenceId),
+            dealerSide
+              ? `a co-borrower is required for ${t.customerName}`
+              : "a co-borrower is required",
+          ],
+        },
+      ),
     };
-  });
+  }
 }
 
 // ---------------------------------------------------------------------------

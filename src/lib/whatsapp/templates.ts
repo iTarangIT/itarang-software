@@ -24,12 +24,19 @@
  * arriving and dispatch being ready. Four approval cycles instead of eleven —
  * and, more usefully, the journey's ship date stops depending on Meta's review
  * queue, because a stage can go live before its bespoke template exists.
+ *
+ * 22 Dec 2026 (user): the co-borrower and document requests got their own
+ * templates (coborrower_request, docs_request) so a salesperson who never
+ * replies still reads what the Sales Head needs. preferTemplate() keeps
+ * lead_action as the fallback until Meta approves them.
  */
 
 import type { WhatsAppLanguage } from "./language";
 
 export type WaTemplateKey =
   | "lead_action"
+  | "coborrower_request"
+  | "docs_request"
   | "dispatch_otp"
   | "sanctioned"
   | "dispatch_done"
@@ -73,6 +80,35 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["customerName", "referenceId", "whatIsNeeded"],
     envOverride: "WA_LEAD_ACTION_TEMPLATE",
     envLangOverride: "WA_LEAD_ACTION_TEMPLATE_LANG",
+  },
+  /**
+   * 22 Dec 2026 (user) — the Sales Head asked for a co-borrower. Says what is
+   * needed even when the reader never replies (a salesperson out of the 24h
+   * window). Until approved, pushCoBorrowerRequest falls back to lead_action.
+   * Body (docs/whatsapp-templates.md): "Hi {{1}}, iTarang needs a co-borrower
+   * for the loan application of {{2}} (ref {{3}}). Reason: {{4}}. Reply to this
+   * message to add the co-borrower's details and documents here."
+   */
+  coborrower_request: {
+    name: "itarang_coborrower_request",
+    lang: "en",
+    params: ["greetName", "customerName", "referenceId", "reason"],
+    envOverride: "WA_COBORROWER_REQUEST_TEMPLATE",
+    envLangOverride: "WA_COBORROWER_REQUEST_TEMPLATE_LANG",
+  },
+  /**
+   * 22 Dec 2026 (user) — the Sales Head asked for more documents. Falls back to
+   * lead_action until approved.
+   * Body (docs/whatsapp-templates.md): "Hi {{1}}, iTarang needs more documents
+   * for the loan application of {{2}} (ref {{3}}): {{4}}. Reply to this message
+   * to send them here."
+   */
+  docs_request: {
+    name: "itarang_documents_request",
+    lang: "en",
+    params: ["greetName", "customerName", "referenceId", "documents"],
+    envOverride: "WA_DOCS_REQUEST_TEMPLATE",
+    envLangOverride: "WA_DOCS_REQUEST_TEMPLATE_LANG",
   },
   /**
    * Step-5 dispatch OTP. Separate from the calculator's OTP template because
@@ -256,6 +292,19 @@ function isApproved(key: WaTemplateKey): boolean {
     .map((s) => s.trim())
     .filter(Boolean)
     .includes(key);
+}
+
+/**
+ * The specific template when it is approved, else the generic fallback. Lets a
+ * stage ship before Meta approves its own template (22 Dec 2026: co-borrower
+ * and document requests fall back to lead_action).
+ */
+export function preferTemplate(
+  key: WaTemplateKey,
+  params: string[],
+  fallback: { template: WaTemplateKey; params: string[] },
+): { template: WaTemplateKey; params: string[] } {
+  return resolveTemplate(key) ? { template: key, params } : fallback;
 }
 
 /** Count check, so a spec change cannot silently ship a param-count mismatch. */

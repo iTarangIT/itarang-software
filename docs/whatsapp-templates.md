@@ -95,3 +95,53 @@ Once approved, add `fi_visit_link` to `WA_TEMPLATES_APPROVED` (live settings AND
 Until then the send falls back to `lead_action` (link carried in {{3}}) if that one is approved,
 and otherwise to plain text, which only lands if the agent messaged us in the last 24 hours;
 the FI panel then shows an amber warning telling the coordinator to also use Email / Copy link.
+
+## Co-borrower and document requests (22 Dec 2026)
+
+When the Sales Head (KYC review → **Request co-borrower** or **Request more documents**)
+asks for more on a customer file, WhatsApp now goes to:
+
+- the dealer, the dealer's salesperson or the customer, as before (`pushToLead`); and
+- **the salesperson who sent the file in**, whether an iTarang operator or a Trontek
+  sales executive (`resolveInitiatorTarget`). A Trontek executive's file sent with no
+  dealer is found through `partner_leads`.
+
+Their chat takes the buttons **➕ Add now** (co-borrower questions and photos) and
+**📎 Send here** (the requested documents, one by one). The web upload link in the
+message still works for 7 days.
+
+| Situation | What the salesperson gets |
+|---|---|
+| They messaged our number in the last 24 h | The full message, with its buttons |
+| More than 24 h | The template below. When they reply (any text), the full message comes back with its buttons |
+| Template not approved yet | The generic `lead_action` template instead (`preferTemplate`) |
+
+### The two templates to submit
+
+Submit both in **Meta WhatsApp Manager → Message templates → Create template**:
+
+| | Co-borrower | Documents |
+|---|---|---|
+| Name | `itarang_coborrower_request` | `itarang_documents_request` |
+| Category | Utility | Utility |
+| Language | English (`en`), not English (US) | English (`en`), not English (US) |
+| Body | `Hi {{1}}, iTarang needs a co-borrower for the loan application of {{2}} (ref {{3}}). Reason: {{4}}. Reply to this message to add the co-borrower's details and documents here.` | `Hi {{1}}, iTarang needs more documents for the loan application of {{2}} (ref {{3}}): {{4}}. Reply to this message to send them here.` |
+| Sample {{1}} | `Ravi` | `Ravi` |
+| Sample {{2}} | `Sita Devi` | `Sita Devi` |
+| Sample {{3}} | `#IT-2026-0087562` | `#IT-2026-0087562` |
+| Sample {{4}} | `Income is not enough for the loan amount` | `Bank statement, Salary slip` |
+| Header, footer, buttons | None | None |
+| Registry key (`templates.ts`) | `coborrower_request` | `docs_request` |
+
+{{1}} is the reader (salesperson, dealer or customer), {{2}} the customer, {{4}} the
+Sales Head's reason (or "the lender needs one for this loan") / the document names
+(the first four, then "and N more").
+
+### After Meta approves them
+
+1. Add the keys to `WA_TEMPLATES_APPROVED` in the live server settings, e.g.
+   `lead_action,kyc_update,coborrower_request,docs_request` (keep the keys already there).
+2. Add the same to the saved copy each deploy writes back (GitHub secret
+   `PROD_ENV_FILE_B64`), or the next release switches them off again.
+3. Restart the app. A sandbox number with different names can use
+   `WA_COBORROWER_REQUEST_TEMPLATE` / `WA_DOCS_REQUEST_TEMPLATE` instead.

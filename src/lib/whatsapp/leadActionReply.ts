@@ -140,11 +140,12 @@ export async function handleLeadAction(
 
   let auth = await authorizeLeadAction(event.waPhone, press.leadId);
   // 23 Nov 2026 (Battery Pool) — the iTarang salesperson who sent this file in
-  // may open and ACCEPT its financing offer from their own WhatsApp. Offer
-  // buttons only; every other journey action still needs the dealer or the
-  // customer.
+  // may open and ACCEPT its financing offer from their own WhatsApp, and (22 Dec
+  // 2026) answer the Sales Head's co-borrower and document requests
+  // (INITIATOR_ACTIONS). Every other journey action still needs the dealer or
+  // the customer.
   let viaInitiator = false;
-  if (!auth.ok && OFFER_ACTIONS.has(press.action)) {
+  if (!auth.ok && INITIATOR_ACTIONS.has(press.action)) {
     const dealer = await initiatorDealerForLead(event.waPhone, press.leadId);
     if (dealer) {
       auth = { ok: true, actor: "dealer", dealer };
@@ -237,6 +238,18 @@ export const OFFER_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>(
 ]);
 
 /**
+ * 22 Dec 2026 (user) — what the salesperson who sent a file in may do from their
+ * own WhatsApp: the offer steps, and answer the Sales Head's co-borrower and
+ * document requests (an iTarang operator or a Trontek sales executive).
+ */
+export const INITIATOR_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>([
+  ...OFFER_ACTIONS,
+  "cb_start",
+  "cb_later",
+  "dr_send",
+]);
+
+/**
  * 23 Nov 2026 — is this phone the iTarang salesperson who sent the lead in
  * (lead_dealer_reviews.initiator_wa_phone, or the initiating login's phone /
  * WhatsApp operator number)? Returns the lead's dealer to act through, else null.
@@ -260,8 +273,14 @@ export async function initiatorDealerForLead(
     })
     .from(leadDealerReviews)
     .where(eq(leadDealerReviews.lead_id, leadId));
-  if (reviews.length === 0) return null;
   const phones: (string | null)[] = reviews.map((r) => r.phone);
+  if (reviews.length === 0) {
+    // 22 Dec 2026 — a Trontek executive's file sent with no dealer has no
+    // review row; partner_leads says whose it is.
+    const { executiveWaPhonesForLead } = await import("@/lib/trontek/direct");
+    phones.push(...(await executiveWaPhonesForLead(leadId)).phones);
+    if (phones.length === 0) return null;
+  }
   const userIds = [...new Set(reviews.map((r) => r.userId).filter((u): u is string => !!u))];
   if (userIds.length) {
     const us = await db.select({ phone: users.phone }).from(users).where(inArray(users.id, userIds));

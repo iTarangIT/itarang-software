@@ -771,14 +771,24 @@ export async function resolveInitiatorTarget(
     .where(eq(leadDealerReviews.lead_id, leadId))
     .orderBy(desc(leadDealerReviews.created_at))
     .limit(1);
-  if (!review) return null;
+
+  let name: string | null = null;
+  const raw: (string | null)[] = [];
+  if (!review) {
+    // 22 Dec 2026 — a Trontek executive's file sent with no dealer has no
+    // review row; partner_leads still says whose it is.
+    const { executiveWaPhonesForLead } = await import("@/lib/trontek/direct");
+    const exec = await executiveWaPhonesForLead(leadId);
+    if (exec.phones.length === 0) return null;
+    name = exec.name;
+    raw.push(...exec.phones);
+  }
 
   // The number that actually sent the file wins; the login's operator / user
   // phone is only a fallback (one login can own several operator numbers).
-  const sentFrom = toWaPhone(review.phone);
-  let name: string | null = null;
-  const raw: (string | null)[] = [review.phone];
-  if (review.userId) {
+  const sentFrom = toWaPhone(review?.phone ?? null);
+  if (review) raw.push(review.phone);
+  if (review?.userId) {
     const ops = await db
       .select({ phone: whatsappOperators.wa_phone, name: whatsappOperators.display_name })
       .from(whatsappOperators)
