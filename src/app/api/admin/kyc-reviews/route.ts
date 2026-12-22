@@ -22,7 +22,7 @@ import { maskAadhaarDeep } from "@/lib/kyc/aadhaarMask";
 import { maskPanDeep } from "@/lib/kyc/panMask";
 import { viewerFileLink } from "@/lib/storage/fileAccess";
 import { trontekDealerViewOnly } from "@/lib/trontek/accessRules";
-import { TRONTEK_KYC_VIEW_ONLY, trontekAccountsOf, trontekKycViewOnly } from "@/lib/trontek/leads";
+import { TRONTEK_KYC_VIEW_ONLY, trontekAccountsOf, trontekCustomerFiles, trontekKycViewOnly } from "@/lib/trontek/leads";
 
 const ADMIN_ROLES = ["admin", "ceo", "business_head", "sales_head", "sales_manager", "sales_executive"] as const;
 const REVIEW_OUTCOMES = ["verified", "rejected", "request_additional"] as const;
@@ -128,6 +128,7 @@ function deriveInterestLevel(status: string | null): string {
 
 async function fetchPrimaryDocuments(
   filter: ReviewFilter,
+  only?: string[],
 ): Promise<DocumentRow[]> {
   const statuses = getDbStatusesForFilter(filter);
   const query = db
@@ -144,14 +145,15 @@ async function fetchPrimaryDocuments(
 
   return statuses
     ? query
-        .where(inArray(kycDocuments.verification_status, statuses))
+        .where(and(inArray(kycDocuments.verification_status, statuses), only && inArray(kycDocuments.lead_id, only)))
         .orderBy(desc(kycDocuments.uploaded_at))
         .limit(200)
-    : query.orderBy(desc(kycDocuments.uploaded_at)).limit(200);
+    : query.where(only && inArray(kycDocuments.lead_id, only)).orderBy(desc(kycDocuments.uploaded_at)).limit(200);
 }
 
 async function fetchCoBorrowerDocuments(
   filter: ReviewFilter,
+  only?: string[],
 ): Promise<DocumentRow[]> {
   const statuses = getDbStatusesForFilter(filter);
   const query = db
@@ -168,10 +170,10 @@ async function fetchCoBorrowerDocuments(
 
   return statuses
     ? query
-        .where(inArray(coBorrowerDocuments.status, statuses))
+        .where(and(inArray(coBorrowerDocuments.status, statuses), only && inArray(coBorrowerDocuments.lead_id, only)))
         .orderBy(desc(coBorrowerDocuments.uploaded_at))
         .limit(200)
-    : query.orderBy(desc(coBorrowerDocuments.uploaded_at)).limit(200);
+    : query.where(only && inArray(coBorrowerDocuments.lead_id, only)).orderBy(desc(coBorrowerDocuments.uploaded_at)).limit(200);
 }
 
 function toReviewDocument(doc: DocumentRow, reviewFor: ReviewFor) {
@@ -193,7 +195,7 @@ function toReviewDocument(doc: DocumentRow, reviewFor: ReviewFor) {
 // pending item is a signed consent. The list UI treats them as a virtual
 // "signed_consent" document; the actual verify action is handled in the
 // per-lead case review page (/admin/kyc-review/[leadId]).
-async function fetchPendingConsentsForFilter(filter: ReviewFilter) {
+async function fetchPendingConsentsForFilter(filter: ReviewFilter, only?: string[]) {
   const baseQuery = db
     .select({
       id: consentRecords.id,
@@ -237,7 +239,7 @@ async function fetchPendingConsentsForFilter(filter: ReviewFilter) {
   }
 
   // "all"
-  return baseQuery.orderBy(desc(consentRecords.updated_at)).limit(200);
+  return baseQuery.where(only && inArray(consentRecords.lead_id, only)).orderBy(desc(consentRecords.updated_at)).limit(200);
 }
 
 type ConsentRow = Awaited<ReturnType<typeof fetchPendingConsentsForFilter>>[number];
@@ -251,7 +253,7 @@ type ConsentRow = Awaited<ReturnType<typeof fetchPendingConsentsForFilter>>[numb
 // row exists — the dealer's Submit-for-Verification gate is blocked on
 // VKYC being admin-verified, so without bypassing the queue gate the admin
 // never sees the lead (chicken-and-egg).
-async function fetchVideoKycForFilter(filter: ReviewFilter) {
+async function fetchVideoKycForFilter(filter: ReviewFilter, only?: string[]) {
   const baseQuery = db
     .select({
       id: kycVerifications.id,
@@ -306,7 +308,7 @@ async function fetchVideoKycForFilter(filter: ReviewFilter) {
 
   // "all"
   return baseQuery
-    .where(eq(kycVerifications.verification_type, "video_kyc"))
+    .where(and(eq(kycVerifications.verification_type, "video_kyc"), only && inArray(kycVerifications.lead_id, only)))
     .orderBy(desc(kycVerifications.updated_at))
     .limit(200);
 }
@@ -342,7 +344,7 @@ function videoKycToReviewDocument(v: VideoKycRow) {
 // Surface Decentro Active Video Liveness rows on the queue. Same shape as
 // video_kyc above — the case-review page is where the actual review happens;
 // the queue just needs to know the lead has something pending.
-async function fetchActiveVideoKycForFilter(filter: ReviewFilter) {
+async function fetchActiveVideoKycForFilter(filter: ReviewFilter, only?: string[]) {
   const baseQuery = db
     .select({
       id: kycVerifications.id,
@@ -396,7 +398,7 @@ async function fetchActiveVideoKycForFilter(filter: ReviewFilter) {
   }
 
   return baseQuery
-    .where(eq(kycVerifications.verification_type, "active_video_kyc"))
+    .where(and(eq(kycVerifications.verification_type, "active_video_kyc"), only && inArray(kycVerifications.lead_id, only)))
     .orderBy(desc(kycVerifications.updated_at))
     .limit(200);
 }
@@ -462,7 +464,13 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const filter = parseReviewFilter(searchParams.get("status"));
+    // "Trontek KYC" tab: every Trontek customer file, whatever its state, found by
+    // its own query so the newest iTarang documents can't crowd it out. The
+    // other tabs are iTarang's customers only.
+    const trontekTab = searchParams.get("status") === "trontek";
+    const filter: ReviewFilter = trontekTab ? "all" : parseReviewFilter(searchParams.get("status"));
+    const only = trontekTab ? (await trontekCustomerFiles({ kind: "all" })).map((f) => f.leadId) : undefined;
+    if (only && only.length === 0) return NextResponse.json({ success: true, data: [] });
     const search = searchParams.get("search")?.trim().toLowerCase() ?? "";
     // B12 — lead-level filters shared with the KYC export, so the sheet an
     // admin downloads is the list they are looking at. Dealer is accounts.id,
@@ -476,11 +484,11 @@ export async function GET(req: NextRequest) {
     const toFilter = isoDay(searchParams.get("to"));
 
     const [primaryDocumentRows, coBorrowerDocumentRows, pendingConsentRows, videoKycRows, activeVideoKycRows] = await Promise.all([
-      fetchPrimaryDocuments(filter),
-      fetchCoBorrowerDocuments(filter),
-      fetchPendingConsentsForFilter(filter),
-      fetchVideoKycForFilter(filter),
-      fetchActiveVideoKycForFilter(filter),
+      fetchPrimaryDocuments(filter, only),
+      fetchCoBorrowerDocuments(filter, only),
+      fetchPendingConsentsForFilter(filter, only),
+      fetchVideoKycForFilter(filter, only),
+      fetchActiveVideoKycForFilter(filter, only),
     ]);
 
     const videoKycReviewDocs = videoKycRows.map(videoKycToReviewDocument);
@@ -680,6 +688,7 @@ export async function GET(req: NextRequest) {
         };
       })
       .filter((lead) => {
+        if (lead.trontek !== trontekTab) return false;
         if (dealerFilter && lead.dealer_id !== dealerFilter) return false;
         if (cityFilter && (lead.city ?? "").trim().toLowerCase() !== cityFilter) return false;
         if (fromFilter && (!lead.case_day || lead.case_day < fromFilter)) return false;
