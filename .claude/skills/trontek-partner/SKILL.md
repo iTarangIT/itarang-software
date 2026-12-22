@@ -48,7 +48,13 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
    first credit stands, `creditLeadToExecutive`). Otherwise a file is credited through its
    dealer's owner when that owner is an executive.
 7. **Disbursement Value** is the CRM's existing `COALESCE(disbursement_amount, loan_amount)`.
-8. **Targets, revenue and vouchers: later phase.** The performance page shows counts only.
+8. **Incentives phase 1 is built** (`incentiveRules.ts`, `incentives.ts`, `/trontek/incentives`):
+   earned rows are written automatically (dealer onboarded, dealer activated, file disbursed;
+   one per event key, at the slab in force on the IST day, tiered by count in the IST month);
+   iTarang Sales Head/CEO/admin record vouchers sent (never above pending, a reference, never
+   the code) and signed adjustments with a reason. Trontek logins view their team. Rows are
+   never edited. A credit changed later does not move an earned row: adjust instead.
+   Targets and revenue: later phase.
 9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
    Finance" / "Submit to Trontek" wording, no Trontek KYC automation.** All removed on 22 Dec.
 
@@ -100,7 +106,8 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 2. Team setup, Excel template, upload, logins, WhatsApp numbers - built.
 3. Same flow as iTarang, credit, view-only pages (22 Dec) - built.
 4. Performance counts per executive and manager, date filter, CSV (`/trontek/performance`) - built.
-5. Targets, revenue, incentive ledger. Until slabs arrive show "slabs pending", not zero.
+5. Incentive ledger phase 1 - built. Next: incentive columns on Performance + ledger CSV, then a
+   slabs screen (slabs are entered by hand until then). Targets and revenue later.
 
 ## Before calling a step done
 

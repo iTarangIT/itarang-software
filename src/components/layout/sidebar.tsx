@@ -704,6 +704,7 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         },
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
+        { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",
@@ -777,6 +778,7 @@ const TRONTEK_MENU = [
     items: [
       { id: "trontek-team", label: "My team", icon: UserPlus, href: "/trontek", exact: true },
       { id: "trontek-performance", label: "Performance", icon: TrendingUp, href: "/trontek/performance" },
+      { id: "trontek-incentives", label: "Incentives", icon: Wallet, href: "/trontek/incentives" },
       // 22 Dec 2026: view only. iTarang's Sales Head and CEO verify and decide.
       { id: "trontek-verification", label: "Dealer validation", icon: ShieldCheck, href: "/trontek/verification" },
       { id: "trontek-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/trontek/customer-kyc" },
@@ -2000,6 +2002,7 @@ const roleNavigation: Record<string, any[]> = {
         },
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
+        { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
         {
           // E-390 — Battery Pool diagram 1: the iTarang Admin dealer-assignment check.
           id: "dealer-checks",

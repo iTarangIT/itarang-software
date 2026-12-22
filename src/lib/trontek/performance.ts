@@ -21,7 +21,7 @@ import type { TrontekScope } from "./scopeRules";
 import { hasTrontekTables } from "./tables";
 
 /** The scope's executives (active or not: past credit still counts) with their current manager. */
-async function executivesOf(scope: TrontekScope): Promise<ExecutiveInfo[]> {
+export async function executivesOf(scope: TrontekScope): Promise<ExecutiveInfo[]> {
   if (scope.kind === "team" && !scope.executiveIds.length) return [];
   const manager = alias(partnerMembers, "manager");
   return db
