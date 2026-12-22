@@ -66,7 +66,7 @@ export function FleetOverview() {
             const json = await res.json();
             return { data: json.data, degraded: json.degraded, reason: json.reason };
         },
-        refetchInterval: 30000,
+        refetchInterval: 60000, // poller writes every 5 min
         placeholderData: keepPreviousData,
     });
 

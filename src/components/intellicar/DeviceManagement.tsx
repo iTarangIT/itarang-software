@@ -25,7 +25,7 @@ export function DeviceManagement() {
             if (!res.ok) throw new Error('Failed');
             return (await res.json()).data;
         },
-        refetchInterval: 30000,
+        refetchInterval: 60000, // poller writes every 5 min
     });
 
     if (isLoading) {
