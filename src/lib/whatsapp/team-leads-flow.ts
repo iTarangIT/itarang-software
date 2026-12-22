@@ -326,7 +326,7 @@ type LeadSnap = { state: string; lead: NonNullable<Ctx["lead"]>; at: string };
 async function salespersonHold(
   leadId: string,
   salespersonId: string | null,
-): Promise<{ snap: LeadSnap | null; spSession: SessionRow | null }> {
+): Promise<{ snap: LeadSnap | null; spSession: SessionRow | null; ladder?: LeadSnap | null }> {
   try {
     let spId = salespersonId;
     if (!spId) {
@@ -380,7 +380,14 @@ async function salespersonHold(
     if (parked && leadStateHandler(parked.state)) {
       return { snap: parked, spSession: sess };
     }
-    return { snap: null, spSession: sess };
+    // Pre-submit (DC_LEAD_*) step: not replayed verbatim, but handed to the
+    // resumeDraft ladder so the dealer continues at that step, not its start.
+    const live =
+      ctx.lead?.leadId === leadId && sess.current_state.startsWith("DC_LEAD_")
+        ? { state: sess.current_state, lead: ctx.lead as NonNullable<Ctx["lead"]>, at: new Date().toISOString() }
+        : null;
+    const ladder = live ?? (parked?.state.startsWith("DC_LEAD_") ? parked : null);
+    return { snap: null, spSession: sess, ladder };
   } catch (err) {
     console.error("[WhatsApp/team-leads] salesperson hold lookup failed:", err);
     return { snap: null, spSession: null };
@@ -488,7 +495,7 @@ async function takeOverLead(
     await takeoverEvent();
     await release();
     const { resumeDraft } = await import("./orchestrator");
-    return await resumeDraft(session, dealer, draft);
+    return await resumeDraft(session, dealer, draft, hold.ladder);
   }
 
   // 2) Submitted, no live session position — re-enter the phase for its
