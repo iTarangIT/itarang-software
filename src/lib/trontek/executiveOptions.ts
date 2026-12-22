@@ -45,9 +45,29 @@ export async function ensureExecutiveUser(id: string): Promise<boolean> {
   );
   if (!m) return false;
   const [u] = rowsOf<{ role: string }>(await db.execute(sql`SELECT role FROM users WHERE id::text = ${id} LIMIT 1`));
-  if (u) return u.role === ROLE;
+  // Their row exists: login-less, or (22 Dec 2026) their ASM login.
+  if (u) return u.role === ROLE || u.role === "asm";
   await syncExecutiveUser(db, { executiveId: id, name: m.name, active: true });
   return true;
+}
+
+/**
+ * Picker rows whose person is a Trontek executive show as "Trontek", even when
+ * their row is now an ASM login: role becomes 'trontek_executive' (a label only).
+ */
+export async function labelExecutives<T extends { id: string; role: string | null }>(rows: T[]): Promise<T[]> {
+  if (!rows.length || !(await hasTrontekTables())) return rows;
+  const ids = rows.filter((r) => r.role?.toLowerCase() === "asm").map((r) => r.id);
+  if (!ids.length) return rows;
+  const execs = new Set(
+    rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT id::text AS id FROM partner_members
+         WHERE kind = 'executive' AND id::text IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      `),
+    ).map((r) => r.id),
+  );
+  return rows.map((r) => (execs.has(r.id) ? { ...r, role: ROLE } : r));
 }
 
 /** Merge picker lists by id and sort by name. */
@@ -83,4 +103,30 @@ export async function executiveContacts(ids: Array<string | null | undefined>): 
     out.set(r.id, { name: r.name, email: (r.email ?? "").trim(), mobile: digits.length > 10 ? digits.slice(-10) : digits });
   }
   return out;
+}
+
+/**
+ * For ASM pickers (22 Dec 2026): which of these ASM user ids are Trontek
+ * executives (they have an ASM login), and the active executives who have no
+ * login yet (shown, but a lead cannot be given to them).
+ */
+export async function trontekAsmOptions(asmIds: string[]): Promise<{
+  trontekIds: Set<string>;
+  withoutLogin: Array<{ user_id: string; name: string; email: string; role: string }>;
+}> {
+  if (!(await hasTrontekTables())) return { trontekIds: new Set(), withoutLogin: [] };
+  const rows = rowsOf<{ id: string; name: string; role: string | null }>(
+    await db.execute(sql`
+      SELECT m.id::text AS id, m.full_name AS name, u.role
+        FROM partner_members m LEFT JOIN users u ON u.id = m.id
+       WHERE m.kind = 'executive' AND m.is_active = TRUE
+    `),
+  );
+  const asm = new Set(asmIds);
+  return {
+    trontekIds: new Set(rows.filter((r) => asm.has(r.id)).map((r) => r.id)),
+    withoutLogin: rows
+      .filter((r) => (r.role ?? ROLE).toLowerCase() === ROLE)
+      .map((r) => ({ user_id: r.id, name: r.name, email: "", role: ROLE })),
+  };
 }

@@ -129,6 +129,7 @@ export class DryRunWhatsAppAdapter implements WhatsAppAdapter {
     name: string,
     _languageCode: string,
     bodyParams: string[],
+    quickReplyPayloads: string[] = [],
   ): Promise<SendResult> {
     return record({
       kind: "template",
@@ -136,6 +137,7 @@ export class DryRunWhatsAppAdapter implements WhatsAppAdapter {
       body: `[template ${name}] ${bodyParams.join(" | ")}`,
       template: name,
       params: bodyParams,
+      ...(quickReplyPayloads.length ? { buttons: quickReplyPayloads.map((id) => ({ id, title: id })) } : {}),
     });
   }
   async sendTemplateWithImageHeader(

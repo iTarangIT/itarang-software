@@ -1,7 +1,7 @@
 /**
  * Trontek performance: counts per sales executive and per manager, for the IST
  * days picked. A manager sees their own team; management and iTarang see all.
- * Phase 1 (22 Dec 2026): counts only. Targets and revenue come later.
+ * 22 Dec 2026: counts, plus incentive earned / released / pending. Targets and revenue come later.
  */
 import { Download } from "lucide-react";
 
@@ -9,7 +9,7 @@ import { requireRole } from "@/lib/auth-utils";
 import { parseIsoDay } from "@/lib/digests/window";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
 import { trontekPerformance } from "@/lib/trontek/performance";
-import { METRIC_LABEL, METRICS, type Counts } from "@/lib/trontek/performanceRollup";
+import { METRIC_LABEL, METRICS, MONEY, rupees, type Counts } from "@/lib/trontek/performanceRollup";
 import { trontekScopeFor } from "@/lib/trontek/scope";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +17,21 @@ export const metadata = { title: "Trontek performance" };
 
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 
-function Cells({ c, strong }: { c: Counts; strong?: boolean }) {
+function Cells({ c, strong, slabsReady }: { c: Counts; strong?: boolean; slabsReady: boolean }) {
+  const tone = strong ? "font-semibold text-slate-900" : "text-slate-700";
   return (
     <>
       {METRICS.map((m) => (
-        <td key={m} className={`px-4 py-3 text-right tabular-nums ${strong ? "font-semibold text-slate-900" : "text-slate-700"}`}>
+        <td key={m} className={`px-4 py-3 text-right tabular-nums ${tone}`}>
           {c[m]}
+        </td>
+      ))}
+      {MONEY.map((m, i) => (
+        <td
+          key={m}
+          className={`px-4 py-3 text-right tabular-nums ${tone} ${i === 0 ? "border-l border-slate-200" : ""} ${m === "incentivePending" && c[m] > 0 ? "text-amber-700" : ""}`}
+        >
+          {slabsReady ? rupees(c[m]) : "—"}
         </td>
       ))}
     </>
@@ -40,7 +49,7 @@ export default async function TrontekPerformancePage({ searchParams }: { searchP
   const query = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString();
 
   return (
-    <main className="mx-auto max-w-6xl p-6">
+    <main className="mx-auto max-w-7xl p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Performance</h1>
@@ -93,6 +102,20 @@ export default async function TrontekPerformancePage({ searchParams }: { searchP
               </div>
             ))}
           </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {MONEY.map((m) => (
+              <a key={m} href="/trontek/incentives" className="rounded-xl border border-slate-200 bg-white p-4 hover:border-[#0047AB]">
+                <div className="text-xs font-semibold text-slate-500">{METRIC_LABEL[m]}</div>
+                <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                  {result.slabsReady ? rupees(result.total[m]) : "Slabs pending"}
+                </div>
+              </a>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Earned counts dealers and files dated in the days picked (plus adjustments made then); released counts
+            vouchers sent then. Pending is what is owed today.
+          </p>
           <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -101,18 +124,21 @@ export default async function TrontekPerformancePage({ searchParams }: { searchP
                   {METRICS.map((m) => (
                     <th key={m} className="px-4 py-3 text-right">{METRIC_LABEL[m]}</th>
                   ))}
+                  {MONEY.map((m, i) => (
+                    <th key={m} className={`px-4 py-3 text-right ${i === 0 ? "border-l border-slate-200" : ""}`}>{METRIC_LABEL[m]}</th>
+                  ))}
                 </tr>
               </thead>
               {result.groups.map((g) => (
                 <tbody key={g.managerId ?? "none"} className="divide-y divide-slate-100 border-t border-slate-200">
                   <tr className="bg-slate-50/60">
                     <td className="px-4 py-3 font-semibold text-slate-900">{g.managerName} · team total</td>
-                    <Cells c={g.total} strong />
+                    <Cells c={g.total} strong slabsReady={result.slabsReady} />
                   </tr>
                   {g.executives.map((e) => (
                     <tr key={e.id}>
                       <td className="px-4 py-3 pl-8 text-slate-700">{e.name}</td>
-                      <Cells c={e} />
+                      <Cells c={e} slabsReady={result.slabsReady} />
                     </tr>
                   ))}
                 </tbody>

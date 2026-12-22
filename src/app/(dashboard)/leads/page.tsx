@@ -61,6 +61,7 @@ import {
   type LeadsCapabilities,
 } from "@/lib/leads/access";
 import type { UserOption } from "@/lib/admin/types";
+import { userOptionRole } from "@/lib/admin/userOptionLabel";
 import { UNASSIGNED_FILTER } from "@/lib/admin/leadsInfoFilters";
 import type { LeadListFacets } from "@/lib/leads/leadListQuery";
 import { LeadsFilterBar } from "./_components/LeadsFilterBar";
@@ -1006,7 +1007,7 @@ function ConvertedLeadCard({
     if (!assigning || owners.length > 0) return;
     let cancelled = false;
     const roles = LEAD_ASSIGNEE_ROLES.join(",");
-    fetch(`/api/admin/users?roles=${encodeURIComponent(roles)}`, {
+    fetch(`/api/admin/users?roles=${encodeURIComponent(roles)}&trontek=all`, {
       cache: "no-store",
     })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("load failed"))))
@@ -1161,14 +1162,15 @@ function ConvertedLeadCard({
                       <button
                         key={u.user_id}
                         onClick={() => handleAssign(u)}
-                        disabled={isCurrent}
+                        disabled={isCurrent || u.noLogin}
+                        title={u.noLogin ? "No CRM login yet. Create one on the Trontek team page first." : undefined}
                         className={`w-full text-left px-3 py-2 text-xs hover:bg-gray-50 transition-colors flex items-center justify-between gap-2 disabled:opacity-50 ${isCurrent ? "text-blue-600 font-medium" : "text-gray-700"}`}
                       >
                         <span className="min-w-0 truncate">
                           {u.name ?? u.email}
                           {u.role && (
                             <span className="ml-1 text-gray-400">
-                              · {u.role.replaceAll("_", " ")}
+                              · {userOptionRole(u)}
                             </span>
                           )}
                         </span>

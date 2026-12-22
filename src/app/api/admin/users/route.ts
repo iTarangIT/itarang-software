@@ -1,5 +1,10 @@
 // GET /api/admin/users?roles=inside_sales_rep,asm — active-user options for the
 // admin filter bar and the reassign / bulk-action target pickers.
+//
+// 22 Dec 2026: Trontek sales executives are ASMs. When `asm` is asked for, an
+// executive with a login comes back with trontek: true. With &trontek=all (the
+// reassign pickers) the executives with no login yet are added too, as
+// noLogin: true, so the picker can show them but not offer them.
 
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
@@ -35,5 +40,17 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
         ORDER BY u.name ASC
     `);
 
-    return successResponse({ users: rows as unknown as UserOption[] });
+    let users = rows as unknown as UserOption[];
+    if (roles.includes("asm")) {
+        const { trontekAsmOptions } = await import("@/lib/trontek/executiveOptions");
+        const asmIds = users.filter((u) => (u.role ?? "").toLowerCase() === "asm").map((u) => u.user_id);
+        const t = await trontekAsmOptions(asmIds);
+        users = users.map((u) => (t.trontekIds.has(u.user_id) ? { ...u, trontek: true } : u));
+        if (url.searchParams.get("trontek") === "all") {
+            users = [...users, ...t.withoutLogin.map((e) => ({ ...e, trontek: true, noLogin: true }))].sort((a, b) =>
+                (a.name ?? a.email).localeCompare(b.name ?? b.email),
+            );
+        }
+    }
+    return successResponse({ users });
 });

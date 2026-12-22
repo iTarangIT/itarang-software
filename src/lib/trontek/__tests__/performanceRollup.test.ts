@@ -43,7 +43,25 @@ describe("performanceCsv", () => {
     expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(csv).toContain("\r\n");
     expect(csv).toContain("'=cmd");
-    expect(csv).toContain("Ravi,Team total,0,0,0,0");
-    expect(csv.trimEnd().split("\r\n").at(-1)).toBe("All,Total,0,0,0,0");
+    expect(csv).toContain("Ravi,Team total,0,0,0,0,0.00,0.00,0.00");
+    expect(csv.trimEnd().split("\r\n").at(-1)).toBe("All,Total,0,0,0,0,0.00,0.00,0.00");
+  });
+
+  it("adds incentive columns in rupees, or says slabs are pending", () => {
+    const r = rollUp(execs, {
+      incentiveEarned: new Map([["e1", 30050], ["e2", 10000]]),
+      incentivePending: new Map([["e1", 30050], ["e2", -500]]),
+    });
+    expect(r.groups.find((g) => g.managerId === "m1")!.total.incentiveEarned).toBe(40050);
+    const csv = performanceCsv({ ...r, slabsReady: true });
+    expect(csv.split("\r\n")[0]).toContain("Incentive earned (Rs),Incentive released (Rs),Incentive pending (today) (Rs)");
+    expect(csv).toContain("Ravi,Asha,0,0,0,0,300.50,0.00,300.50");
+    expect(csv).toContain("Ravi,Team total,0,0,0,0,400.50,0.00,295.50");
+    expect(performanceCsv({ ...r, slabsReady: false })).toContain("Ravi,Asha,0,0,0,0,Slabs pending,Slabs pending,Slabs pending");
+  });
+
+  it("formats paise as rupees", async () => {
+    const { rupees } = await import("../performanceRollup");
+    expect([rupees(15000000), rupees(9950), rupees(0)]).toEqual(["₹1,50,000", "₹99.50", "₹0"]);
   });
 });

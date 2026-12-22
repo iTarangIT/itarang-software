@@ -115,10 +115,15 @@ export default function PersonDialog({ person, managers, onClose }: {
             Territory (optional)
             <input name="territory" maxLength={200} defaultValue={person?.territory ?? ""} className={INPUT} />
           </label>
-          {isManager && (
+          {isManager ? (
             <label className={`${LABEL} sm:col-span-2`}>
               Official email (login ID)
               <input name="email" type="email" required maxLength={150} defaultValue={person?.email ?? ""} className={INPUT} />
+            </label>
+          ) : (
+            <label className={`${LABEL} sm:col-span-2`}>
+              Email (optional, needed for a CRM login)
+              <input name="email" type="email" maxLength={150} defaultValue={person?.email ?? ""} className={INPUT} />
             </label>
           )}
           {managers && !isManager && (

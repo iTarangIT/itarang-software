@@ -29,7 +29,11 @@ const editSchema = z.object({
   employeeId: z.string().trim().min(1, "Enter the employee ID").max(40),
   mobile,
   territory: z.string().trim().max(200).default(""),
-  email: z.string().trim().toLowerCase().max(150).email("Enter a valid email. It is the login ID").optional(),
+  // A sales executive's email may be left blank (it is needed only for a login).
+  email: z
+    .union([z.literal(""), z.string().trim().toLowerCase().max(150).email("Enter a valid email. It is the login ID")])
+    .optional()
+    .transform((v) => v || undefined),
   managerId: z.string().uuid("Pick the manager this person reports to").optional(),
 });
 const removeSchema = z.object({ moveTeamTo: z.string().uuid("Pick who takes over the team").optional() });

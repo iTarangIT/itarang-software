@@ -13,6 +13,12 @@ export async function listAsmOptions(args: {
 }): Promise<{ asms: AsmOption[]; total_asms: number }> {
     const state = args.state ?? null;
     const city = args.city ?? null;
+    // 22 Dec 2026: a Trontek sales executive with a login is an ASM; mark them.
+    const { hasTrontekTables } = await import("@/lib/trontek/tables");
+    const name = (await hasTrontekTables())
+        ? sql`CASE WHEN EXISTS (SELECT 1 FROM partner_members pm WHERE pm.id = u.id AND pm.kind = 'executive')
+                   THEN u.name || ' (Trontek)' ELSE u.name END`
+        : sql`u.name`;
     const rows = await db.execute<{
         user_id: string;
         name: string | null;
@@ -21,7 +27,7 @@ export async function listAsmOptions(args: {
     }>(sql`
         SELECT
             u.id::text AS user_id,
-            u.name,
+            ${name} AS name,
             u.email,
             EXISTS (
                 SELECT 1 FROM asm_territories t

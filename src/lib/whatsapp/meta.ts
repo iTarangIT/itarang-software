@@ -310,8 +310,9 @@ export class MetaWhatsAppAdapter implements WhatsAppAdapter {
     name: string,
     languageCode: string,
     bodyParams: string[],
+    quickReplyPayloads: string[] = [],
   ): Promise<SendResult> {
-    const components =
+    const components: Array<Record<string, unknown>> =
       bodyParams.length > 0
         ? [
             {
@@ -320,6 +321,16 @@ export class MetaWhatsAppAdapter implements WhatsAppAdapter {
             },
           ]
         : [];
+    // A quick-reply button's payload is set per send, so one approved template
+    // can carry the lead id its tap must act on.
+    quickReplyPayloads.forEach((payload, i) =>
+      components.push({
+        type: "button",
+        sub_type: "quick_reply",
+        index: String(i),
+        parameters: [{ type: "payload", payload }],
+      }),
+    );
     return this.send({
       to: normalizePhone(to),
       type: "template",

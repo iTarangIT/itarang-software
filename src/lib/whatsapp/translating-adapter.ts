@@ -68,8 +68,9 @@ export class TranslatingWhatsAppAdapter implements WhatsAppAdapter {
     name: string,
     languageCode: string,
     bodyParams: string[],
+    quickReplyPayloads?: string[],
   ): Promise<SendResult> {
-    return this.inner.sendTemplate(to, name, languageCode, bodyParams);
+    return this.inner.sendTemplate(to, name, languageCode, bodyParams, quickReplyPayloads);
   }
   sendTemplateWithImageHeader(
     to: string,

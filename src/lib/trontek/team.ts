@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { partnerDealerHints, partnerMemberManagers, partnerMembers, partnerOrgs, users } from "@/lib/db/schema";
 import { nextCode } from "./codes";
 import { employeeKey, type KnownMembers, type MasterData } from "./masterData";
-import { syncExecutiveUser } from "./executiveUser";
+import { setExecutiveUserActive, syncExecutiveUser } from "./executiveUser";
 import { hasTrontekTables } from "./tables";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -38,7 +38,12 @@ export async function listTeam(orgId: string) {
         isActive: partnerMembers.is_active, loginEmail: users.email,
       })
       .from(partnerMembers)
-      .leftJoin(users, eq(users.id, partnerMembers.user_id))
+      // A manager's login is linked by user_id; an executive's is an ASM login on their own id.
+      .leftJoin(
+        users,
+        sql`${users.id} = COALESCE(${partnerMembers.user_id}, CASE WHEN ${partnerMembers.kind} = 'executive' THEN ${partnerMembers.id} END)
+            AND ${users.role} <> 'trontek_executive'`,
+      )
       .where(eq(partnerMembers.org_id, orgId))
       .orderBy(asc(partnerMembers.full_name)),
     db
@@ -185,6 +190,8 @@ export async function changeMember(
       await tx.update(partnerMembers).set({ is_active: p.active, updated_at: new Date() }).where(eq(partnerMembers.id, m.id));
       // The person's login follows, so a switched-off manager cannot sign in.
       if (m.userId) await tx.update(users).set({ is_active: p.active, updated_at: new Date() }).where(eq(users.id, m.userId));
+      // An executive's own row (login-less, or their ASM login) follows too.
+      if (m.kind === "executive") await setExecutiveUserActive(tx, m.id, p.active);
     }
   });
 }

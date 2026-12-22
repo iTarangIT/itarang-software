@@ -23,10 +23,14 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 
 ## Settled (the user's decisions; 22 Dec 2026 replaces the 21 Dec "separate company" model)
 
-1. **Executives have no CRM login.** Each has a login-less `users` row with the **same id**
-   as their `partner_members` row, role `trontek_executive`, placeholder email
-   `exec-<id>@no-login.trontek.invalid` and no Supabase auth user (`executiveUser.ts`). The
-   database still refuses `partner_members.user_id` on an executive; do not try.
+1. **An executive's `users` row has the same id** as their `partner_members` row. Without a
+   login it is role `trontek_executive`, placeholder email
+   `exec-<id>@no-login.trontek.invalid`, no Supabase auth user (`executiveUser.ts`). Since
+   22 Dec they may get an **ASM login** (`logins.ts`): the same row becomes role `asm` with
+   their real email, and the Supabase user is created with that id, so all credit stays.
+   Their manager, Trontek management, or iTarang Sales Head/CEO/admin creates it. They are
+   still Trontek because of `partner_members` (check that, never the role). The database
+   refuses `partner_members.user_id` on an executive; do not try.
 2. **Logins are for Trontek managers and management only, and they only view.** A manager
    sees their own team; management sees every manager. They act on nothing: no approve,
    verify, KYC decision or lender step.
@@ -44,7 +48,16 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
    first credit stands, `creditLeadToExecutive`). Otherwise a file is credited through its
    dealer's owner when that owner is an executive.
 7. **Disbursement Value** is the CRM's existing `COALESCE(disbursement_amount, loan_amount)`.
-8. **Targets, revenue and vouchers: later phase.** The performance page shows counts only.
+8. **Incentives phase 1 is built** (`incentiveRules.ts`, `incentives.ts`, `/trontek/incentives`):
+   earned rows are written automatically (dealer onboarded, dealer activated, file disbursed;
+   one per event key, at the slab in force on the IST day, tiered by count in the IST month);
+   iTarang Sales Head/CEO/admin and Trontek management record vouchers sent (never above
+   pending), with an optional coupon code or link in `voucher_reference` (user, 22 Dec 2026).
+   The executive sees it on their ASM login at `/asm/incentives`; a Trontek sales manager sees
+   only that it was sent (`voucherForViewer`). Signed adjustments with a reason: iTarang only.
+   Trontek logins view their team. Rows are
+   never edited. A credit changed later does not move an earned row: adjust instead.
+   Targets and revenue: later phase.
 9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
    Finance" / "Submit to Trontek" wording, no Trontek KYC automation.** All removed on 22 Dec.
 
@@ -82,7 +95,7 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 
 | Question | Status |
 |---|---|
-| Incentive slabs: how much, for which event? | Waiting. Do not invent amounts |
+| Incentive slabs: how much, for which event? | Waiting. iTarang enters them on the Slabs screen; never invent amounts |
 | "Dealers Activated" | Assumed: at least one customer file sent for KYC |
 | Executive changes manager | Assumed: past results stay with the old manager |
 | Who adds sales managers? | Decided 21 Dec: Trontek management (or iTarang) on `/trontek`; the login is created in the same step (`logins.ts`) |
@@ -96,7 +109,10 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 2. Team setup, Excel template, upload, logins, WhatsApp numbers - built.
 3. Same flow as iTarang, credit, view-only pages (22 Dec) - built.
 4. Performance counts per executive and manager, date filter, CSV (`/trontek/performance`) - built.
-5. Targets, revenue, incentive ledger. Until slabs arrive show "slabs pending", not zero.
+5. Incentive ledger phase 1 and the slabs screen (Slabs on /trontek/incentives: add, end, delete
+   if unused; overlaps refused; a back-dated slab pays past events at once) and incentive
+   columns on Performance + its CSV (earned by the event's own date, released by the day
+   recorded, pending as of today; money kept in paise) - built. Next: targets.
 
 ## Before calling a step done
 

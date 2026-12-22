@@ -24,12 +24,19 @@
  * arriving and dispatch being ready. Four approval cycles instead of eleven —
  * and, more usefully, the journey's ship date stops depending on Meta's review
  * queue, because a stage can go live before its bespoke template exists.
+ *
+ * 22 Dec 2026 (user): the co-borrower and document requests got their own
+ * templates (coborrower_request, docs_request) so a salesperson who never
+ * replies still reads what the Sales Head needs. preferTemplate() keeps
+ * lead_action as the fallback until Meta approves them.
  */
 
 import type { WhatsAppLanguage } from "./language";
 
 export type WaTemplateKey =
   | "lead_action"
+  | "coborrower_request"
+  | "docs_request"
   | "dispatch_otp"
   | "sanctioned"
   | "dispatch_done"
@@ -56,6 +63,11 @@ export interface WaTemplateSpec {
   langs?: readonly string[];
   /** Ordered body parameters. The names document; the ORDER is the contract. */
   params: readonly string[];
+  /**
+   * Quick-reply button labels as registered on Meta, in order. Each send gives
+   * every button its payload (a lead action id), so a tap starts the step.
+   */
+  quickReplies?: readonly string[];
   /** Env var that overrides `name`, for a sandbox WABA with different names. */
   envOverride: string;
   envLangOverride: string;
@@ -73,6 +85,39 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["customerName", "referenceId", "whatIsNeeded"],
     envOverride: "WA_LEAD_ACTION_TEMPLATE",
     envLangOverride: "WA_LEAD_ACTION_TEMPLATE_LANG",
+  },
+  /**
+   * 22 Dec 2026 (user) — the Sales Head asked for a co-borrower. Says what is
+   * needed even when the reader never replies (a salesperson out of the 24h
+   * window). Until approved, pushCoBorrowerRequest falls back to lead_action.
+   * Body (docs/whatsapp-templates.md): "Hi {{1}}, iTarang needs a co-borrower
+   * for the loan application of {{2}} (ref {{3}}). Reason: {{4}}. Reply to this
+   * message to add the co-borrower's details and documents here."
+   */
+  coborrower_request: {
+    name: "itarang_coborrower_request",
+    lang: "en",
+    params: ["greetName", "customerName", "referenceId", "reason"],
+    // Payloads cb_start:<leadId>, cb_later:<leadId>: "Add co-borrower" starts the questions.
+    quickReplies: ["Add co-borrower", "Later"],
+    envOverride: "WA_COBORROWER_REQUEST_TEMPLATE",
+    envLangOverride: "WA_COBORROWER_REQUEST_TEMPLATE_LANG",
+  },
+  /**
+   * 22 Dec 2026 (user) — the Sales Head asked for more documents. Falls back to
+   * lead_action until approved.
+   * Body (docs/whatsapp-templates.md): "Hi {{1}}, iTarang needs more documents
+   * for the loan application of {{2}} (ref {{3}}): {{4}}. Reply to this message
+   * to send them here."
+   */
+  docs_request: {
+    name: "itarang_documents_request",
+    lang: "en",
+    params: ["greetName", "customerName", "referenceId", "documents"],
+    // Payload dr_send:<leadId>: "Send documents" asks for them one by one.
+    quickReplies: ["Send documents"],
+    envOverride: "WA_DOCS_REQUEST_TEMPLATE",
+    envLangOverride: "WA_DOCS_REQUEST_TEMPLATE_LANG",
   },
   /**
    * Step-5 dispatch OTP. Separate from the calculator's OTP template because
@@ -256,6 +301,34 @@ function isApproved(key: WaTemplateKey): boolean {
     .map((s) => s.trim())
     .filter(Boolean)
     .includes(key);
+}
+
+/**
+ * The specific template when it is approved, else the generic fallback. Lets a
+ * stage ship before Meta approves its own template (22 Dec 2026: co-borrower
+ * and document requests fall back to lead_action).
+ */
+export function preferTemplate(
+  key: WaTemplateKey,
+  params: string[],
+  fallback: { template: WaTemplateKey; params: string[] },
+  buttons?: string[],
+): { template: WaTemplateKey; params: string[]; buttons?: string[] } {
+  return resolveTemplate(key) ? { template: key, params, ...(buttons ? { buttons } : {}) } : fallback;
+}
+
+/**
+ * The payloads to send with this template's quick-reply buttons: exactly one
+ * per registered button, or none for a template without buttons (a payload
+ * for a button Meta does not have fails the send).
+ */
+export function quickReplyPayloads(key: WaTemplateKey, buttons: readonly string[] | undefined): string[] | undefined {
+  const labels = WA_TEMPLATES[key].quickReplies ?? [];
+  if (labels.length === 0) return undefined;
+  if (!buttons || buttons.length !== labels.length) {
+    throw new Error(`WhatsApp template ${key} has ${labels.length} quick-reply button(s) (${labels.join(", ")}), got ${buttons?.length ?? 0} payload(s)`);
+  }
+  return [...buttons];
 }
 
 /** Count check, so a spec change cannot silently ship a param-count mismatch. */

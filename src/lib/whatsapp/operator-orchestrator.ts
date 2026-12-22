@@ -77,7 +77,7 @@ import { ensureExecutiveUser } from "@/lib/trontek/executiveOptions";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
 import { parseLeadAction } from "./leadActionButton";
-import { OFFER_ACTIONS, handleLeadAction } from "./leadActionReply";
+import { INITIATOR_ACTIONS, handleLeadAction } from "./leadActionReply";
 import type { WhatsAppOperator } from "./operator-identity";
 import { toWaPhone } from "./operator-identity";
 import {
@@ -258,11 +258,20 @@ async function runOperatorTurnInner(
     // 23 Nov 2026 (Battery Pool) — "View offers" / "Accept offer" on a file
     // this salesperson sent in. Works from any state; handleLeadAction checks
     // the number is the file's initiator and moves the hub into the offer step.
+    // 22 Dec 2026: also the Sales Head's co-borrower ("Add now") and document
+    // ("Send here") requests on a file they sent in.
     const press = parseLeadAction(text);
-    if (press && OFFER_ACTIONS.has(press.action)) {
+    if (press && INITIATOR_ACTIONS.has(press.action)) {
       await handleLeadAction(hub, event);
       return;
     }
+
+    // 22 Dec 2026: a request that arrived after the 24-hour window was parked
+    // behind a template; their reply re-opened the window, so deliver it now
+    // (with its buttons). Same as the customer and dealer chats (orchestrator).
+    // A photo or file belongs to whatever the operator is doing now: keep the
+    // prompt parked until they next type or tap.
+    if ((event.type === "text" || event.type === "interactive") && (await replayParked(hub))) return;
 
     // The operator is browsing their OWN dealer console (only possible when
     // their number is also an approved dealer). Hand the message straight over,
@@ -320,6 +329,19 @@ async function runOperatorTurnInner(
       hub,
       "Sorry, something went wrong on our side. Please try again in a moment.",
     );
+  }
+}
+
+/** Deliver a parked prompt and reset the nudge budget. True when this turn's reply was that prompt. */
+async function replayParked(hub: SessionRow): Promise<boolean> {
+  try {
+    const { replayParkedPrompt, onInboundResetNudges } = await import("./outbound");
+    await onInboundResetNudges(hub.id);
+    if (!hub.pending_prompt) return false;
+    return await replayParkedPrompt(await loadSession(hub.id));
+  } catch (err) {
+    console.error("[WhatsApp/operator] parked-prompt replay failed:", err);
+    return false;
   }
 }
 

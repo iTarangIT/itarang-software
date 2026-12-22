@@ -22,6 +22,14 @@ type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const executiveEmail = (executiveId: string) => `exec-${executiveId}@no-login.trontek.invalid`;
 
+/**
+ * 22 Dec 2026: an executive may get a sign-in (logins.ts). It is an ASM login
+ * on the SAME users row (role becomes 'asm'), so the ASM screens work and all
+ * their credit stays. Either role on the executive's own id is "their" row.
+ */
+export const EXECUTIVE_LOGIN_ROLE = "asm";
+const OWN_ROLES = sql`(${TRONTEK_EXECUTIVE_ROLE}, ${EXECUTIVE_LOGIN_ROLE})`;
+
 /** Create or refresh the executive's users row (name, active). Safe to call repeatedly. */
 export async function syncExecutiveUser(ex: Executor, p: { executiveId: string; name: string; active: boolean }): Promise<void> {
   await ex
@@ -30,8 +38,8 @@ export async function syncExecutiveUser(ex: Executor, p: { executiveId: string; 
     .onConflictDoUpdate({
       target: users.id,
       set: { name: p.name, is_active: p.active, updated_at: new Date() },
-      // Never touch a row that is not an executive's (a uuid clash is not expected, but a login must not be renamed).
-      setWhere: sql`${users.role} = ${TRONTEK_EXECUTIVE_ROLE}`,
+      // Only the executive's own row (login-less, or their ASM login); never another login.
+      setWhere: sql`${users.role} IN ${OWN_ROLES}`,
     });
 }
 
@@ -39,7 +47,17 @@ export async function setExecutiveUserActive(ex: Executor, executiveId: string, 
   await ex
     .update(users)
     .set({ is_active: active, updated_at: new Date() })
-    .where(sql`${users.id} = ${executiveId} AND ${users.role} = ${TRONTEK_EXECUTIVE_ROLE}`);
+    .where(sql`${users.id} = ${executiveId} AND ${users.role} IN ${OWN_ROLES}`);
+}
+
+/** Does this executive have a sign-in (their row is an ASM login)? */
+export async function hasExecutiveLogin(ex: Executor, executiveId: string): Promise<boolean> {
+  const [row] = await ex
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`${users.id} = ${executiveId} AND ${users.role} = ${EXECUTIVE_LOGIN_ROLE}`)
+    .limit(1);
+  return !!row;
 }
 
 /** Delete it when the executive is deleted for good. Throws (23503) if something still points at it. */
@@ -47,8 +65,11 @@ export async function deleteExecutiveUser(ex: Executor, executiveId: string): Pr
   await ex.delete(users).where(sql`${users.id} = ${executiveId} AND ${users.role} = ${TRONTEK_EXECUTIVE_ROLE}`);
 }
 
-/** Is this users.id a Trontek executive? */
+/** Is this users.id a Trontek executive (with or without a sign-in)? */
 export async function isExecutiveUser(userId: string): Promise<boolean> {
-  const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
-  return row?.role === TRONTEK_EXECUTIVE_ROLE;
+  const rows = (await db.execute(
+    sql`SELECT 1 FROM partner_members WHERE id::text = ${userId} AND kind = 'executive' LIMIT 1`,
+  )) as unknown;
+  const list = Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? []);
+  return list.length > 0;
 }
