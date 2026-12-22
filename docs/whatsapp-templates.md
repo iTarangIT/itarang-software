@@ -113,7 +113,7 @@ message still works for 7 days.
 | Situation | What the salesperson gets |
 |---|---|
 | They messaged our number in the last 24 h | The full message, with its buttons |
-| More than 24 h | The template below. When they reply (any text), the full message comes back with its buttons |
+| More than 24 h | The template below, with its own buttons: a tap starts the step at once. A typed reply instead brings the full message back with its buttons |
 | Template not approved yet | The generic `lead_action` template instead (`preferTemplate`) |
 
 ### The two templates to submit
@@ -130,8 +130,17 @@ Submit both in **Meta WhatsApp Manager → Message templates → Create template
 | Sample {{2}} | `Sita Devi` | `Sita Devi` |
 | Sample {{3}} | `#IT-2026-0087562` | `#IT-2026-0087562` |
 | Sample {{4}} | `Income is not enough for the loan amount` | `Bank statement, Salary slip` |
-| Header, footer, buttons | None | None |
+| Header, footer | None | None |
+| Buttons (type **Quick reply**, in this order) | 1. `Add co-borrower`  2. `Later` | 1. `Send documents` |
 | Registry key (`templates.ts`) | `coborrower_request` | `docs_request` |
+
+In Meta's form choose **Buttons → Custom (Quick reply)** and type the labels exactly.
+The CRM sets each button's reply on every send (`cb_start:<lead id>`,
+`cb_later:<lead id>`, `dr_send:<lead id>`), so a tap opens that file's step:
+**Add co-borrower** asks the 4 co-borrower questions and then the Aadhaar, PAN and
+photo one by one; **Send documents** asks for each requested document in turn. Do not
+add a URL or phone button: the send carries exactly these quick replies, and Meta
+refuses a send whose buttons do not match the template.
 
 {{1}} is the reader (salesperson, dealer or customer), {{2}} the customer, {{4}} the
 Sales Head's reason (or "the lender needs one for this loan") / the document names

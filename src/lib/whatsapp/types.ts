@@ -96,12 +96,18 @@ export interface WhatsAppAdapter {
   /** Free-form text — valid only inside the 24h customer-service window. */
   sendText(to: string, body: string): Promise<SendResult>;
 
-  /** Pre-approved template — required to message a dealer outside the 24h window. */
+  /**
+   * Pre-approved template — required to message a dealer outside the 24h window.
+   * `quickReplyPayloads` (22 Dec 2026): what each of the template's quick-reply
+   * buttons sends back when tapped, in button order (e.g. `cb_start:<leadId>`), so
+   * a tap starts the step directly. Omit for a template without buttons.
+   */
   sendTemplate(
     to: string,
     name: string,
     languageCode: string,
     bodyParams: string[],
+    quickReplyPayloads?: string[],
   ): Promise<SendResult>;
 
   /**

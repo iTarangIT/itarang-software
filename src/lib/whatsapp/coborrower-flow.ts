@@ -290,6 +290,8 @@ export async function pushCoBorrowerRequest(
               : "a co-borrower is required",
           ],
         },
+        // Template buttons: "Add co-borrower" starts the questions, "Later" parks it.
+        [leadActionId("cb_start", leadId), leadActionId("cb_later", leadId)],
       ),
     };
   }

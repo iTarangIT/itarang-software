@@ -115,7 +115,10 @@ describe("TranslatingWhatsAppAdapter", () => {
     const a = new TranslatingWhatsAppAdapter(inner, async () => "hindi", marker);
     await a.sendTemplate("91", "tpl", "en", ["x"]);
     expect(marker).not.toHaveBeenCalled();
-    expect(inner.sendTemplate).toHaveBeenCalledWith("91", "tpl", "en", ["x"]);
+    expect(inner.sendTemplate).toHaveBeenCalledWith("91", "tpl", "en", ["x"], undefined);
+    // Quick-reply payloads are ids, never translated.
+    await a.sendTemplate("91", "tpl", "en", ["x"], ["cb_start:L1"]);
+    expect(inner.sendTemplate).toHaveBeenLastCalledWith("91", "tpl", "en", ["x"], ["cb_start:L1"]);
   });
 
   it("translates a document caption only when one is given", async () => {

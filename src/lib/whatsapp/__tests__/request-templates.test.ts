@@ -2,7 +2,7 @@
 // own templates; until Meta approves them the generic lead_action is sent.
 import { afterEach, describe, expect, it } from "vitest";
 
-import { assertParamCount, preferTemplate, resolveTemplate, WA_TEMPLATES } from "../templates";
+import { assertParamCount, preferTemplate, quickReplyPayloads, resolveTemplate, WA_TEMPLATES } from "../templates";
 
 const fallback = { template: "lead_action" as const, params: ["Ravi", "IT-1", "a co-borrower is required"] };
 const saved = process.env.WA_TEMPLATES_APPROVED;
@@ -24,6 +24,17 @@ describe("co-borrower and document request templates", () => {
     process.env.WA_TEMPLATES_APPROVED = "lead_action";
     expect(resolveTemplate("coborrower_request")).toBeNull();
     expect(preferTemplate("coborrower_request", ["Ravi", "Sita", "IT-1", "income"], fallback)).toBe(fallback);
+  });
+
+  it("send one payload per template button, none for a template without buttons", () => {
+    expect(quickReplyPayloads("coborrower_request", ["cb_start:L1", "cb_later:L1"])).toEqual(["cb_start:L1", "cb_later:L1"]);
+    expect(quickReplyPayloads("docs_request", ["dr_send:L1"])).toEqual(["dr_send:L1"]);
+    expect(() => quickReplyPayloads("docs_request", undefined)).toThrow(/1 quick-reply/);
+    expect(quickReplyPayloads("lead_action", undefined)).toBeUndefined();
+    process.env.WA_TEMPLATES_APPROVED = "coborrower_request";
+    expect(preferTemplate("coborrower_request", ["a", "b", "c", "d"], fallback, ["cb_start:L1", "cb_later:L1"]).buttons).toHaveLength(2);
+    process.env.WA_TEMPLATES_APPROVED = "";
+    expect(preferTemplate("coborrower_request", ["a", "b", "c", "d"], fallback, ["cb_start:L1", "cb_later:L1"])).toBe(fallback);
   });
 
   it("use their own template once approved (or named in the override)", () => {

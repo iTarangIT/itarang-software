@@ -63,6 +63,11 @@ export interface WaTemplateSpec {
   langs?: readonly string[];
   /** Ordered body parameters. The names document; the ORDER is the contract. */
   params: readonly string[];
+  /**
+   * Quick-reply button labels as registered on Meta, in order. Each send gives
+   * every button its payload (a lead action id), so a tap starts the step.
+   */
+  quickReplies?: readonly string[];
   /** Env var that overrides `name`, for a sandbox WABA with different names. */
   envOverride: string;
   envLangOverride: string;
@@ -93,6 +98,8 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     name: "itarang_coborrower_request",
     lang: "en",
     params: ["greetName", "customerName", "referenceId", "reason"],
+    // Payloads cb_start:<leadId>, cb_later:<leadId>: "Add co-borrower" starts the questions.
+    quickReplies: ["Add co-borrower", "Later"],
     envOverride: "WA_COBORROWER_REQUEST_TEMPLATE",
     envLangOverride: "WA_COBORROWER_REQUEST_TEMPLATE_LANG",
   },
@@ -107,6 +114,8 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     name: "itarang_documents_request",
     lang: "en",
     params: ["greetName", "customerName", "referenceId", "documents"],
+    // Payload dr_send:<leadId>: "Send documents" asks for them one by one.
+    quickReplies: ["Send documents"],
     envOverride: "WA_DOCS_REQUEST_TEMPLATE",
     envLangOverride: "WA_DOCS_REQUEST_TEMPLATE_LANG",
   },
@@ -303,8 +312,23 @@ export function preferTemplate(
   key: WaTemplateKey,
   params: string[],
   fallback: { template: WaTemplateKey; params: string[] },
-): { template: WaTemplateKey; params: string[] } {
-  return resolveTemplate(key) ? { template: key, params } : fallback;
+  buttons?: string[],
+): { template: WaTemplateKey; params: string[]; buttons?: string[] } {
+  return resolveTemplate(key) ? { template: key, params, ...(buttons ? { buttons } : {}) } : fallback;
+}
+
+/**
+ * The payloads to send with this template's quick-reply buttons: exactly one
+ * per registered button, or none for a template without buttons (a payload
+ * for a button Meta does not have fails the send).
+ */
+export function quickReplyPayloads(key: WaTemplateKey, buttons: readonly string[] | undefined): string[] | undefined {
+  const labels = WA_TEMPLATES[key].quickReplies ?? [];
+  if (labels.length === 0) return undefined;
+  if (!buttons || buttons.length !== labels.length) {
+    throw new Error(`WhatsApp template ${key} has ${labels.length} quick-reply button(s) (${labels.join(", ")}), got ${buttons?.length ?? 0} payload(s)`);
+  }
+  return [...buttons];
 }
 
 /** Count check, so a spec change cannot silently ship a param-count mismatch. */

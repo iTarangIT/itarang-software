@@ -145,6 +145,8 @@ export async function pushDocRequestToWhatsApp(opts: {
             ),
           ],
         },
+        // Template button: "Send documents" asks for them one by one.
+        [leadActionId("dr_send", leadId)],
       ),
     };
   }

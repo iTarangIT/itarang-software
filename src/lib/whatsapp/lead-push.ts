@@ -56,7 +56,7 @@ import { getAdapter } from "./index";
 import { logOutbound } from "./notifications";
 import { sendOrPark, type NudgeSpec, type ParkedPrompt } from "./outbound";
 import type { SessionRow } from "./session-store";
-import { assertParamCount, resolveTemplate } from "./templates";
+import { assertParamCount, quickReplyPayloads, resolveTemplate } from "./templates";
 import { oneLine } from "./window";
 
 /**
@@ -899,6 +899,7 @@ async function pushCold(
     tpl.name,
     tpl.lang,
     params,
+    quickReplyPayloads(nudge.template, nudge.buttons),
   );
   await logOutbound(null, res, {
     messageType: "template",

@@ -173,6 +173,10 @@ export async function handleLeadAction(
     return true;
   }
 
+  // 22 Dec 2026 — a tap on a template button answers the message parked behind
+  // it: drop that copy, or it would replay over the next answer mid-step.
+  await dropAnsweredParkedPrompt(session, (event.text ?? "").trim());
+
   // Re-point the conversation at the lead this button names. A dealer runs many
   // leads through one number, so the tap — not the session — decides which one
   // we are talking about.
@@ -228,6 +232,19 @@ export function registerLeadAction(
 }
 
 // --- helpers ------------------------------------------------------------
+
+/** Clear the parked prompt when the tapped id is one of its buttons (and reset the nudge budget). */
+async function dropAnsweredParkedPrompt(session: SessionRow, tapped: string): Promise<void> {
+  const parked = session.pending_prompt as { kind?: string; buttons?: Array<{ id: string }> } | null;
+  if (!parked || parked.kind !== "text" || !parked.buttons?.some((b) => b.id === tapped)) return;
+  try {
+    const { clearParkedPrompt, onInboundResetNudges } = await import("./outbound");
+    await clearParkedPrompt(session.id);
+    await onInboundResetNudges(session.id);
+  } catch (err) {
+    console.error("[WhatsApp/lead-action] clearing the answered prompt failed:", err);
+  }
+}
 
 /** The journey actions the file's iTarang initiator may take (offer only). */
 export const OFFER_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>([
