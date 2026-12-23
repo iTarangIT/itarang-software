@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { typedAnswerOf } from "@/lib/kyc/typed-answer";
 
 import { onFreshFileClick } from "@/lib/storage/freshFileLink";
 // The NBFC's request/message thread for a lead (Changes 2 & 3, NBFC view). Shows
@@ -13,6 +14,7 @@ interface ThreadItem {
   doc_label: string;
   upload_status: string | null;
   file_url: string | null;
+  description?: string | null;
 }
 interface Attachment {
   url: string;
@@ -359,7 +361,7 @@ export default function NbfcRequestThread({
               {items.map((it) => (
                 <li
                   key={it.id}
-                  className="flex items-center justify-between text-xs"
+                  className="flex flex-wrap items-center justify-between text-xs"
                 >
                   <span className="text-slate-600">{it.doc_label}</span>
                   <span className="flex items-center gap-2">
@@ -381,6 +383,12 @@ export default function NbfcRequestThread({
                       </a>
                     ) : null}
                   </span>
+                  {typedAnswerOf(it) &&
+                  (request.status === "pushed_to_nbfc" ||
+                    request.status === "closed" ||
+                    it.upload_status === "verified") ? (
+                    <p className="w-full whitespace-pre-wrap break-words text-slate-800">{typedAnswerOf(it)}</p>
+                  ) : null}
                 </li>
               ))}
             </ul>

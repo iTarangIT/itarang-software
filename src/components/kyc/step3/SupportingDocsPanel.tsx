@@ -16,6 +16,8 @@ export type SupportingDoc = {
   docKey: string;
   isRequired: boolean;
   fileUrl: string | null;
+  /** Details typed on WhatsApp instead of a file. */
+  typedAnswer?: string | null;
   uploadStatus:
     | "not_uploaded"
     | "uploaded"
@@ -192,6 +194,9 @@ export default function SupportingDocsPanel({
                     <p className="text-xs text-gray-600 mt-1">
                       Reason: {d.rejectionReason}
                     </p>
+                  )}
+                  {d.typedAnswer && (
+                    <p className="text-sm text-gray-900 mt-1 whitespace-pre-wrap break-words">{d.typedAnswer}</p>
                   )}
                   <p className="text-[11px] text-gray-400 mt-1">
                     Requested {fmt(d.requestedAt)}
