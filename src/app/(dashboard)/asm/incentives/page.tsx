@@ -1,15 +1,17 @@
 /**
  * /asm/incentives — a Trontek sales executive's own incentives (22 Dec 2026).
- * Their ASM login sees what they earned, what was sent, and each voucher's
- * coupon code or link. Only their own row: the executive id is their users.id.
+ * What they were given for their monthly targets, with the voucher code or link.
+ * The slab-based earnings and their history show only while AUTO_INCENTIVES is on.
+ * Only their own rows: the executive id is their users.id.
  */
 import Link from "next/link";
 
 import { requireRole } from "@/lib/auth-utils";
-import { inr, totalsOf } from "@/lib/trontek/incentiveRules";
+import { AUTO_INCENTIVES, inr, totalsOf } from "@/lib/trontek/incentiveRules";
 import { executiveLedger, slabsReady, syncEarned } from "@/lib/trontek/incentives";
 import { isExecutiveUser } from "@/lib/trontek/executiveUser";
 import { hasTrontekTables } from "@/lib/trontek/tables";
+import { monthLabel, myTargetRewards } from "@/lib/trontek/targetReport";
 import VoucherText from "../../trontek/incentives/VoucherText";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +37,7 @@ export default async function MyIncentivesPage() {
   }
 
   await syncEarned();
-  const [lines, ready] = await Promise.all([executiveLedger(user.id), slabsReady()]);
+  const [lines, ready, targetRewards] = await Promise.all([AUTO_INCENTIVES ? executiveLedger(user.id) : [], slabsReady(), myTargetRewards(user.id)]);
   const t = totalsOf(lines.map((l) => ({ kind: l.kind, amount: l.amount })));
   const vouchers = lines.filter((l) => l.kind === "released");
   const cards: Array<[string, number, string]> = [
@@ -50,27 +52,58 @@ export default async function MyIncentivesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">My incentives</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Amazon vouchers you earn for dealers onboarded and activated, and files disbursed. Your vouchers appear here once sent.
+            {AUTO_INCENTIVES
+              ? "Amazon vouchers you earn for dealers onboarded and activated, and files disbursed. Your vouchers appear here once sent."
+              : "What you were given for achieving your monthly targets."}
           </p>
         </div>
         <Link href="/asm" className="shrink-0 text-sm font-semibold text-[#0047AB] hover:underline">Back to my visits</Link>
       </header>
 
-      {!ready && (
+      {AUTO_INCENTIVES && !ready && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           The incentive rates are not set yet. What you earned will show once they are.
         </p>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      {AUTO_INCENTIVES && (<section className="grid gap-4 sm:grid-cols-3">
         {cards.map(([label, value, tone]) => (
           <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-sm text-slate-500">{label}</p>
             <p className={`mt-1 text-2xl font-bold tabular-nums ${tone}`}>{inr(value)}</p>
           </div>
         ))}
-      </section>
+      </section>)}
 
+      {!AUTO_INCENTIVES && targetRewards.length === 0 && (
+        <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
+          No incentive yet. When you achieve a monthly target and an incentive is given, it shows here.
+        </p>
+      )}
+
+      {targetRewards.length > 0 && (
+        <section>
+          <h2 className="text-lg font-semibold text-slate-900">For my monthly targets</h2>
+          {AUTO_INCENTIVES && <p className="text-sm text-slate-500">Given in addition to the amounts above.</p>}
+          <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+            {targetRewards.map((r) => (
+              <li key={r.month} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+                <div>
+                  <p className="font-semibold text-slate-900">{inr(r.amount)} · {monthLabel(r.month)}</p>
+                  {r.details && <p className="text-slate-500">{r.details}</p>}
+                </div>
+                <div className="space-y-1 text-right">
+                  {r.voucherCode && <div><VoucherText voucher={r.voucherCode} /></div>}
+                  {r.voucherLink && <div><VoucherText voucher={r.voucherLink} /></div>}
+                  {!r.voucherCode && !r.voucherLink && <span className="text-slate-500">No voucher added yet</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {AUTO_INCENTIVES && (<>
       <section>
         <h2 className="text-lg font-semibold text-slate-900">My vouchers</h2>
         {vouchers.length === 0 ? (
@@ -124,6 +157,7 @@ export default async function MyIncentivesPage() {
           </div>
         )}
       </section>
+      </>)}
     </main>
   );
 }

@@ -50,6 +50,7 @@ import { db } from "@/lib/db";
 import {
     isCustomMetric,
     isCeoTarget,
+    isWithMember,
     maySalesHeadAddMetric,
     isTargetMetric,
     mayAddTarget,
@@ -110,7 +111,13 @@ const TARGET_CORRECTION_ROLES = ["sales_head"];
 
 export class TargetError extends Error {}
 
-type Actor = { id: string; role: string };
+/**
+ * `role` decides what the actor may do. On the Trontek targets page it is the seat
+ * they sit in ("ceo" / "sales_head", src/lib/trontek/targetRules.ts), and that route
+ * has already refused anyone else's targets.
+ */
+export type TargetActor = { id: string; role: string };
+type Actor = TargetActor;
 const has = (roles: string[], a: Actor) => roles.includes((a.role ?? "").toLowerCase());
 
 /**
@@ -122,6 +129,30 @@ export type TargetViewer = "ceo" | "manager" | "member";
 
 export function targetViewerFor(role: string | null | undefined): TargetViewer {
     return TARGET_CEO_ROLES.includes((role ?? "").toLowerCase()) ? "ceo" : "manager";
+}
+
+/** What a role may do on the register (the service checks each action again). */
+export function targetCan(role: string | null | undefined) {
+    const r = (role ?? "").toLowerCase();
+    return {
+        add_person: TARGET_ADD_PERSON_ROLES.includes(r),
+        set_ceo_target: TARGET_CEO_ROLES.includes(r),
+        // ID 189 — the Sales Head's add-only stretch (Admin too).
+        set_stretch: TARGET_STRETCH_ROLES.includes(r),
+        approve: TARGET_APPROVER_ROLES.includes(r),
+        // ID 189 (16 Oct) — add a metric: the CEO (lands as his draft) and
+        // the Sales Head for an ISR / ASM (lands in his queue, ready to push).
+        edit_metrics: TARGET_METRIC_ROLES.includes(r),
+        // Remove: the CEO any target; Sales Head / Admin only a row with
+        // `ceo_owned` false (the service re-checks).
+        remove_any: TARGET_CEO_ROLES.includes(r),
+        remove_own: TARGET_REMOVE_ROLES.includes(r),
+        // A custom metric's progress, typed in for someone else.
+        enter_progress: TARGET_PROGRESS_ROLES.includes(r),
+        // ID 189 — "Post to Sales Head" is the CEO's alone.
+        post: TARGET_POST_ROLES.includes(r),
+        send_to_member: TARGET_APPROVER_ROLES.includes(r),
+    };
 }
 
 export type TargetRow = {
@@ -177,6 +208,8 @@ export type TargetRow = {
     reject_comment: string | null;
     /** ID 189 — the CEO created, posted or numbered it: only the CEO may remove it. */
     ceo_owned: boolean;
+    /** Who set the base number: iTarang's CEO, or Trontek management for its own executives. */
+    set_by: "CEO" | "Trontek";
     /** Against the final target (CEO + stretch) — reps, the Sales Head, daily emails. */
     progress: Progress;
     /** Against the CEO target alone — the CEO's tiles (stretch shown apart). */
@@ -204,7 +237,11 @@ export type Measure = { value: number | null; reason: string | null };
  */
 export async function measuresFor(monthFirst: string, upTo: string, elapsedWorkingDays: number) {
     const { buildSalesDashboard } = await import("@/lib/admin/salesDashboard");
-    const dash = await buildSalesDashboard({ from: monthFirst, to: upTo, granularity: "month" });
+    const { trontekKycActuals } = await import("@/lib/trontek/performance");
+    const [dash, trontek] = await Promise.all([
+        buildSalesDashboard({ from: monthFirst, to: upTo, granularity: "month" }),
+        trontekKycActuals(monthFirst, upTo),
+    ]);
     const extra = (await db.execute(sql`
         WITH scrap AS (
             SELECT br.owner_id AS u, COUNT(DISTINCT al.request_id) AS n
@@ -257,6 +294,13 @@ export async function measuresFor(monthFirst: string, upTo: string, elapsedWorki
 
     return (userId: string, metric: string): Measure => {
         if (!isTargetMetric(metric)) return none(NOT_MEASURED.unknown_metric);
+        // A Trontek executive's customer files are credited to them by name (also the
+        // ones sent for another dealer), so both KYC counts are the Trontek
+        // performance page's, and disbursed can be counted.
+        if (trontek?.executives.has(userId)) {
+            if (metric === "kyc_submitted") return ok(trontek.sent.get(userId) ?? 0);
+            if (metric === "kyc_disbursed") return ok(trontek.disbursed.get(userId) ?? 0);
+        }
         if (metric === "kyc_disbursed") return none(NOT_MEASURED.kyc_disbursed);
         const b = byUser.get(userId);
         // Nothing for this person in any source: not a measured zero.
@@ -307,7 +351,14 @@ export async function actualsFor(monthFirst: string, upTo: string, elapsedWorkin
 /** A column added by E-341 / E-343, read so a DB without it returns null instead of failing. */
 const j = (col: string) => sql.raw(`(to_jsonb(t) ->> '${col}')`);
 
-export async function listTargets(opts: { month: string; userId?: string; viewer?: TargetViewer }): Promise<TargetRow[]> {
+export async function listTargets(opts: {
+    month: string;
+    userId?: string;
+    /** Only these people (the Trontek page). An empty list is nobody. */
+    userIds?: string[];
+    viewer?: TargetViewer;
+}): Promise<TargetRow[]> {
+    if (opts.userIds && !opts.userIds.length) return [];
     const viewer = opts.viewer ?? "manager";
     const monthFirst = `${opts.month.slice(0, 7)}-01`;
     const last = monthEnd(monthFirst);
@@ -347,6 +398,7 @@ export async function listTargets(opts: { month: string; userId?: string; viewer
           LEFT JOIN users pb ON pb.id::text = ${j("review_requested_by")}
          WHERE t.month = ${monthFirst}::date
            ${opts.userId ? sql`AND t.user_id = ${opts.userId}` : sql``}
+           ${opts.userIds ? sql`AND t.user_id IN (${sql.join(opts.userIds.map((i) => sql`${i}`), sql`, `)})` : sql``}
            -- ID 189: the CEO's unposted drafts are his alone; the member sees
            -- only what was pushed to them; a removed target is nobody's.
            AND ${targetVisibleSql(viewer)}
@@ -428,6 +480,7 @@ export async function listTargets(opts: { month: string; userId?: string; viewer
                     ceoTarget: ceo,
                     pendingCeoTarget: numOrNull(r.next_ceo_target) ?? numOrNull(r.draft_ceo_target),
                 }),
+                set_by: String(r.posted_by_role ?? r.created_by_role ?? "").toLowerCase() === "trontek_management" ? "Trontek" : "CEO",
                 progress: prog(finalTarget),
                 ceo_progress: prog(ceo),
             };
@@ -750,20 +803,78 @@ export async function updateTarget(
             });
         }
 
-        // #15 — KYC disbursed ≤ KYC submitted, on the newest numbers.
-        const kyc = (await tx.execute(sql`
-            SELECT metric,
-                   (COALESCE(draft_ceo_target, next_ceo_target, ceo_target) + COALESCE(next_stretch, admin_addon))::float8 AS f
-              FROM sales_targets
-             WHERE user_id = ${c.user_id} AND month = ${c.month}::date
-               AND metric IN ('kyc_submitted', 'kyc_disbursed')
-               AND status <> ${TARGET_REMOVED_STATUS}
-        `)) as unknown as Array<{ metric: string; f: number }>;
-        const sub = kyc.find((k) => k.metric === "kyc_submitted")?.f ?? null;
-        const dis = kyc.find((k) => k.metric === "kyc_disbursed")?.f ?? null;
-        const bad = validateKycPair(sub, dis);
-        if (bad) throw new TargetError(bad);
+        await assertKycPair(tx, c.user_id, c.month);
         await logVersions(tx, log, actor);
+    });
+}
+
+/** #15 — KYC disbursed ≤ KYC submitted, on the newest numbers. */
+async function assertKycPair(ex: Exec, userId: string, month: string) {
+    const kyc = (await ex.execute(sql`
+        SELECT metric,
+               (COALESCE(draft_ceo_target, next_ceo_target, ceo_target) + COALESCE(next_stretch, admin_addon))::float8 AS f
+          FROM sales_targets
+         WHERE user_id = ${userId} AND month = ${month}::date
+           AND metric IN ('kyc_submitted', 'kyc_disbursed')
+           AND status <> ${TARGET_REMOVED_STATUS}
+    `)) as unknown as Array<{ metric: string; f: number }>;
+    const sub = kyc.find((k) => k.metric === "kyc_submitted")?.f ?? null;
+    const dis = kyc.find((k) => k.metric === "kyc_disbursed")?.f ?? null;
+    const bad = validateKycPair(sub, dis);
+    if (bad) throw new TargetError(bad);
+}
+
+/**
+ * Trontek only (23 Dec 2026; /api/trontek/targets is the one caller): the executive's
+ * manager replaces the number management sent, up or down. iTarang's Sales Head keeps
+ * the add-only stretch. The whole number is kept in ceo_target (stretch 0), so every
+ * reader's "ceo_target + stretch" stays right. Before the executive has the target it
+ * changes in place; after, it waits for the next push.
+ */
+export async function reviseTarget(id: string, value: number, actor: Actor) {
+    if (!has(["sales_head"], actor)) throw new TargetError("Only the sales manager changes a target that was sent to them.");
+    if (!Number.isFinite(value) || value < 0) throw new TargetError("The target must be zero or more.");
+    await db.transaction(async (tx) => {
+        const [c] = (await tx.execute(sql`
+            SELECT user_id, month::text AS month, status, version,
+                   ceo_target::float8 AS ceo, admin_addon::float8 AS stretch,
+                   next_ceo_target::float8 AS next_ceo, next_stretch::float8 AS next_stretch
+              FROM sales_targets WHERE id = ${id}::uuid FOR UPDATE
+        `)) as unknown as Array<{
+            user_id: string; month: string; status: string; version: number; ceo: number; stretch: number;
+            next_ceo: number | null; next_stretch: number | null;
+        }>;
+        if (!c || c.status === TARGET_REMOVED_STATUS || c.status === "draft") throw new TargetError("Target not found.");
+        const was = (c.next_ceo ?? c.ceo) + (c.next_stretch ?? c.stretch);
+        if (value === was) return;
+        const withMember = isWithMember(c.status);
+        if (withMember) {
+            // Back to the number in force = nothing waiting.
+            const same = value === c.ceo + c.stretch;
+            await tx.execute(sql`
+                UPDATE sales_targets
+                   SET next_ceo_target = ${same ? null : value}::numeric,
+                       next_stretch = ${same || c.stretch === 0 ? null : 0}::numeric, next_stretch_note = NULL,
+                       updated_by = ${actor.id}, updated_at = now()
+                 WHERE id = ${id}::uuid
+            `);
+        } else {
+            await tx.execute(sql`
+                UPDATE sales_targets
+                   SET ceo_target = ${value}::numeric, admin_addon = 0, stretch_note = NULL,
+                       updated_by = ${actor.id}, updated_at = now()
+                 WHERE id = ${id}::uuid
+            `);
+        }
+        await assertKycPair(tx, c.user_id, c.month);
+        await logVersions(
+            tx,
+            [{
+                target_id: id, version: c.version, event: "stretch", ceo_target: value, stretch: 0,
+                old_ceo_target: was, note: withMember ? "Waits for the next push" : null,
+            }],
+            actor,
+        );
     });
 }
 
@@ -785,6 +896,22 @@ function performanceHrefFor(role: string | null | undefined): string {
 }
 
 const registerHref = (monthFirst: string) => `/admin/targets?month=${monthFirst.slice(0, 7)}`;
+const trontekHref = (monthFirst: string) => `/trontek/targets?month=${monthFirst.slice(0, 7)}`;
+
+/**
+ * 23 Dec 2026: a Trontek executive's targets are handled by their own manager, who is
+ * told instead of iTarang's Sales Head. Empty for iTarang's people. Never throws: the
+ * target change is already saved when this runs.
+ */
+async function trontekContacts(userIds: string[]): Promise<Map<string, { managerUserId: string | null }>> {
+    try {
+        const { trontekTargetContacts } = await import("@/lib/trontek/targets");
+        return await trontekTargetContacts(userIds);
+    } catch (e) {
+        console.error("[targets] could not read the Trontek managers to notify", e);
+        return new Map();
+    }
+}
 
 async function namesOf(userIds: string[]): Promise<Map<string, { name: string; role: string | null }>> {
     const list = [...new Set(userIds)];
@@ -868,7 +995,18 @@ export async function postTargets(ids: string[], actor: Actor) {
         const groups = byPersonMonth(rows);
         const revisions = rows.filter((r) => r.old_status !== "draft").length;
         const names = await namesOf([actor.id, ...groups.map((g) => g.user_id)]);
-        const who = groups.map((g) => `${names.get(g.user_id)?.name ?? "a member"} (${plural(g.count, "target")})`).join(", ");
+        const whoOf = (gs: typeof groups) =>
+            gs.map((g) => `${names.get(g.user_id)?.name ?? "a member"} (${plural(g.count, "target")})`).join(", ");
+        // Each Trontek manager hears about their own executives only; the Sales Head
+        // about iTarang's people only.
+        const contacts = await trontekContacts(groups.map((g) => g.user_id));
+        const itarang = groups.filter((g) => !contacts.has(g.user_id));
+        const who = whoOf(itarang.length ? itarang : groups);
+        const byManager = new Map<string, typeof groups>();
+        for (const g of groups) {
+            const m = contacts.get(g.user_id)?.managerUserId;
+            if (m) byManager.set(m, [...(byManager.get(m) ?? []), g]);
+        }
         await emit({
             type: "targets.review_requested",
             title: revisions === rows.length ? "Target changes posted to you" : "Targets posted to you",
@@ -879,7 +1017,21 @@ export async function postTargets(ids: string[], actor: Actor) {
             from: ADMIN_PARTY,
             emailSubject: `${monthName(groups[0].month)} targets posted — please review and push`,
             data: { ids: rows.map((r) => r.id) },
-            to: [{ audience: { kind: "roles", roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(groups[0].month) }],
+            to: [
+                ...(itarang.length
+                    ? [{ audience: { kind: "roles" as const, roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(groups[0].month) }]
+                    : []),
+                ...[...byManager].map(([managerUserId, gs]) => ({
+                    audience: { kind: "user" as const, userId: managerUserId },
+                    as: ADMIN_PARTY,
+                    href: trontekHref(gs[0].month),
+                    message:
+                        `${names.get(actor.id)?.name ?? "The CEO"} sent ${monthName(gs[0].month)} targets for ${whoOf(gs)}. ` +
+                        `Change a number if you need to, then send them to your team.`,
+                    // The shared ids cover other teams' targets as well.
+                    data: { ids: rows.filter((r) => gs.some((g) => g.user_id === r.user_id)).map((r) => r.id) },
+                })),
+            ],
         });
     }
     return { changed: rows.length };
@@ -898,9 +1050,10 @@ export const sendForReview = postTargets;
  * `opts` (ID 189 one-time repush of old-flow rejects,
  * scripts/backfill-targets-repush-rejected.ts): `restartClock` starts the
  * 48-hour clock at this push; `why` is added to the member's notice and to
- * the 'pushed' history row.
+ * the 'pushed' history row. `autoAccept` (Trontek executives, 23 Dec 2026): the
+ * target is accepted as it is sent; the member has nothing to answer.
  */
-export async function sendToMember(ids: string[], actor: Actor, opts: { restartClock?: boolean; why?: string } = {}) {
+export async function sendToMember(ids: string[], actor: Actor, opts: { restartClock?: boolean; why?: string; autoAccept?: boolean } = {}) {
     if (!has(TARGET_APPROVER_ROLES, actor)) throw new TargetError("Only the Sales Head or an admin pushes targets to the member.");
     if (!ids.length) return { changed: 0 };
     const rows = (await db.execute(sql`
@@ -919,10 +1072,10 @@ export async function sendToMember(ids: string[], actor: Actor, opts: { restartC
                stretch_note = CASE WHEN t.next_stretch IS NOT NULL THEN t.next_stretch_note ELSE t.stretch_note END,
                version = t.version + CASE WHEN old.has_next THEN 1 ELSE 0 END,
                next_ceo_target = NULL, next_stretch = NULL, next_stretch_note = NULL,
-               status = 'pushed', approved_by = ${actor.id}, approved_at = now(), pushed_at = now(),
+               status = ${opts.autoAccept ? "accepted" : "pushed"}, approved_by = ${actor.id}, approved_at = now(), pushed_at = now(),
                first_pushed_at = CASE WHEN ${opts.restartClock === true}::boolean OR t.first_pushed_at IS NULL OR old.old_status = 'accepted'
                                       THEN now() ELSE t.first_pushed_at END,
-               accepted_at = NULL, reminded_at = NULL,
+               accepted_at = ${opts.autoAccept ? sql`now()` : sql`NULL`}, reminded_at = NULL,
                updated_by = ${actor.id}, updated_at = now()
           FROM old
          WHERE t.id = old.id
@@ -958,9 +1111,9 @@ export async function sendToMember(ids: string[], actor: Actor, opts: { restartC
             message:
                 `${names.get(actor.id)?.name ?? "The Sales Head"} sent you ${plural(g.count, "target")} for ${monthName(g.month)}. ` +
                 (opts.why ? `${opts.why} ` : "") +
-                `Open My Performance to accept them, or ask for a correction.`,
+                (opts.autoAccept ? `Open My Performance to see them.` : `Open My Performance to accept them, or ask for a correction.`),
             from: ADMIN_PARTY,
-            emailSubject: `Please review your ${monthName(g.month)} targets`,
+            emailSubject: opts.autoAccept ? `Your ${monthName(g.month)} targets` : `Please review your ${monthName(g.month)} targets`,
             data: { month: g.month },
             to: [{ audience: { kind: "user", userId: g.user_id }, as: ADMIN_PARTY, href: performanceHrefFor(member?.role) }],
         });
@@ -1184,7 +1337,12 @@ export async function removeTarget(id: string, actor: Actor) {
             to.push({ audience: { kind: "user", userId: removed.user_id }, as: ADMIN_PARTY, href: performanceHrefFor(member?.role) });
         }
         if (tell.salesHead) {
-            to.push({ audience: { kind: "roles", roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(removed.month) });
+            const trontek = (await trontekContacts([removed.user_id])).get(removed.user_id);
+            if (!trontek) {
+                to.push({ audience: { kind: "roles", roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(removed.month) });
+            } else if (trontek.managerUserId) {
+                to.push({ audience: { kind: "user", userId: trontek.managerUserId }, as: ADMIN_PARTY, href: trontekHref(removed.month) });
+            }
         }
         await emit({
             type: "targets.removed",
@@ -1249,9 +1407,10 @@ export async function overdueAcceptance(): Promise<
  * ID 189 — "Targets waiting for your approval" (Sales dashboard): posted
  * targets the Sales Head has not pushed yet, this month and later — first
  * posts, posted CEO revisions and stretch changes waiting for the push, and
- * open correction requests. Never the CEO's unposted drafts.
+ * open correction requests. Never the CEO's unposted drafts. `except`: people whose
+ * targets someone else pushes (Trontek executives: their own manager).
  */
-export async function awaitingPush(): Promise<{
+export async function awaitingPush(except: string[] = []): Promise<{
     targets: number;
     people: number;
     corrections: number;
@@ -1271,6 +1430,7 @@ export async function awaitingPush(): Promise<{
                     AND (t.pushed_at IS NULL OR ${j("correction_requested_at")}::timestamptz > t.pushed_at)) AS c
               FROM sales_targets t
              WHERE t.month >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date
+               ${except.length ? sql`AND t.user_id NOT IN (${sql.join(except.map((i) => sql`${i}`), sql`, `)})` : sql``}
           ) x
     `)) as unknown as Array<{ targets: number; people: number; corrections: number; first_month: string | null }>;
     return r[0] ?? { targets: 0, people: 0, corrections: 0, first_month: null };

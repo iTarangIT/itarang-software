@@ -10,7 +10,7 @@ import { z } from "zod";
 import { errorResponse, successResponse, withErrorHandler } from "@/lib/api-utils";
 import { requireRole } from "@/lib/auth-utils";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
-import { INCENTIVE_RELEASE_ROLES, parseAmount, voucherForViewer, voucherProblem } from "@/lib/trontek/incentiveRules";
+import { AUTO_INCENTIVES, INCENTIVE_RELEASE_ROLES, parseAmount, voucherForViewer, voucherProblem } from "@/lib/trontek/incentiveRules";
 import { executiveLedger, recordAdjustment, recordRelease } from "@/lib/trontek/incentives";
 import { trontekScopeFor } from "@/lib/trontek/scope";
 import { scopeCoversExecutive } from "@/lib/trontek/scopeRules";
@@ -52,6 +52,7 @@ const adjust = z.object({
 
 export const POST = withErrorHandler(async (req: Request) => {
   const user = await requireRole([...INCENTIVE_RELEASE_ROLES]);
+  if (!AUTO_INCENTIVES) return errorResponse("Automatic incentives are turned off. Give incentives on Targets, in the Performance report.", 410);
   if (!(await hasTrontekTables())) return errorResponse("The Trontek module is not set up on this environment yet.", 503);
   const body = await req.json().catch(() => null);
 

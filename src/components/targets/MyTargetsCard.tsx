@@ -29,6 +29,8 @@ type MyTargets = {
     rows: TargetRow[];
     context: Ctx;
     next?: { month: string; rows: TargetRow[] };
+    /** A Trontek executive: view only, accepted as they are sent. */
+    trontek?: boolean;
 };
 
 // Drafts and those with the Sales Head are not the person's business yet.
@@ -73,7 +75,7 @@ export function MyTargetsCard() {
     const nextRows = visible(data?.next?.rows);
     if (rows.length === 0 && nextRows.length === 0) return null;
     const all = [...rows, ...nextRows];
-    const waiting = all.filter((r) => r.status === "pushed").map((r) => r.id);
+    const waiting = data?.trontek ? [] : all.filter((r) => r.status === "pushed").map((r) => r.id);
     const rejected = all.filter((r) => r.status === "rejected");
     const asked = all.filter((r) => r.correction_open);
 
@@ -99,6 +101,7 @@ export function MyTargetsCard() {
     };
     const remarkOk = mode === "accept" || remark.trim().length >= CORRECTION_REMARK_MIN;
     const ctx = data?.context;
+
 
     return (
         <div className="rounded-xl border border-border bg-surface shadow-card">
@@ -202,7 +205,7 @@ export function MyTargetsCard() {
                 </p>
             )}
 
-            {rows.length > 0 && <TargetsTable title="This month" rows={rows} ctx={ctx} progress onSaveActual={saveActual} />}
+            {rows.length > 0 && <TargetsTable title="This month" rows={rows} ctx={ctx} progress onSaveActual={data?.trontek ? undefined : saveActual} />}
             {nextRows.length > 0 && data?.next && (
                 <TargetsTable title={`Next month — ${monthLabel(data.next.month)}`} rows={nextRows} ctx={null} progress={false} />
             )}
@@ -264,7 +267,7 @@ function TargetsTable({
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums">
                                 <span className="font-semibold">{fmtTargetPer(r.metric, r.final_target, r.unit, r.kind)}</span>
-                                <span className="block text-[10px] text-ink-muted">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit)}</span>
+                                <span className="block text-[10px] text-ink-muted">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit, r.set_by)}</span>
                                 {r.stretch_note && <span className="block text-[10px] italic text-ink-muted">“{displayTargetNote(r.stretch_note)}”</span>}
                             </td>
                             {progress && (

@@ -200,6 +200,8 @@ export const CATEGORY_BY_TYPE: Record<string, NotificationCategory> = {
   "targets.correction_requested": "Targets",
   // ID 189 (16 Oct) — the CEO removed a target the member or Sales Head had.
   "targets.removed": "Targets",
+  // 23 Dec 2026 — an incentive given to a Trontek executive for a month's targets.
+  "targets.reward": "Targets",
 
   // --- Dealer onboarding (portal + WhatsApp) ---
   "onboarding.chat_started": "Onboarding",

@@ -158,3 +158,11 @@ export function endProblem(slab: { from: string; to: string | null }, day: strin
 
 export const countLabel = (min: number, max: number | null) =>
   max === null ? (min === 1 ? "every one" : `no. ${min} onward`) : min === max ? `no. ${min}` : `no. ${min}–${max}`;
+
+/**
+ * The automatic, slab-based incentives (dealer onboarded / activated, file disbursed).
+ * Off since 23 Dec 2026 (user): only incentives given for monthly targets are used
+ * (targetReport.ts). Off means nothing new is earned or recorded, and their page, menu
+ * items and Performance columns are hidden. Old ledger rows and slabs are kept.
+ */
+export const AUTO_INCENTIVES: boolean = false;

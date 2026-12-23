@@ -54,6 +54,7 @@ describe("performanceCsv", () => {
     });
     expect(r.groups.find((g) => g.managerId === "m1")!.total.incentiveEarned).toBe(40050);
     const csv = performanceCsv({ ...r, slabsReady: true });
+    expect(performanceCsv(r, [])).not.toContain("Incentive");
     expect(csv.split("\r\n")[0]).toContain("Incentive earned (Rs),Incentive released (Rs),Incentive pending (today) (Rs)");
     expect(csv).toContain("Ravi,Asha,0,0,0,0,300.50,0.00,300.50");
     expect(csv).toContain("Ravi,Team total,0,0,0,0,400.50,0.00,295.50");
