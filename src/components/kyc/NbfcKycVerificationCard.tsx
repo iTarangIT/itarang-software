@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import NbfcFileRejectionsSection from "./NbfcFileRejectionsSection";
+import { typedAnswerOf } from "@/lib/kyc/typed-answer";
 import { onFreshFileClick } from "@/lib/storage/freshFileLink";
 
 // Change 6 — the admin's "NBFC KYC Verification" card in the KYC case-review.
@@ -49,6 +50,7 @@ interface ReqItem {
   doc_label: string;
   upload_status: string | null;
   file_url: string | null;
+  description?: string | null;
   rejection_reason: string | null;
 }
 interface Wrapper {
@@ -1483,6 +1485,9 @@ function ForwardedVerdictStatus({
               <p className="mt-0.5 text-[11px] text-rose-700">
                 {it.rejection_reason}
               </p>
+            ) : null}
+            {typedAnswerOf(it) ? (
+              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-800">{typedAnswerOf(it)}</p>
             ) : null}
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {it.file_url ? (

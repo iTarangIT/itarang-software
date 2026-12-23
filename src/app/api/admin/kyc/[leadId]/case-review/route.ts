@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { typedAnswerOf } from "@/lib/kyc/typed-answer";
 import { eq, desc } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -496,6 +497,7 @@ export async function GET(
           docKey: r.doc_key,
           isRequired: r.is_required,
           fileUrl: r.file_url,
+          typedAnswer: typedAnswerOf(r),
           uploadStatus: r.upload_status,
           rejectionReason: r.rejection_reason,
           requestedAt: r.created_at,
