@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { errorResponse, successResponse, withErrorHandler } from "@/lib/api-utils";
 import { requireRole } from "@/lib/auth-utils";
-import { INCENTIVE_EVENTS, parseAmount } from "@/lib/trontek/incentiveRules";
+import { AUTO_INCENTIVES, INCENTIVE_EVENTS, parseAmount } from "@/lib/trontek/incentiveRules";
 import { addSlab, deleteSlab, endSlab } from "@/lib/trontek/incentives";
 import { hasTrontekTables } from "@/lib/trontek/tables";
 import { TRONTEK_ADMIN_ROLES } from "@/lib/trontek/team";
@@ -28,6 +28,7 @@ const idSchema = z.object({ id: z.string().uuid("That slab was not found.") });
 
 async function guard() {
   const user = await requireRole(TRONTEK_ADMIN_ROLES);
+  if (!AUTO_INCENTIVES) return { user, down: errorResponse("Automatic incentives are turned off. Give incentives on Targets, in the Performance report.", 410) };
   if (!(await hasTrontekTables())) return { user, down: errorResponse("The Trontek module is not set up on this environment yet.", 503) };
   return { user, down: null };
 }

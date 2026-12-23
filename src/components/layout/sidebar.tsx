@@ -705,7 +705,6 @@ const ROLE_TRAILING_SECTIONS: Record<string, any[]> = {
         },
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
-        { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
         { id: "admin-trontek-performance", label: "Trontek performance", icon: TrendingUp, href: "/trontek/performance" },
         { id: "admin-trontek-targets", label: "Trontek targets", icon: Target, href: "/trontek/targets" },
         {
@@ -782,7 +781,6 @@ const TRONTEK_MENU = [
       { id: "trontek-team", label: "My team", icon: UserPlus, href: "/trontek", exact: true },
       { id: "trontek-performance", label: "Performance", icon: TrendingUp, href: "/trontek/performance" },
       { id: "trontek-targets", label: "Targets", icon: Target, href: "/trontek/targets" },
-      { id: "trontek-incentives", label: "Incentives", icon: Wallet, href: "/trontek/incentives" },
       // 22 Dec 2026: view only. iTarang's Sales Head and CEO verify and decide.
       { id: "trontek-verification", label: "Dealer validation", icon: ShieldCheck, href: "/trontek/verification" },
       { id: "trontek-customer-kyc", label: "Customer KYC", icon: ShieldCheck, href: "/trontek/customer-kyc" },
@@ -869,7 +867,6 @@ const roleNavigation: Record<string, any[]> = {
         { id: "ceo-trontek-targets", label: "Trontek targets", icon: Target, href: "/trontek/targets" },
         // The other Trontek pages, as in the Sales Head's and Admin's menus.
         { id: "ceo-trontek-team", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
-        { id: "ceo-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
         { id: "ceo-trontek-performance", label: "Trontek performance", icon: TrendingUp, href: "/trontek/performance" },
         {
           // ID 82 — sales-ready leads nobody owns, longest wait first.
@@ -2012,7 +2009,6 @@ const roleNavigation: Record<string, any[]> = {
         },
         // E-410 — Trontek's managers, executives and master-data upload.
         { id: "admin-trontek", label: "Trontek team", icon: UserPlus, href: "/admin/trontek" },
-        { id: "admin-trontek-incentives", label: "Trontek incentives", icon: Wallet, href: "/trontek/incentives" },
         { id: "admin-trontek-performance", label: "Trontek performance", icon: TrendingUp, href: "/trontek/performance" },
         { id: "admin-trontek-targets", label: "Trontek targets", icon: Target, href: "/trontek/targets" },
         {

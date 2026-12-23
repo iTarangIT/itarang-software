@@ -17,7 +17,7 @@ import { partnerIncentiveLedger, partnerIncentiveSlabs, partnerMembers, users } 
 import { hasAccountOwnershipTables } from "@/lib/accounts/tables";
 import { creditedDealerExecutive } from "./applications";
 import {
-  addTotals, endProblem, EVENT_LABEL, parseEventKey, releaseProblem, slabProblem, totalsOf, ZERO,
+  addTotals, AUTO_INCENTIVES, endProblem, EVENT_LABEL, parseEventKey, releaseProblem, slabProblem, totalsOf, ZERO,
   type SlabInput, type SlabRange, type Totals,
 } from "./incentiveRules";
 import { creditedExecutive } from "./leads";
@@ -32,6 +32,7 @@ function rowsOf<T>(r: unknown): T[] {
 
 /** Write the earned rows still missing. Answers how many were added. */
 export async function syncEarned(): Promise<number> {
+  if (!AUTO_INCENTIVES) return 0;
   if (!(await hasTrontekTables())) return 0;
   const [slab] = await db.select({ id: partnerIncentiveSlabs.id }).from(partnerIncentiveSlabs).limit(1);
   if (!slab) return 0; // Slabs pending: nothing can earn yet.

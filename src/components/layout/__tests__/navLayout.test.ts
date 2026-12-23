@@ -204,9 +204,10 @@ it.each(["ceo", "sales_head", "admin"])("%s: Targets holds iTarang's and Trontek
         ["Trontek targets", "/trontek/targets"],
     ]);
     expect(menuHrefs(out).filter((h) => h === "/trontek/targets")).toHaveLength(1);
-    // The other three Trontek pages sit in Settings for all three roles.
+    // The team and performance pages sit in Settings; the automatic incentives page is off (23 Dec).
     const settings = out.find((g) => g.section === "SETTINGS")!.items.map((i) => i.href);
-    expect(settings).toEqual(expect.arrayContaining(["/admin/trontek", "/trontek/incentives", "/trontek/performance"]));
+    expect(settings).toEqual(expect.arrayContaining(["/admin/trontek", "/trontek/performance"]));
+    expect(menuHrefs(out)).not.toContain("/trontek/incentives");
 });
 
 describe("ID 90 — CEO menu shape", () => {

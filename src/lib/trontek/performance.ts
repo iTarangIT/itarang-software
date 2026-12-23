@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { dealerOnboardingApplications, partnerMemberManagers, partnerMembers } from "@/lib/db/schema";
 import { istRangeNaive, istRangeTz } from "@/lib/digests/window";
 import { creditedDealerExecutive } from "./applications";
+import { AUTO_INCENTIVES } from "./incentiveRules";
 import { creditedExecutive } from "./leads";
 import { rollUp, type ExecutiveInfo, type Metric } from "./performanceRollup";
 import type { TrontekScope } from "./scopeRules";
@@ -91,12 +92,14 @@ export async function trontekPerformance(scope: TrontekScope, from: string | nul
     kycSentByExecutive(from, to),
     disbursedByExecutive(from, to),
   ]);
+  const base = { dealersSentIn, dealersApproved, kycFilesSent, loansDisbursed };
+  if (!AUTO_INCENTIVES) return { ...rollUp(executives, base), slabsReady: false };
   // Incentives (22 Dec 2026): the ledger catches up first. Lazy: incentives.ts imports this file.
   const I = await import("./incentives");
   await I.syncEarned();
   const [money, slabsReady] = await Promise.all([I.incentiveMoney(from, to), I.slabsReady()]);
   const counts: Record<Metric, Map<string, number>> = {
-    dealersSentIn, dealersApproved, kycFilesSent, loansDisbursed,
+    ...base,
     incentiveEarned: money.earned, incentiveReleased: money.released, incentivePending: money.pending,
   };
   return { ...rollUp(executives, counts), slabsReady };

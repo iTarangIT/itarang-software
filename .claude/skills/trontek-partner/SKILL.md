@@ -49,7 +49,10 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
    first credit stands, `creditLeadToExecutive`). Otherwise a file is credited through its
    dealer's owner when that owner is an executive.
 7. **Disbursement Value** is the CRM's existing `COALESCE(disbursement_amount, loan_amount)`.
-8. **Incentives phase 1 is built** (`incentiveRules.ts`, `incentives.ts`, `/trontek/incentives`):
+8. **Only target incentives are used** (user, 23 Dec 2026: point 11). The automatic slab
+   system below is OFF: `AUTO_INCENTIVES = false` in `incentiveRules.ts` stops earning, refuses
+   vouchers and slabs, and hides its page, menu items and Performance columns. Its rows are kept.
+   What it does when on: phase 1 (`incentiveRules.ts`, `incentives.ts`, `/trontek/incentives`):
    earned rows are written automatically (dealer onboarded, dealer activated, file disbursed;
    one per event key, at the slab in force on the IST day, tiered by count in the IST month);
    iTarang Sales Head/CEO/admin and Trontek management record vouchers sent (never above
@@ -110,7 +113,7 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 
 | Question | Status |
 |---|---|
-| Incentive slabs: how much, for which event? | Waiting. iTarang enters them on the Slabs screen; never invent amounts |
+| Incentive slabs: how much, for which event? | Closed 23 Dec: slabs are off, only target incentives (point 8) |
 | "Dealers Activated" | Assumed: at least one customer file sent for KYC |
 | Executive changes manager | Assumed: past results stay with the old manager |
 | Who adds sales managers? | Decided 21 Dec: Trontek management (or iTarang) on `/trontek`; the login is created in the same step (`logins.ts`) |

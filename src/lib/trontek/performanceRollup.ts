@@ -81,13 +81,16 @@ const cell = (v: string | number) => {
 /**
  * CSV (BOM, CRLF): one row per executive, then one per manager total, then the
  * total. Incentive columns are plain rupees (no ₹, so they add up in Excel), or
- * "Slabs pending" before any slab exists.
+ * "Slabs pending" before any slab exists. Pass money = [] to leave them out.
  */
-export function performanceCsv(r: { groups: ManagerGroup[]; total: Counts; slabsReady?: boolean }): string {
-  const head = ["Manager", "Sales executive", ...METRICS.map((m) => METRIC_LABEL[m]), ...MONEY.map((m) => `${METRIC_LABEL[m]} (Rs)`)];
+export function performanceCsv(
+  r: { groups: ManagerGroup[]; total: Counts; slabsReady?: boolean },
+  money: readonly (typeof MONEY)[number][] = MONEY,
+): string {
+  const head = ["Manager", "Sales executive", ...METRICS.map((m) => METRIC_LABEL[m]), ...money.map((m) => `${METRIC_LABEL[m]} (Rs)`)];
   const val = (c: Counts) => [
     ...METRICS.map((m) => String(c[m])),
-    ...MONEY.map((m) => (r.slabsReady === false ? "Slabs pending" : (c[m] / 100).toFixed(2))),
+    ...money.map((m) => (r.slabsReady === false ? "Slabs pending" : (c[m] / 100).toFixed(2))),
   ];
   const lines = [head];
   for (const g of r.groups) {
