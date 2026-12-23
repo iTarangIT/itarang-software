@@ -16,6 +16,10 @@
  * has to be symmetric: ask on the channel they were already using, and let them
  * answer by doing what they have already done five times — sending a photo.
  *
+ * 23 Dec 2026: an item that is information ("Reference Details") can also be
+ * TYPED here (see @/lib/kyc/typed-answer), and every prompt repeats what the
+ * lender asked for, not just the item's name.
+ *
  * So a request produces BOTH affordances:
  *   • the existing web upload link, which needs no session and already works;
  *   • a "Send here" button that parks the chat and ingests the next photo/PDF,
@@ -26,12 +30,19 @@
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
-import { otherDocumentRequests } from "@/lib/db/schema";
+import { leads, otherDocumentRequests } from "@/lib/db/schema";
+import {
+  TYPED_ANSWER_FOLDER,
+  TYPED_ANSWER_MAX,
+  acceptsTypedAnswer,
+  appendTyped,
+  askedFor,
+  typedAnswerProblem,
+} from "@/lib/kyc/typed-answer";
 import { stampUploader, whatsappUploaderId } from "@/lib/storage/uploaderStamp";
 
 import type { ActiveDealer } from "./customer-lead";
 import {
-  DOC_NEXT_PROMPT,
   docBatchButtons,
   docGotIt,
   isDocDone,
@@ -45,7 +56,7 @@ import { preferTemplate } from "./templates";
 import { registerLeadState } from "./lead-states";
 import { patchLeadSub, reply, setSession, type SessionRow } from "./session-store";
 import { saveMedia } from "./storage";
-import type { InboundEvent } from "./types";
+import type { InboundEvent, ReplyButton } from "./types";
 import { oneLine } from "./window";
 import { recordWhatsAppKycStep } from "@/lib/kyc/kycWhatsAppLog";
 
@@ -99,6 +110,7 @@ export async function pushDocRequestToWhatsApp(opts: {
       : `\n\n${listed.map((i) => `${i.docLabel}: ${i.uploadLink}`).join("\n")}`;
 
   const plural = items.length > 1;
+  const canType = listed.some((i) => acceptsTypedAnswer({ doc_label: i.docLabel }));
 
   // The template names the documents on one line (Meta refuses newlines in a parameter).
   const named = items.map((i) => i.docLabel.trim()).filter(Boolean);
@@ -126,7 +138,8 @@ export async function pushDocRequestToWhatsApp(opts: {
           `Hi ${t.greetName}, iTarang needs ${whose} document${plural ? "s" : ""} ` +
           `for application ${t.referenceId}:\n\n${lines.join("\n")}` +
           `\n\nTap *Send here* and photograph ${plural ? "them" : "it"} ` +
-          `in this chat, or use the link${listed.length > 1 ? "s" : ""} below.` +
+          `in this chat${canType ? " (details can be typed)" : ""}, ` +
+          `or use the link${listed.length > 1 ? "s" : ""} below.` +
           links,
         buttons: [{ id: leadActionId("dr_send", leadId), title: "📎 Send here" }],
       },
@@ -161,6 +174,7 @@ async function openRequests(leadId: string) {
       doc_key: otherDocumentRequests.doc_key,
       doc_for: otherDocumentRequests.doc_for,
       nbfc_request_id: otherDocumentRequests.nbfc_request_id,
+      reason: otherDocumentRequests.rejection_reason,
     })
     .from(otherDocumentRequests)
     .where(
@@ -173,6 +187,36 @@ async function openRequests(leadId: string) {
       ),
     )
     .orderBy(desc(otherDocumentRequests.created_at));
+}
+
+type OpenRequest = Awaited<ReturnType<typeof openRequests>>[number];
+
+/** Typed so far for one request, held in the chat until they tap Submit. */
+interface TypedDraft {
+  requestId: string;
+  text: string;
+}
+
+const TEXT_SUBMIT_ID = "docs_text_submit";
+const TEXT_CLEAR_ID = "docs_text_clear";
+
+function typedButtons(): ReplyButton[] {
+  return [
+    { id: TEXT_SUBMIT_ID, title: "✅ Submit details" },
+    { id: TEXT_CLEAR_ID, title: "✏️ Start again" },
+  ];
+}
+
+/** "Please send *X*", what was asked for, and how it may be answered. */
+function requestPrompt(req: OpenRequest): string {
+  const asked = askedFor(req.reason);
+  return (
+    `Please send *${req.doc_label}* now.` +
+    (asked ? `\n\nWhat is needed:\n${asked}` : "") +
+    (acceptsTypedAnswer(req)
+      ? "\n\nYou can *type the details here*, or send a clear photo or a PDF."
+      : "\n\nSend a clear photo or a PDF.")
+  );
 }
 
 /** `dr_send:<leadId>` — park the chat and start accepting files. */
@@ -191,11 +235,11 @@ async function onDocRequestStart(
     return;
   }
 
-  await patchLeadSub(session.id, "dr", { pending: open.length });
+  await patchLeadSub(session.id, "dr", { pending: open.length, typed: null });
   await setSession(session.id, { current_state: DC_DOCREQ_WAIT });
   await reply(
     session,
-    `Please send *${open[0].doc_label}* now — a clear photo or a PDF is fine.` +
+    requestPrompt(open[0]) +
       (open.length > 1
         ? `\n\n${open.length} documents are pending; send them one at a time and I'll tell you what's left.`
         : ""),
@@ -216,37 +260,12 @@ async function onDocRequestWait(
   session: SessionRow,
   event: InboundEvent,
 ): Promise<void> {
-  const ctx = (session.context ?? {}) as { lead?: { leadId?: string } };
+  const ctx = (session.context ?? {}) as { lead?: { leadId?: string; dr?: { typed?: TypedDraft | null } } };
   const leadId = ctx.lead?.leadId;
   if (!leadId) {
     await reply(
       session,
       "I've lost track of which application this is for. Please send *hi* and start again.",
-    );
-    return;
-  }
-
-  if (event.type !== "image" && event.type !== "document") {
-    const text = (event.text ?? "").trim().toLowerCase();
-    if (isDocNext(text)) {
-      await reply(session, DOC_NEXT_PROMPT, docBatchButtons());
-      return;
-    }
-    if (
-      isDocDone(text) ||
-      /^(later|stop|baad mein|baad me|ruko|band|बाद में|रुको|बंद)$/.test(text)
-    ) {
-      await setSession(session.id, { current_state: "DC_MENU" });
-      await reply(
-        session,
-        "No problem — the upload link stays valid for 7 days. Send *hi* whenever you're ready.",
-      );
-      return;
-    }
-    await reply(
-      session,
-      "Please send the document as a *photo* or a *PDF*. Type *later* to do it another time.",
-      docBatchButtons(),
     );
     return;
   }
@@ -261,7 +280,28 @@ async function onDocRequestWait(
     return;
   }
 
-  const target = open[0];
+  // Typed words stay with the request they were typed for, even if a newer
+  // request arrives before Submit.
+  const draft = ctx.lead?.dr?.typed ?? null;
+  const drafted = draft ? open.find((o) => o.id === draft.requestId) : undefined;
+  const target = drafted ?? open[0];
+  const typed = drafted && draft ? draft.text : "";
+
+  if (event.type !== "image" && event.type !== "document") {
+    await onDocRequestText(session, event, leadId, open, target, typed);
+    return;
+  }
+
+  // One row holds one answer, so a file now would replace the typed words.
+  if (typed) {
+    await reply(
+      session,
+      `You have typed details for *${target.doc_label}* that are not submitted yet:\n\n${typed}` +
+        "\n\nTap *Submit details* first, then send the file again. To send a file instead, tap *Start again*.",
+      typedButtons(),
+    );
+    return;
+  }
 
   if (!event.mediaProviderId) {
     await reply(session, "That file didn't come through. Please send it again.");
@@ -292,12 +332,134 @@ async function onDocRequestWait(
     return;
   }
 
+  await completeRequest(session, leadId, open, target, { file_url: saved.fileUrl });
+}
+
+/** DC_DOCREQ_WAIT — a tap or typed words. */
+async function onDocRequestText(
+  session: SessionRow,
+  event: InboundEvent,
+  leadId: string,
+  open: OpenRequest[],
+  target: OpenRequest,
+  typed: string,
+): Promise<void> {
+  const raw = event.type === "text" || event.type === "interactive" ? (event.text ?? "").trim() : "";
+  const text = raw.toLowerCase();
+
+  if (/^(later|stop|baad mein|baad me|ruko|band|बाद में|रुको|बंद)$/.test(text) || (isDocDone(text) && !typed)) {
+    await patchLeadSub(session.id, "dr", { typed: null });
+    await setSession(session.id, { current_state: "DC_MENU" });
+    await reply(
+      session,
+      "No problem — the upload link stays valid for 7 days. Send *hi* whenever you're ready.",
+    );
+    return;
+  }
+
+  if (text === TEXT_CLEAR_ID) {
+    await patchLeadSub(session.id, "dr", { typed: null });
+    await reply(session, requestPrompt(target), docBatchButtons());
+    return;
+  }
+
+  if (text === TEXT_SUBMIT_ID || isDocDone(text)) {
+    if (!typed) {
+      await reply(session, requestPrompt(target), docBatchButtons());
+      return;
+    }
+    const problem = typedAnswerProblem(target.doc_label, typed);
+    if (problem) {
+      await reply(session, `${problem}\n\nSo far:\n${typed}`, typedButtons());
+      return;
+    }
+    await submitTyped(session, leadId, open, target, typed);
+    return;
+  }
+
+  // Greetings re-render this step (rerenderOnGreeting); neither they nor a bare
+  // "ok" are an answer.
+  const chatter =
+    !raw || /^(hi+|hey+|hello+|helo|namaste|start|menu|onboard(ing)?|begin|restart|ok(ay)?|yes|no|haan?|ji|thanks?|thank you)[.! ]*$/.test(text);
+  if (isDocNext(text) || chatter || event.type !== "text" || !acceptsTypedAnswer(target)) {
+    if (typed) {
+      await reply(session, `*${target.doc_label}* so far:\n\n${typed}`, typedButtons());
+      return;
+    }
+    await reply(session, `${requestPrompt(target)}\n\nType *later* to do it another time.`, docBatchButtons());
+    return;
+  }
+
+  const next = appendTyped(typed, raw);
+  if (!next) {
+    await reply(
+      session,
+      `That is too long to type here (limit ${TYPED_ANSWER_MAX} characters). Please shorten it, or send it as a photo or a PDF.`,
+      typed ? typedButtons() : docBatchButtons(),
+    );
+    return;
+  }
+  await patchLeadSub(session.id, "dr", { typed: { requestId: target.id, text: next } satisfies TypedDraft });
+  await reply(
+    session,
+    `*${target.doc_label}* — please check:\n\n${next}\n\nTap *Submit details* if this is right, or type more to add to it.`,
+    typedButtons(),
+  );
+}
+
+/** Store the typed words, and a PDF of them for every screen that opens a file. */
+async function submitTyped(
+  session: SessionRow,
+  leadId: string,
+  open: OpenRequest[],
+  target: OpenRequest,
+  typed: string,
+): Promise<void> {
+  let saved;
+  try {
+    const [lead] = await db
+      .select({ ref: leads.reference_id })
+      .from(leads)
+      .where(eq(leads.id, leadId))
+      .limit(1);
+    const { renderTypedAnswerPdf } = await import("@/lib/kyc/typed-answer-pdf");
+    saved = await saveMedia({
+      buffer: await renderTypedAnswerPdf({
+        docLabel: target.doc_label,
+        reference: lead?.ref ?? leadId,
+        text: typed,
+      }),
+      mimeType: "application/pdf",
+      keyPrefix: `leads/${leadId}/whatsapp/${TYPED_ANSWER_FOLDER}`,
+      docType: target.doc_key || "requested_doc",
+      fileName: "details.pdf",
+    });
+  } catch (err) {
+    console.error("[WhatsApp/docreq] typed answer save failed:", err);
+    await reply(
+      session,
+      "I couldn't save those details. Please tap *Submit details* once more, or tap *Start again* and send a photo.",
+      typedButtons(),
+    );
+    return;
+  }
+  await completeRequest(session, leadId, open, target, { file_url: saved.fileUrl, description: typed });
+}
+
+/** Mark one request answered, tell the admins, and ask for the next one. */
+async function completeRequest(
+  session: SessionRow,
+  leadId: string,
+  open: OpenRequest[],
+  target: OpenRequest,
+  answer: { file_url: string; description?: string },
+): Promise<void> {
   // The same three columns the public upload route writes, so the admin screen
   // cannot tell which channel the file arrived on.
   await db
     .update(otherDocumentRequests)
     .set({
-      file_url: saved.fileUrl,
+      ...answer,
       upload_status: "uploaded",
       uploaded_at: new Date(),
     })
@@ -323,18 +485,19 @@ async function onDocRequestWait(
     }
   }
 
-  const remaining = open.length - 1;
+  const rest = open.filter((o) => o.id !== target.id);
+  const remaining = rest.length;
   if (remaining > 0) {
-    await patchLeadSub(session.id, "dr", { pending: remaining });
+    await patchLeadSub(session.id, "dr", { pending: remaining, typed: null });
     await reply(
       session,
-      `${docGotIt(open.length - remaining)} *${target.doc_label}*\n\nNext, please send *${open[1].doc_label}*.`,
+      `${docGotIt(open.length - remaining)} *${target.doc_label}*\n\n*Next:* ${requestPrompt(rest[0])}`,
       docBatchButtons(),
     );
     return;
   }
 
-  await patchLeadSub(session.id, "dr", { pending: 0 });
+  await patchLeadSub(session.id, "dr", { pending: 0, typed: null });
   await setSession(session.id, { current_state: "DC_MENU" });
   await reply(
     session,
@@ -343,6 +506,5 @@ async function onDocRequestWait(
 }
 
 registerLeadAction("dr_send", onDocRequestStart);
-// Expects a photo or a PDF — text is never the payload, and the handler
-// already answers unrecognised text by restating what it needs.
+// A greeting re-renders the prompt; onDocRequestText never takes one as an answer.
 registerLeadState(DC_DOCREQ_WAIT, onDocRequestWait, { rerenderOnGreeting: true });
