@@ -14,6 +14,8 @@ import {
 import { normalizeDateCell } from "@/lib/inventory/date-normalize";
 import { formatZodErrors, getRowSchema, normalizeLegacyKeys, ValidatedRow } from "@/lib/inventory/validation";
 import { loadProductMasterBatch } from "@/lib/inventory/product-master";
+import { loadProductLinks } from "@/lib/inventory/productLink";
+import { unlinkedWarnings } from "@/lib/inventory/productLinkRules";
 import { inventorySerialKey, stockSerial } from "@/lib/inventory/serial";
 import {
   baseValueMismatch,
@@ -166,6 +168,8 @@ export const POST = withErrorHandler(async (req: Request) => {
   const seenImeisInBatch = new Set<string>();
   const validated: ValidatedRow[] = [];
   let validCount = 0;
+  const productFor = await loadProductLinks(assetType, masterKeys);
+  const unlinked: string[] = [];
 
   for (let i = 0; i < rawRows.length; i++) {
     const rowNumber = i + 2;
@@ -288,7 +292,10 @@ export const POST = withErrorHandler(async (req: Request) => {
     }
 
     const status: "valid" | "error" = errors.length === 0 ? "valid" : "error";
-    if (status === "valid") validCount++;
+    if (status === "valid") {
+      validCount++;
+      if (assetType !== "paraphernalia" && !productFor(masterKey)) unlinked.push(masterKey);
+    }
     validated.push({ rowIndex: rowNumber, status, data, errors });
   }
 
@@ -300,7 +307,7 @@ export const POST = withErrorHandler(async (req: Request) => {
       valid: validCount,
       errors: validated.length - validCount,
     },
-    warnings: [],
+    warnings: unlinkedWarnings(unlinked),
     rows: validated,
   });
 });

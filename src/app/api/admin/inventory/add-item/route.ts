@@ -4,7 +4,6 @@ import {
   inventory,
   inventoryUploadReports,
   paraphernaliaStock,
-  products,
   users,
 } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
@@ -15,6 +14,8 @@ import { successResponse, errorResponse, withErrorHandler, generateId } from "@/
 import { ASSET_TYPES, AssetType } from "@/lib/inventory/csv-templates";
 import { formatZodErrors, getRowSchema, normalizeLegacyKeys } from "@/lib/inventory/validation";
 import { inventoryPriceFields } from "@/lib/inventory/pricing";
+import { loadProductLinks } from "@/lib/inventory/productLink";
+import { unlinkedWarnings } from "@/lib/inventory/productLinkRules";
 import { inventorySerialKey, stockSerial } from "@/lib/inventory/serial";
 import { notifyInventoryAssigned } from "@/lib/notifications";
 import { logInventoryEvent } from "@/lib/inventory/events";
@@ -193,15 +194,8 @@ export const POST = withErrorHandler(async (req: Request) => {
     }
   }
 
-  // Legacy products.sku lookup is preserved for back-compat with downstream
-  // flows that filter by inventory.product_id (e.g. lead → product selection).
-  const [product] = masterKey
-    ? await db
-        .select({ id: products.id })
-        .from(products)
-        .where(eq(products.sku, masterKey))
-        .limit(1)
-    : [];
+  // The product link that lead → product selection filters on (productLinkRules.ts).
+  const product = (await loadProductLinks(assetType, [masterKey]))(masterKey);
 
   const now = new Date();
   const inventoryId = await generateId("INV");
@@ -481,5 +475,6 @@ export const POST = withErrorHandler(async (req: Request) => {
   // ID 174: the item may complete a "Stock to upload" task for this dealer.
   await recheckAfterStockUpload(dealerId);
 
-  return successResponse({ id: inventoryId, reportId });
+  const warnings = assetType !== "paraphernalia" && !product ? unlinkedWarnings([masterKey]) : [];
+  return successResponse({ id: inventoryId, reportId, warnings });
 });
