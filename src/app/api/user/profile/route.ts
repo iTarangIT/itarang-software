@@ -3,6 +3,19 @@ import { requireAuthWithSupabaseUser } from '@/lib/auth-utils';
 import { successResponse, withErrorHandler } from '@/lib/api-utils';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { recordLoginEvent } from '@/lib/usage/track';
+import { isExecutiveUser } from '@/lib/trontek/executiveUser';
+import { hasTrontekTables } from '@/lib/trontek/tables';
+
+/** For the menu only. A failed check must not fail the profile, so it reads as "no". */
+async function isTrontekAsm(user: { id: string; role: string | null }): Promise<boolean> {
+    if (user.role !== 'asm') return false;
+    try {
+        return (await hasTrontekTables()) && (await isExecutiveUser(user.id));
+    } catch (err) {
+        console.error('[profile] could not check for a Trontek executive:', err);
+        return false;
+    }
+}
 
 export const GET = withErrorHandler(async () => {
     // One shared getUser() — requireAuthWithSupabaseUser returns both the RDS
@@ -56,5 +69,5 @@ export const GET = withErrorHandler(async () => {
         });
     }
 
-    return successResponse(dbUser);
+    return successResponse((await isTrontekAsm(dbUser)) ? { ...dbUser, trontek_executive: true } : dbUser);
 });

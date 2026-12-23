@@ -47,6 +47,7 @@ import {
   nbfcDocumentVerifications,
   otherDocumentRequests,
 } from "@/lib/db/schema";
+import { tenantDisplayName } from "@/lib/notifications/emit";
 import {
   forwardDueAtFrom,
   getNbfcRequestSlaSettings,
@@ -283,16 +284,7 @@ export async function messagesByRequest(
   return byRequest;
 }
 
-/**
- * Admin forwards an NBFC request to the dealer. Creates one
- * `otherDocumentRequests` child per item — the SAME insert shape as
- * /api/admin/kyc/[leadId]/step3/request-docs — tagged `source='nbfc'` +
- * `nbfc_request_id`, flips the lead into the Step-3 waiting state, unlocks
- * dealer edits, and advances the wrapper to 'forwarded_to_dealer'.
- *
- * Returns the tokenised upload links so the admin/dealer can share them.
- */
-export async function forwardNbfcDocRequest(opts: {
+type ForwardRequestInput = {
   requestId: string;
   /** NULL when the SLA sweep forwards (E-254) — pair it with source:'system'. */
   adminUserId: string | null;
@@ -309,16 +301,43 @@ export async function forwardNbfcDocRequest(opts: {
    * Step 2.
    */
   routeToStep3?: boolean;
-}): Promise<{
+};
+
+/**
+ * 23 Dec 2026: both admin forward screens send names only. For an item the NBFC itself
+ * asked for, add what it wrote, so the sender knows which details are wanted.
+ */
+export function withAskedReasons(
+  items: ForwardItem[],
+  wrapper: Parameters<typeof deriveForwardItems>[0],
+  nbfcName: string,
+): ForwardItem[] {
+  if (wrapper.request_type !== "additional_docs" || items.every((i) => i.reason)) return items;
+  const key = (label: string) => label.trim().toLowerCase();
+  const asked = new Map(deriveForwardItems(wrapper, nbfcName).map((i) => [key(i.doc_label), i.reason]));
+  return items.map((i) => (i.reason ? i : { ...i, reason: asked.get(key(i.doc_label)) ?? i.reason }));
+}
+
+/**
+ * Admin forwards an NBFC request to the dealer. Creates one
+ * `otherDocumentRequests` child per item — the SAME insert shape as
+ * /api/admin/kyc/[leadId]/step3/request-docs — tagged `source='nbfc'` +
+ * `nbfc_request_id`, flips the lead into the Step-3 waiting state, unlocks
+ * dealer edits, and advances the wrapper to 'forwarded_to_dealer'.
+ *
+ * Returns the tokenised upload links so the admin/dealer can share them.
+ */
+export async function forwardNbfcDocRequest(input: ForwardRequestInput): Promise<{
   lead_status: string;
   requests: Array<{ id: string; doc_label: string; upload_link: string }>;
 }> {
   const [wrapper] = await db
     .select()
     .from(nbfcDocRequests)
-    .where(eq(nbfcDocRequests.id, opts.requestId))
+    .where(eq(nbfcDocRequests.id, input.requestId))
     .limit(1);
   if (!wrapper) throw new Error("NOT_FOUND: nbfc request not found");
+  const opts = { ...input, items: withAskedReasons(input.items, wrapper, await tenantDisplayName(wrapper.tenant_id)) };
   if (wrapper.request_type === "message") {
     throw new Error("BAD_REQUEST: a message request has no documents to forward");
   }

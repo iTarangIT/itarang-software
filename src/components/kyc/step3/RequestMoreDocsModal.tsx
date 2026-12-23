@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { REFERENCE_ASK, REFERENCE_LABEL, acceptsTypedAnswer, otherDetailLabel } from "@/lib/kyc/typed-answer";
+
 // BRD §2.9.3 "Request Additional Documents Form" — opened from any primary
 // KYC verification card's [Request More Docs] button, or from the supporting-
 // docs panel's per-card [Request Docs] action.
@@ -30,8 +32,15 @@ const PRESET_DOC_LABELS = [
   "Salary Slips (3 months)",
   "ITR",
   "Business Proof",
-  "Other (custom)",
 ];
+const OTHER_DOCUMENT = "Other (custom)";
+const OTHER_DETAIL = "Other detail (typed)";
+
+/** A row of the form. `pick` is the list choice; for the two "Other" ones the name is typed. */
+type FormItem = DocItem & { pick: string };
+const EMPTY_ITEM: FormItem = { pick: "", doc_label: "", is_required: true, reason: "" };
+const isNamed = (pick: string) => pick === OTHER_DOCUMENT || pick === OTHER_DETAIL;
+const isTyped = (i: FormItem) => i.pick === OTHER_DETAIL || acceptsTypedAnswer(i);
 
 interface RequestMoreDocsModalProps {
   open: boolean;
@@ -76,9 +85,7 @@ export default function RequestMoreDocsModal({
   const [docFor, setDocFor] = useState<"primary" | "co_borrower">(
     defaultDocFor,
   );
-  const [items, setItems] = useState<DocItem[]>([
-    { doc_label: "", is_required: true, reason: "" },
-  ]);
+  const [items, setItems] = useState<FormItem[]>([EMPTY_ITEM]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   // Per-field validation errors keyed by item index. Set on submit attempt and
@@ -93,7 +100,7 @@ export default function RequestMoreDocsModal({
   useEffect(() => {
     if (open) {
       setDocFor(defaultDocFor);
-      setItems([{ doc_label: "", is_required: true, reason: "" }]);
+      setItems([EMPTY_ITEM]);
       setError("");
       setFieldErrors({});
     }
@@ -109,7 +116,7 @@ export default function RequestMoreDocsModal({
 
   if (!open) return null;
 
-  const updateItem = (index: number, patch: Partial<DocItem>) => {
+  const updateItem = (index: number, patch: Partial<FormItem>) => {
     setItems((prev) =>
       prev.map((item, i) => (i === index ? { ...item, ...patch } : item)),
     );
@@ -127,10 +134,7 @@ export default function RequestMoreDocsModal({
   };
 
   const addItem = () => {
-    setItems((prev) => [
-      ...prev,
-      { doc_label: "", is_required: true, reason: "" },
-    ]);
+    setItems((prev) => [...prev, EMPTY_ITEM]);
   };
 
   const removeItem = (index: number) => {
@@ -149,7 +153,7 @@ export default function RequestMoreDocsModal({
       const label = item.doc_label.trim();
       const reason = item.reason.trim();
       if (!label) {
-        newFieldErrors[idx] = { ...newFieldErrors[idx], doc_label: "Document label is required" };
+        newFieldErrors[idx] = { ...newFieldErrors[idx], doc_label: "Choose a document or detail, and name it if it is an \"Other\" one" };
         if (firstInvalidIndex === null) {
           firstInvalidIndex = idx;
           firstInvalidField = "label";
@@ -189,7 +193,7 @@ export default function RequestMoreDocsModal({
 
     const cleaned = items
       .map((i) => ({
-        doc_label: i.doc_label.trim(),
+        doc_label: i.pick === OTHER_DETAIL ? otherDetailLabel(i.doc_label) : i.doc_label.trim(),
         is_required: i.is_required,
         reason: i.reason.trim(),
       }))
@@ -325,16 +329,16 @@ export default function RequestMoreDocsModal({
                     </label>
                     <select
                       ref={(el) => { labelRefs.current[i] = el; }}
-                      value={
-                        PRESET_DOC_LABELS.includes(item.doc_label)
-                          ? item.doc_label
-                          : "Other (custom)"
-                      }
+                      value={item.pick}
                       onChange={(e) => {
-                        const v = e.target.value;
-                        updateItem(i, {
-                          doc_label: v === "Other (custom)" ? "" : v,
-                        });
+                        const pick = e.target.value;
+                        const reason =
+                          pick === REFERENCE_LABEL
+                            ? item.reason.trim() || REFERENCE_ASK
+                            : item.reason === REFERENCE_ASK
+                              ? ""
+                              : item.reason;
+                        updateItem(i, { pick, doc_label: isNamed(pick) ? "" : pick, reason });
                       }}
                       className={`w-full mt-1 border rounded-lg px-3 py-2 text-sm ${
                         fieldErrors[i]?.doc_label
@@ -342,28 +346,40 @@ export default function RequestMoreDocsModal({
                           : "border-gray-200"
                       }`}
                     >
-                      <option value="">Select document…</option>
-                      {PRESET_DOC_LABELS.map((label) => (
-                        <option key={label} value={label}>
-                          {label}
-                        </option>
-                      ))}
+                      <option value="">Select document or detail…</option>
+                      <optgroup label="Documents">
+                        {[...PRESET_DOC_LABELS, OTHER_DOCUMENT].map((label) => (
+                          <option key={label} value={label}>
+                            {label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Details (typed, no file needed)">
+                        <option value={REFERENCE_LABEL}>{REFERENCE_LABEL} (name, mobile, relationship)</option>
+                        <option value={OTHER_DETAIL}>{OTHER_DETAIL}</option>
+                      </optgroup>
                     </select>
-                    {(!PRESET_DOC_LABELS.includes(item.doc_label) ||
-                      item.doc_label === "") && (
+                    {isNamed(item.pick) && (
                       <input
                         type="text"
                         value={item.doc_label}
                         onChange={(e) =>
                           updateItem(i, { doc_label: e.target.value })
                         }
-                        placeholder="Custom document label"
+                        maxLength={120}
+                        aria-label={item.pick === OTHER_DETAIL ? "Name of the detail" : "Custom document label"}
+                        placeholder={item.pick === OTHER_DETAIL ? "Which detail? e.g. Landlord name and number" : "Custom document label"}
                         className={`w-full mt-2 border rounded-lg px-3 py-2 text-sm ${
                           fieldErrors[i]?.doc_label
                             ? "border-red-400"
                             : "border-gray-200"
                         }`}
                       />
+                    )}
+                    {isTyped(item) && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        They can type this on WhatsApp or on the web link. No file is needed.
+                      </p>
                     )}
                     {fieldErrors[i]?.doc_label && (
                       <p className="text-xs text-red-600 mt-1">
@@ -374,7 +390,7 @@ export default function RequestMoreDocsModal({
 
                   <div>
                     <label className="text-xs text-gray-500">
-                      Reason (shown to dealer) <span className="text-red-500">*</span>
+                      {isTyped(item) ? "What is needed" : "Reason"} (shown to dealer) <span className="text-red-500">*</span>
                     </label>
                     <textarea
                       ref={(el) => { reasonRefs.current[i] = el; }}
@@ -420,7 +436,7 @@ export default function RequestMoreDocsModal({
               onClick={addItem}
               className="w-full border-2 border-dashed border-gray-300 rounded-lg py-3 text-sm text-gray-600 hover:border-teal-500 hover:text-teal-600 transition-colors"
             >
-              + Add another document
+              + Add another document or detail
             </button>
           </div>
 

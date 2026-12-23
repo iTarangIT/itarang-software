@@ -14,6 +14,8 @@ type AppUser = {
   avatar_url?: string | null;
   must_change_password?: boolean;
   is_active?: boolean;
+  /** An ASM login that belongs to a Trontek sales executive (menu only; never access). */
+  trontek_executive?: boolean;
   created_at?: string;
   updated_at?: string;
 };

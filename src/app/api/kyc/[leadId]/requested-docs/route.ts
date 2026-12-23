@@ -10,6 +10,8 @@ import { stampUploader } from "@/lib/storage/uploaderStamp";
 import { dealerViewableFiles } from "@/lib/storage/fileAuthz";
 import { requireLeadWriter } from "@/lib/leads/actForDealerGuard";
 import { recordKycMilestone } from "@/lib/kyc/kycEventLog";
+import { acceptsTypedAnswer, typedAnswerOf } from "@/lib/kyc/typed-answer";
+import { saveTypedAnswer } from "@/lib/kyc/save-typed-answer";
 
 /**
  * GET — Fetch all document requests for a lead (from admin "Request More Docs")
@@ -50,6 +52,9 @@ export async function GET(
                 is_required: r.is_required,
                 file_url: r.file_url,
                 file_viewable: viewable(r.file_url),
+                accepts_text: acceptsTypedAnswer(r),
+                // The words follow the file's rule: shown only where the file may be opened.
+                typed_answer: viewable(r.file_url) ? typedAnswerOf(r) : null,
                 upload_status: r.upload_status,
                 rejection_reason: r.rejection_reason,
                 created_at: r.created_at,
@@ -82,9 +87,10 @@ export async function POST(
         const { leadId } = await params;
         const formData = await req.formData();
         const file = formData.get("file") as File | null;
+        const text = formData.get("text");
         const requestId = formData.get("requestId") as string;
 
-        if (!file || !requestId) {
+        if ((!file && typeof text !== "string") || !requestId) {
             return NextResponse.json(
                 { success: false, error: { message: "File and requestId are required" } },
                 { status: 400 }
@@ -110,13 +116,20 @@ export async function POST(
             );
         }
 
+        const typed = !file && typeof text === "string" ? await saveTypedAnswer(leadId, request, text) : null;
+        if (typed && !typed.ok) {
+            return NextResponse.json({ success: false, error: { message: typed.problem } }, { status: 400 });
+        }
+
         // Upload to storage
         const bucket = (process.env.CONSENT_STORAGE_BUCKET || "documents").trim();
-        const arrayBuffer = await file.arrayBuffer();
-        const storagePath = `kyc/${leadId}/requested-docs/${requestId}-${Date.now()}.${file.name.split('.').pop()}`;
+        const arrayBuffer = file ? await file.arrayBuffer() : new ArrayBuffer(0);
+        const storagePath = `kyc/${leadId}/requested-docs/${requestId}-${Date.now()}.${file?.name.split('.').pop()}`;
 
         let fileUrl: string;
-        if (isS3Backend) {
+        if (typed?.ok || !file) {
+            fileUrl = typed?.ok ? typed.file_url : "";
+        } else if (isS3Backend) {
             await putObject(bucket, storagePath, Buffer.from(arrayBuffer), file.type);
             fileUrl = filesProxyPath(bucket, storagePath);
         } else {
@@ -150,6 +163,7 @@ export async function POST(
             .update(otherDocumentRequests)
             .set({
                 file_url: fileUrl,
+                ...(typed?.ok ? { description: typed.description } : {}),
                 upload_status: "uploaded",
                 uploaded_at: new Date(),
             })
@@ -169,7 +183,7 @@ export async function POST(
             }).catch(() => {});
         }
 
-        await recordKycMilestone(writer.actor, `uploaded the requested document "${request.doc_label}"`);
+        await recordKycMilestone(writer.actor, `${typed ? "typed the requested details" : "uploaded the requested document"} "${request.doc_label}"`);
         return NextResponse.json({
             success: true,
             fileUrl,

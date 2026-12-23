@@ -5,6 +5,10 @@ import {
   acceptsTypedAnswer,
   appendTyped,
   askedFor,
+  isReferenceRequest,
+  otherDetailLabel,
+  referenceRowsProblem,
+  referenceText,
   typedAnswerOf,
   typedAnswerProblem,
 } from "../typed-answer";
@@ -19,6 +23,37 @@ describe("acceptsTypedAnswer", () => {
       expect(acceptsTypedAnswer({ doc_label: l })).toBe(false);
     },
   );
+});
+
+describe("other detail", () => {
+  it.each(["Landlord name", "Bank branch", "Payment reference number", "Shop size, in feet"])("%s can be typed", (name) => {
+    const label = otherDetailLabel(name);
+    expect(acceptsTypedAnswer({ doc_label: label })).toBe(true);
+    expect(isReferenceRequest(label)).toBe(false);
+    expect(typedAnswerProblem(label, "abc")).toBeNull();
+    // The admin's forward box splits names on commas.
+    expect(label).not.toContain(",");
+  });
+  it("marks once, and needs a name", () => {
+    expect(otherDetailLabel(otherDetailLabel("Landlord name"))).toBe("Landlord name (details)");
+    expect(otherDetailLabel("  ")).toBe("");
+  });
+});
+
+describe("references filled in on the web", () => {
+  const ok = { name: "Asha", mobile: "+91 90000-00001", relationship: "Wife" };
+  it("needs all three, for every row", () => {
+    expect(referenceRowsProblem([ok])).toBeNull();
+    expect(referenceRowsProblem([{ ...ok, name: "" }])).toMatch(/name/);
+    expect(referenceRowsProblem([{ ...ok, mobile: "12345" }])).toMatch(/mobile/);
+    expect(referenceRowsProblem([ok, { ...ok, relationship: " " }])).toMatch(/relationship for reference 2/);
+    expect(referenceRowsProblem([])).not.toBeNull();
+  });
+  it("makes text the server check accepts", () => {
+    const text = referenceText([ok, { ...ok, name: "Ravi" }]);
+    expect(text.split("\n")).toHaveLength(2);
+    expect(typedAnswerProblem("Reference Details", text)).toBeNull();
+  });
 });
 
 describe("typedAnswerProblem", () => {

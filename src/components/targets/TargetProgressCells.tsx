@@ -57,6 +57,7 @@ export function TargetProgressCells({
     kind,
     actualSlot,
     hideReason,
+    hideToDate = false,
 }: {
     metric: string;
     p: Progress;
@@ -64,6 +65,8 @@ export function TargetProgressCells({
     kind?: MetricKind;
     /** C16: a reason already said once for the person (under the name) is not repeated per row. */
     hideReason?: string;
+    /** Trontek (23 Dec 2026): no "Target to date" column; pass the same to progressHeaders. */
+    hideToDate?: boolean;
     /** Replaces the MTD actual cell's content — a custom metric's hand-entered progress input. */
     actualSlot?: React.ReactNode;
 }) {
@@ -71,10 +74,12 @@ export function TargetProgressCells({
     const perDay = (kind ?? metricKind(metric, unit)) === "per_day";
     return (
         <>
-            <td className="px-3 py-2 text-right tabular-nums">
-                {fmt(p.mtd_target)}
-                {perDay && <span className="block text-[10px] text-ink-muted">per day</span>}
-            </td>
+            {!hideToDate && (
+                <td className="px-3 py-2 text-right tabular-nums">
+                    {fmt(p.mtd_target)}
+                    {perDay && <span className="block text-[10px] text-ink-muted">per day</span>}
+                </td>
+            )}
             <td className="px-3 py-2 text-right tabular-nums">
                 {actualSlot ?? (p.actual == null ? <NotMeasured reason={hideReason && p.not_measured_reason === hideReason ? null : p.not_measured_reason} /> : fmt(p.actual))}
                 {actualSlot == null && p.actual != null && perDay && (
@@ -97,9 +102,9 @@ export function TargetProgressCells({
 }
 
 /** Column headers for TargetProgressCells; the to-date one names the working days it counts. */
-export function progressHeaders(ctx?: { working_days_elapsed: number; working_days_total: number } | null): string[] {
+export function progressHeaders(ctx?: { working_days_elapsed: number; working_days_total: number } | null, hideToDate = false): string[] {
     return [
-        ctx ? targetToDateLabel(ctx.working_days_elapsed, ctx.working_days_total) : "Target to date",
+        ...(hideToDate ? [] : [ctx ? targetToDateLabel(ctx.working_days_elapsed, ctx.working_days_total) : "Target to date"]),
         "Actual to date",
         "% of target to date",
         "Needed per day",

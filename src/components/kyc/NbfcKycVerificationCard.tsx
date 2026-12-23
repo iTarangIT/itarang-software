@@ -62,6 +62,8 @@ interface Wrapper {
   doc_for: string;
   target_doc_key: string | null;
   nbfc_comments: string | null;
+  /** E-254 — the items the NBFC picked on its form. */
+  requested_items?: Array<{ doc_label?: string | null }> | null;
   admin_notes: string | null;
   /** E-389 — set when the NBFC approver raised this from the CIBIL review. */
   cibil_review_id?: string | null;
@@ -1057,7 +1059,7 @@ export default function NbfcKycVerificationCard({ leadId }: { leadId: string }) 
                             setForwardLabels(
                               request.request_type === "manual_consent"
                                 ? "Customer-signed DPDP consent document"
-                                : "",
+                                : (request.requested_items ?? []).map((it) => it.doc_label?.trim()).filter(Boolean).join("\n"),
                             );
                           }
                         }}

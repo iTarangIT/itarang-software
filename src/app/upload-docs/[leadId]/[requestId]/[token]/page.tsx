@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { Upload, CheckCircle2, AlertCircle, Loader2, FileText } from 'lucide-react';
+import { TypedAnswerForm } from '@/components/kyc/TypedAnswerForm';
 
 export default function PublicUploadPage() {
     const params = useParams();
@@ -12,6 +13,8 @@ export default function PublicUploadPage() {
 
     const [loading, setLoading] = useState(true);
     const [docLabel, setDocLabel] = useState('');
+    const [askedFor, setAskedFor] = useState<string | null>(null);
+    const [acceptsText, setAcceptsText] = useState(false);
     const [alreadyUploaded, setAlreadyUploaded] = useState(false);
     const [expired, setExpired] = useState(false);
     const [invalid, setInvalid] = useState(false);
@@ -30,6 +33,8 @@ export default function PublicUploadPage() {
                 if (res.status === 410) { setExpired(true); return; }
                 if (data.success) {
                     setDocLabel(data.data.doc_label);
+                    setAskedFor(data.data.asked_for ?? null);
+                    setAcceptsText(data.data.accepts_text === true);
                     setAlreadyUploaded(data.data.already_uploaded);
                 }
             } catch { setInvalid(true); }
@@ -41,10 +46,14 @@ export default function PublicUploadPage() {
     const handleUpload = async () => {
         if (!file) return;
         if (file.size > 5 * 1024 * 1024) { setError('File must be under 5MB'); return; }
+        await send('file', file);
+    };
+
+    const send = async (field: 'file' | 'text', value: File | string) => {
         setUploading(true); setError(null);
         try {
             const formData = new FormData();
-            formData.append('file', file);
+            formData.append(field, value);
             const res = await fetch(`/api/public/upload-docs/${leadId}/${requestId}/${token}`, {
                 method: 'POST', body: formData,
             });
@@ -85,11 +94,11 @@ export default function PublicUploadPage() {
         <div className="min-h-screen flex items-center justify-center bg-[#F8F9FB]">
             <div className="text-center max-w-sm px-6">
                 <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-4" />
-                <h2 className="text-xl font-bold text-gray-900">Document Uploaded</h2>
+                <h2 className="text-xl font-bold text-gray-900">{acceptsText ? 'Details Received' : 'Document Uploaded'}</h2>
                 <p className="text-sm text-gray-500 mt-2">
                     {alreadyUploaded && !uploaded
-                        ? 'You have already uploaded this document.'
-                        : 'Your document has been submitted successfully. The Itarang team will review it shortly.'}
+                        ? (acceptsText ? 'You have already sent these details.' : 'You have already uploaded this document.')
+                        : `Your ${acceptsText ? 'details have' : 'document has'} been submitted successfully. The Itarang team will review it shortly.`}
                 </p>
                 <p className="text-xs text-gray-400 mt-4">You may close this page.</p>
             </div>
@@ -104,16 +113,24 @@ export default function PublicUploadPage() {
                     <div className="w-16 h-16 bg-[#0047AB] rounded-2xl flex items-center justify-center mx-auto mb-4">
                         <FileText className="w-8 h-8 text-white" />
                     </div>
-                    <h1 className="text-2xl font-black text-gray-900">Document Upload</h1>
+                    <h1 className="text-2xl font-black text-gray-900">{acceptsText ? 'Details Needed' : 'Document Upload'}</h1>
                     <p className="text-sm text-gray-500 mt-1">Requested by Itarang Finance Team</p>
                 </div>
 
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
                     {/* Requested doc info */}
                     <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-xl">
-                        <p className="text-xs font-bold text-blue-500 uppercase tracking-wider mb-1">Document Requested</p>
+                        <p className="text-xs font-bold text-blue-500 uppercase tracking-wider mb-1">{acceptsText ? 'Details Requested' : 'Document Requested'}</p>
                         <p className="text-base font-black text-blue-900">{docLabel}</p>
+                        {askedFor && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-blue-900">{askedFor}</p>}
                     </div>
+
+                    {acceptsText && (
+                        <div className="mb-6">
+                            <TypedAnswerForm docLabel={docLabel} busy={uploading} onSubmit={(t) => send('text', t)} />
+                            <p className="mt-6 text-center text-xs text-gray-500">Or send a photo or PDF instead</p>
+                        </div>
+                    )}
 
                     {/* File picker */}
                     <div className="mb-4">
