@@ -5,7 +5,7 @@ import { exportsOwnLeadsOnly } from "@/lib/leads/access";
 import { getTeamMemberIds, getTeamPeople } from "@/lib/users/team";
 import { DealerVisitsBooked } from "@/components/visits/DealerVisitsBooked";
 import Link from "next/link";
-import { CalendarCheck, Wallet } from "lucide-react";
+import { CalendarCheck } from "lucide-react";
 import { hasPjp } from "@/lib/pjp/pjpStore";
 import { isExecutiveUser } from "@/lib/trontek/executiveUser";
 import { hasTrontekTables } from "@/lib/trontek/tables";
@@ -28,7 +28,7 @@ export default async function AsmQueuePage() {
     const teamPeople = exportsOwnLeadsOnly(user.role) ? await getTeamPeople(user.id) : [];
     // E-401: the week plan lives on its own page; the link shows once the tables exist.
     const pjpOn = user.role === "asm" && (await hasPjp());
-    // 22 Dec 2026: a Trontek sales executive's ASM login also has their incentives and vouchers.
+    // 23 Dec 2026: Ecofy is not for Trontek's sales executives. Their incentives are in the side menu.
     const trontekExec = user.role === "asm" && (await hasTrontekTables()) && (await isExecutiveUser(user.id));
 
     return (
@@ -41,14 +41,6 @@ export default async function AsmQueuePage() {
                     <p className="mt-1 text-sm text-gray-600">Plan visits for your leads and close deals at the shop.</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                {trontekExec ? (
-                    <Link
-                        href="/asm/incentives"
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-brand-sky shadow-sm hover:bg-gray-50"
-                    >
-                        <Wallet className="h-4 w-4" /> My incentives
-                    </Link>
-                ) : null}
                 {pjpOn ? (
                     <Link
                         href="/asm/pjp"
@@ -60,7 +52,7 @@ export default async function AsmQueuePage() {
                 </div>
             </header>
             {/* E-307 — Ecofy leads the Sales Head assigned to this rep. */}
-            <EcofyMyLeadsCard href="/asm/ecofy-leads" />
+            {trontekExec ? null : <EcofyMyLeadsCard href="/asm/ecofy-leads" />}
             {/* ID 241-2: next visits booked on existing dealers (hidden when there are none). */}
             <DealerVisitsBooked viewerId={user.id} teamIds={exportsOwnLeadsOnly(user.role) ? await getTeamMemberIds(user.id) : []} />
             {/* ID 244: the Showing pick and the numbers strip live in the view, so one pick drives

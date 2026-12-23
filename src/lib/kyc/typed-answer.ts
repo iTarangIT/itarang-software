@@ -7,8 +7,53 @@
  * `other_document_requests.description` and also rendered to a PDF in
  * `file_url`, so every existing screen, review and push keeps working on files.
  *
- * PURE — no I/O. Used by the WhatsApp flow and by client components.
+ * The same day the lender's form got "Reference Details" and "Other detail", and the
+ * web upload link and the dealer portal take typed answers too.
+ *
+ * PURE — no I/O. Used by the WhatsApp flow, the upload routes and client components.
  */
+
+/** The lender's / admin's form option: a name, a mobile number and a relationship. */
+export const REFERENCE_LABEL = "Reference Details";
+export const REFERENCE_ASK = "Name, mobile number and relationship of the reference";
+
+/**
+ * Ends the label of an "Other detail" item. The label is the only thing every path
+ * keeps (request text, manual forward, auto-forward), so it carries the mark.
+ */
+const DETAIL_MARK = " (details)";
+const DETAIL_MARK_RE = /\(details\)\s*$/i;
+
+/** "Father's name" -> "Father's name (details)". Commas split labels when an admin forwards them. */
+export function otherDetailLabel(name: string): string {
+  const clean = name.replace(DETAIL_MARK_RE, "").replace(/[,\s]+/g, " ").trim();
+  return clean ? `${clean}${DETAIL_MARK}` : "";
+}
+
+/** Asks for references, so the answer needs a name, a mobile number and a relationship. */
+export function isReferenceRequest(docLabel: string | null | undefined): boolean {
+  return /\breferences?\b/i.test(words(docLabel)) && !DETAIL_MARK_RE.test(docLabel ?? "");
+}
+
+export type ReferenceRow = { name: string; mobile: string; relationship: string };
+
+/** What is wrong with the references filled in on the web, or null. */
+export function referenceRowsProblem(rows: readonly ReferenceRow[]): string | null {
+  if (!rows.length) return "Please add a reference.";
+  for (const [i, r] of rows.entries()) {
+    const which = rows.length > 1 ? ` for reference ${i + 1}` : "";
+    if (!/\p{L}{2,}/u.test(r.name)) return `Please type the name${which}.`;
+    if (!/^(?:\+?91|0)?[6-9]\d{9}$/.test(r.mobile.replace(/[\s-]/g, ""))) return `Please type a 10-digit mobile number${which}.`;
+    if (!/\p{L}{2,}/u.test(r.relationship)) return `Please type the relationship${which}.`;
+  }
+  return null;
+}
+
+/** One line per reference, as the lender reads it. */
+export function referenceText(rows: readonly ReferenceRow[]): string {
+  const one = (s: string) => s.replace(/\s+/g, " ").trim();
+  return rows.map((r) => `Name: ${one(r.name)} | Mobile: ${one(r.mobile)} | Relationship: ${one(r.relationship)}`).join("\n");
+}
 
 /** Folder the rendered PDF is stored under; also marks a typed answer. */
 export const TYPED_ANSWER_FOLDER = "docreq-text";
@@ -25,6 +70,7 @@ const words = (s: string | null | undefined) => (s ?? "").replace(/[_-]+/g, " ")
 
 /** Can this requested item be answered by typing? Judged on its name only. */
 export function acceptsTypedAnswer(item: { doc_label?: string | null; doc_key?: string | null }): boolean {
+  if (DETAIL_MARK_RE.test(item.doc_label ?? "")) return true;
   const name = `${words(item.doc_label)} ${words(item.doc_key)}`;
   return INFO_WORDS.test(name) && !FILE_WORDS.test(name);
 }
@@ -32,7 +78,7 @@ export function acceptsTypedAnswer(item: { doc_label?: string | null; doc_key?: 
 /** What is wrong with the typed answer, or null when it can be sent. */
 export function typedAnswerProblem(docLabel: string | null | undefined, text: string): string | null {
   const t = text.trim();
-  if (!/\breferences?\b/i.test(words(docLabel))) {
+  if (!isReferenceRequest(docLabel)) {
     return t.length < 3 ? "Please type the details first." : null;
   }
   // Digits may be typed as "80091 67717" or "+91-80091-67717".

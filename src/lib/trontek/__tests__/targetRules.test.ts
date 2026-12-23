@@ -4,24 +4,17 @@ import { trontekMayCallApi, trontekMayOpenPage } from "../accessRules";
 import { allCovered, mayRunTargetAction, targetSeat, trontekTargetCan } from "../targetRules";
 
 describe("who does what on Trontek targets", () => {
-  it("management sets and sends; it never sends straight to the executive", () => {
+  it("management sets and sends", () => {
     const seat = targetSeat("trontek_management")!;
-    for (const a of ["add_person", "add_metric", "update", "post", "remove"]) expect(mayRunTargetAction(seat, a)).toBe(true);
-    for (const a of ["revise", "send_to_member", "approve_push"]) expect(mayRunTargetAction(seat, a)).toBe(false);
+    for (const a of ["add_person", "add_metric", "update", "post", "remove", "set_actual"]) expect(mayRunTargetAction(seat, a)).toBe(true);
+    for (const a of ["send_to_member", "approve_push"]) expect(mayRunTargetAction(seat, a)).toBe(false);
   });
-  it("the manager changes and sends; never creates or removes", () => {
-    const seat = targetSeat("trontek_manager")!;
-    for (const a of ["revise", "send_to_member"]) expect(mayRunTargetAction(seat, a)).toBe(true);
-    for (const a of ["add_person", "add_metric", "update", "post", "submit", "send_for_review", "remove"]) {
-      expect(mayRunTargetAction(seat, a)).toBe(false);
-    }
-  });
-  it("iTarang only views", () => {
-    for (const r of ["ceo", "SALES_HEAD", "admin"]) {
+  it("the sales manager and iTarang only view", () => {
+    for (const r of ["trontek_manager", "ceo", "SALES_HEAD", "admin"]) {
       const seat = targetSeat(r)!;
       expect(seat).toBe("viewer");
       expect(Object.values(trontekTargetCan(seat)).some(Boolean)).toBe(false);
-      for (const a of ["add_person", "update", "revise", "post", "send_to_member", "remove", "set_actual"]) {
+      for (const a of ["add_person", "add_metric", "update", "post", "submit", "send_to_member", "approve_push", "remove", "set_actual"]) {
         expect(mayRunTargetAction(seat, a)).toBe(false);
       }
     }

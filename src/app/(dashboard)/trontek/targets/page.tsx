@@ -1,7 +1,7 @@
 /**
  * Monthly targets of Trontek's sales executives (23 Dec 2026). Trontek management
- * sets and sends, the sales manager changes or forwards, iTarang views. The API
- * enforces it and limits a manager to their own team.
+ * sets them and sends them straight to the executive; the sales manager (own team) and
+ * iTarang only view. The API enforces it.
  */
 import { Suspense } from "react";
 
@@ -15,9 +15,9 @@ export const metadata = { title: "Trontek targets" };
 
 const INTRO: Record<string, string> = {
   trontek_management:
-    "Set each sales executive's monthly targets and send them to their sales manager, who can change a number before sending them on.",
+    "Set each sales executive's monthly targets and send them. They go straight to the sales executive, and their sales manager can view them.",
   trontek_manager:
-    "Trontek management sends you your team's monthly targets. Change a number if you need to, then send them to each sales executive.",
+    "View only. Trontek management sets your team's monthly targets and sends them to each sales executive.",
 };
 
 export default async function TrontekTargetsPage() {
@@ -28,7 +28,7 @@ export default async function TrontekTargetsPage() {
         <h1 className="text-2xl font-bold text-slate-900">Targets</h1>
         <p className="mt-1 text-sm text-slate-500">
           {INTRO[(user.role ?? "").toLowerCase()] ??
-            "View only. Trontek management sets these targets and the sales managers send them to their executives."}
+            "View only. Trontek management sets these targets and sends them to the sales executives."}
         </p>
       </div>
       <TargetTabs active="targets" />

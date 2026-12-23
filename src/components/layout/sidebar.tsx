@@ -3101,6 +3101,21 @@ export function assembleRoleMenu(role: string, own: any[] = roleNavigation[role]
 const DEALER_BUYBACK_PREFIX = "/dealer-portal/buyback/";
 const DEALER_BUYBACK_STATIC_SIBLINGS = new Set(["new", "requests", "pickups", "payments", "notifications"]);
 
+/**
+ * 23 Dec 2026: a Trontek sales executive signs in as an ASM, but has no Ecofy leads and
+ * has their own incentives page. iTarang's ASMs keep the menu as it is.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the role menus (roleNavigation) are untyped
+export function trontekAsmMenu(own: any[] = roleNavigation.asm): any[] {
+  const incentives = { id: "asm-incentives", label: "My incentives", icon: Wallet, href: "/asm/incentives" };
+  return own.map((group) => ({
+    ...group,
+    items: group.items
+      .filter((i: { id: string }) => i.id !== "asm-ecofy")
+      .flatMap((i: { id: string }) => (i.id === "asm-performance" ? [i, incentives] : [i])),
+  }));
+}
+
 function getActiveItemId(menuItems: NavGroupForActive[], pathname: string): string | null {
   let winnerId: string | null = null;
   let winnerLength = -1;
@@ -3584,10 +3599,12 @@ export function Sidebar() {
   //  · both  → everything, i.e. exactly today's menu
   const dealerCaps = capabilitiesFor(dealerType);
 
+  const isTrontekExecutive = user?.trontek_executive === true;
   const filteredMenuItems = useMemo(() => {
     // Resolved inside the memo, not read from an outer `||` expression: that
     // would be a new array identity on every render and defeat the memo.
     const rawMenuItems = roleNavigation[inferredRole] || roleNavigation["user"] || [];
+    if (inferredRole === "asm" && isTrontekExecutive) return trontekAsmMenu(rawMenuItems);
     if (inferredRole !== "dealer") return rawMenuItems;
 
     const caps = capabilitiesFor(dealerType);
@@ -3613,7 +3630,7 @@ export function Sidebar() {
       // A section whose every item was filtered out would otherwise render as a
       // bare heading with nothing under it.
       .filter((group: any) => group.items.length > 0);
-  }, [inferredRole, dealerFinanceEnabled, dealerType, isHouseLogin]);
+  }, [inferredRole, isTrontekExecutive, dealerFinanceEnabled, dealerType, isHouseLogin]);
 
   // Shared items, trailing sections and the EXPENSES merge: assembleRoleMenu.
   let menuItems = assembleRoleMenu(inferredRole, filteredMenuItems);
@@ -3624,7 +3641,7 @@ export function Sidebar() {
   // Polled every 60s; reads the local table only.
   const [ecofyBadge, setEcofyBadge] = useState<{ queue: number; open: number; followUpsDue: number } | null>(null);
   useEffect(() => {
-    if (!["sales_head", "ceo", "asm", "inside_sales_rep"].includes(inferredRole)) return;
+    if (!["sales_head", "ceo", "asm", "inside_sales_rep"].includes(inferredRole) || isTrontekExecutive) return;
     let cancelled = false;
     const load = () =>
       fetch("/api/ecofy/counts", { cache: "no-store" })
@@ -3641,7 +3658,7 @@ export function Sidebar() {
       cancelled = true;
       clearInterval(t);
     };
-  }, [inferredRole]);
+  }, [inferredRole, isTrontekExecutive]);
 
   // NBFC Onboarding Plan §15.1 — count badge on the CEO "Pending NBFC
   // Approvals" link, fetched once on mount. Polling is overkill for a queue

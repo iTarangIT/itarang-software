@@ -50,7 +50,6 @@ import { db } from "@/lib/db";
 import {
     isCustomMetric,
     isCeoTarget,
-    isWithMember,
     maySalesHeadAddMetric,
     isTargetMetric,
     mayAddTarget,
@@ -824,60 +823,6 @@ async function assertKycPair(ex: Exec, userId: string, month: string) {
     if (bad) throw new TargetError(bad);
 }
 
-/**
- * Trontek only (23 Dec 2026; /api/trontek/targets is the one caller): the executive's
- * manager replaces the number management sent, up or down. iTarang's Sales Head keeps
- * the add-only stretch. The whole number is kept in ceo_target (stretch 0), so every
- * reader's "ceo_target + stretch" stays right. Before the executive has the target it
- * changes in place; after, it waits for the next push.
- */
-export async function reviseTarget(id: string, value: number, actor: Actor) {
-    if (!has(["sales_head"], actor)) throw new TargetError("Only the sales manager changes a target that was sent to them.");
-    if (!Number.isFinite(value) || value < 0) throw new TargetError("The target must be zero or more.");
-    await db.transaction(async (tx) => {
-        const [c] = (await tx.execute(sql`
-            SELECT user_id, month::text AS month, status, version,
-                   ceo_target::float8 AS ceo, admin_addon::float8 AS stretch,
-                   next_ceo_target::float8 AS next_ceo, next_stretch::float8 AS next_stretch
-              FROM sales_targets WHERE id = ${id}::uuid FOR UPDATE
-        `)) as unknown as Array<{
-            user_id: string; month: string; status: string; version: number; ceo: number; stretch: number;
-            next_ceo: number | null; next_stretch: number | null;
-        }>;
-        if (!c || c.status === TARGET_REMOVED_STATUS || c.status === "draft") throw new TargetError("Target not found.");
-        const was = (c.next_ceo ?? c.ceo) + (c.next_stretch ?? c.stretch);
-        if (value === was) return;
-        const withMember = isWithMember(c.status);
-        if (withMember) {
-            // Back to the number in force = nothing waiting.
-            const same = value === c.ceo + c.stretch;
-            await tx.execute(sql`
-                UPDATE sales_targets
-                   SET next_ceo_target = ${same ? null : value}::numeric,
-                       next_stretch = ${same || c.stretch === 0 ? null : 0}::numeric, next_stretch_note = NULL,
-                       updated_by = ${actor.id}, updated_at = now()
-                 WHERE id = ${id}::uuid
-            `);
-        } else {
-            await tx.execute(sql`
-                UPDATE sales_targets
-                   SET ceo_target = ${value}::numeric, admin_addon = 0, stretch_note = NULL,
-                       updated_by = ${actor.id}, updated_at = now()
-                 WHERE id = ${id}::uuid
-            `);
-        }
-        await assertKycPair(tx, c.user_id, c.month);
-        await logVersions(
-            tx,
-            [{
-                target_id: id, version: c.version, event: "stretch", ceo_target: value, stretch: 0,
-                old_ceo_target: was, note: withMember ? "Waits for the next push" : null,
-            }],
-            actor,
-        );
-    });
-}
-
 // ── Workflow: CEO posts → Sales Head stretch + push → member accepts ────────
 
 const idList = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
@@ -952,7 +897,7 @@ async function labelsOf(ids: string[]): Promise<string> {
  * target the member already has waits for the Sales Head's push (postLands).
  * The Sales Head(s) get a bell and an email.
  */
-export async function postTargets(ids: string[], actor: Actor) {
+export async function postTargets(ids: string[], actor: Actor, opts: { notify?: boolean } = {}) {
     if (!has(TARGET_POST_ROLES, actor)) throw new TargetError("Only the CEO posts targets to the Sales Head.");
     if (!ids.length) return { changed: 0 };
     const rows = (await db.execute(sql`
@@ -988,25 +933,15 @@ export async function postTargets(ids: string[], actor: Actor) {
                 event: "posted" as const,
                 ceo_target: r.next_ceo ?? r.ceo,
                 stretch: r.stretch,
-                note: r.old_status === "draft" ? null : r.next_ceo != null ? "Revision — waits for the Sales Head's push" : "Revision",
+                note: r.old_status === "draft" || opts.notify === false ? null : r.next_ceo != null ? "Revision — waits for the Sales Head's push" : "Revision",
             })),
             actor,
         );
+        if (opts.notify === false) return { changed: rows.length };
         const groups = byPersonMonth(rows);
         const revisions = rows.filter((r) => r.old_status !== "draft").length;
         const names = await namesOf([actor.id, ...groups.map((g) => g.user_id)]);
-        const whoOf = (gs: typeof groups) =>
-            gs.map((g) => `${names.get(g.user_id)?.name ?? "a member"} (${plural(g.count, "target")})`).join(", ");
-        // Each Trontek manager hears about their own executives only; the Sales Head
-        // about iTarang's people only.
-        const contacts = await trontekContacts(groups.map((g) => g.user_id));
-        const itarang = groups.filter((g) => !contacts.has(g.user_id));
-        const who = whoOf(itarang.length ? itarang : groups);
-        const byManager = new Map<string, typeof groups>();
-        for (const g of groups) {
-            const m = contacts.get(g.user_id)?.managerUserId;
-            if (m) byManager.set(m, [...(byManager.get(m) ?? []), g]);
-        }
+        const who = peopleList(groups, names);
         await emit({
             type: "targets.review_requested",
             title: revisions === rows.length ? "Target changes posted to you" : "Targets posted to you",
@@ -1017,24 +952,45 @@ export async function postTargets(ids: string[], actor: Actor) {
             from: ADMIN_PARTY,
             emailSubject: `${monthName(groups[0].month)} targets posted — please review and push`,
             data: { ids: rows.map((r) => r.id) },
-            to: [
-                ...(itarang.length
-                    ? [{ audience: { kind: "roles" as const, roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(groups[0].month) }]
-                    : []),
-                ...[...byManager].map(([managerUserId, gs]) => ({
-                    audience: { kind: "user" as const, userId: managerUserId },
-                    as: ADMIN_PARTY,
-                    href: trontekHref(gs[0].month),
-                    message:
-                        `${names.get(actor.id)?.name ?? "The CEO"} sent ${monthName(gs[0].month)} targets for ${whoOf(gs)}. ` +
-                        `Change a number if you need to, then send them to your team.`,
-                    // The shared ids cover other teams' targets as well.
-                    data: { ids: rows.filter((r) => gs.some((g) => g.user_id === r.user_id)).map((r) => r.id) },
-                })),
-            ],
+            to: [{ audience: { kind: "roles", roles: ["sales_head"] }, as: ADMIN_PARTY, href: registerHref(groups[0].month) }],
         });
     }
     return { changed: rows.length };
+}
+
+/** "Asha (7 targets), Ravi (3 targets)" */
+const peopleList = (groups: ReturnType<typeof byPersonMonth>, names: Map<string, { name: string }>) =>
+    groups.map((g) => `${names.get(g.user_id)?.name ?? "a member"} (${plural(g.count, "target")})`).join(", ");
+
+/**
+ * Trontek only (23 Dec 2026; /api/trontek/targets is the one caller): management's
+ * targets go straight to the executive, accepted as they are sent; nobody reviews them
+ * in between. Also sends anything still waiting from when the sales manager sent them
+ * on, so calling it again finishes a send that stopped half way. Each sales manager
+ * gets a bell for their own executives, to view only.
+ */
+export async function postTrontekTargets(ids: string[], actor: Actor) {
+    await postTargets(ids, actor, { notify: false });
+    const { changed, groups } = await sendToMember(ids, actor, { autoAccept: true });
+    if (!groups.length) return { changed };
+    const names = await namesOf([actor.id, ...groups.map((g) => g.user_id)]);
+    const contacts = await trontekContacts(groups.map((g) => g.user_id));
+    const byManager = new Map<string, typeof groups>();
+    for (const g of groups) {
+        const m = contacts.get(g.user_id)?.managerUserId;
+        if (m) byManager.set(m, [...(byManager.get(m) ?? []), g]);
+    }
+    for (const [managerUserId, gs] of byManager) {
+        await emit({
+            type: "targets.sent",
+            title: `${monthName(gs[0].month)} targets sent to your team`,
+            message: `${names.get(actor.id)?.name ?? "Trontek management"} sent ${monthName(gs[0].month)} targets to ${peopleList(gs, names)}. You can view them on Targets.`,
+            from: ADMIN_PARTY,
+            data: { month: gs[0].month },
+            to: [{ audience: { kind: "user", userId: managerUserId }, as: ADMIN_PARTY, href: trontekHref(gs[0].month) }],
+        });
+    }
+    return { changed };
 }
 
 /** @deprecated the 14 Oct "Send to Sales Head" — postTargets (CEO only now). */
@@ -1054,8 +1010,11 @@ export const sendForReview = postTargets;
  * target is accepted as it is sent; the member has nothing to answer.
  */
 export async function sendToMember(ids: string[], actor: Actor, opts: { restartClock?: boolean; why?: string; autoAccept?: boolean } = {}) {
-    if (!has(TARGET_APPROVER_ROLES, actor)) throw new TargetError("Only the Sales Head or an admin pushes targets to the member.");
-    if (!ids.length) return { changed: 0 };
+    // autoAccept = Trontek, where management ("ceo") sends to the executive itself.
+    if (!has(opts.autoAccept ? TARGET_POST_ROLES : TARGET_APPROVER_ROLES, actor)) {
+        throw new TargetError("Only the Sales Head or an admin pushes targets to the member.");
+    }
+    if (!ids.length) return { changed: 0, groups: [] };
     const rows = (await db.execute(sql`
         WITH old AS (
             SELECT id, status AS old_status, ceo_target AS old_ceo, admin_addon AS old_stretch,
@@ -1118,7 +1077,7 @@ export async function sendToMember(ids: string[], actor: Actor, opts: { restartC
             to: [{ audience: { kind: "user", userId: g.user_id }, as: ADMIN_PARTY, href: performanceHrefFor(member?.role) }],
         });
     }
-    return { changed: rows.length };
+    return { changed: rows.length, groups };
 }
 
 /** @deprecated name kept for older callers — postTargets. */
