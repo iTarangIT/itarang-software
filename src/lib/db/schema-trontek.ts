@@ -213,3 +213,24 @@ export const partnerOperators = pgTable(
   },
   (t) => ({ memberIdx: index("partner_operators_member_idx").on(t.member_id) }),
 );
+
+/** E-413: incentive for a month's targets. Rows are never edited; the newest per executive and month is in force. */
+export const partnerTargetRewards = pgTable(
+  "partner_target_rewards",
+  {
+    id: uuid("id").defaultRandom().primaryKey().notNull(),
+    org_id: uuid("org_id").notNull().references(() => partnerOrgs.id),
+    executive_id: uuid("executive_id").notNull().references(() => partnerMembers.id),
+    /** First day of the month. */
+    month: date("month").notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    voucher_code: text("voucher_code"),
+    voucher_link: text("voucher_link"),
+    details: text("details"),
+    targets_met: integer("targets_met").notNull(),
+    targets_total: integer("targets_total").notNull(),
+    created_by: uuid("created_by"),
+    created_at: createdAt(),
+  },
+  (t) => ({ execMonthIdx: index("partner_target_rewards_exec_month_idx").on(t.executive_id, t.month, t.created_at) }),
+);

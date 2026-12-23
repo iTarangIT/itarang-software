@@ -196,6 +196,20 @@ describe.each(Object.keys(TARGET))("ID 90 — %s menu from the real role menu", 
     });
 });
 
+it.each(["ceo", "sales_head", "admin"])("%s: Targets holds iTarang's and Trontek's targets", (role) => {
+    const out = applyNavLayout(NAV_LAYOUTS[role], sourceOf(role));
+    const node = out.flatMap((g) => g.items).find((i) => i.label === "Targets");
+    expect(node?.children?.map((c) => [c.label, c.href])).toEqual([
+        ["iTarang targets", "/admin/targets"],
+        ["Trontek targets", "/trontek/targets"],
+    ]);
+    expect(menuHrefs(out).filter((h) => h === "/trontek/targets")).toHaveLength(1);
+    // The team and performance pages sit in Settings; the automatic incentives page is off (23 Dec).
+    const settings = out.find((g) => g.section === "SETTINGS")!.items.map((i) => i.href);
+    expect(settings).toEqual(expect.arrayContaining(["/admin/trontek", "/trontek/performance"]));
+    expect(menuHrefs(out)).not.toContain("/trontek/incentives");
+});
+
 describe("ID 90 — CEO menu shape", () => {
     const out = applyNavLayout(NAV_LAYOUTS.ceo, sourceOf("ceo"));
     it("has no MORE group, and news / settings stay reachable", () => {

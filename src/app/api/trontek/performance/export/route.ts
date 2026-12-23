@@ -4,8 +4,9 @@ import { requireRole } from "@/lib/auth-utils";
 import { errorResponse, withErrorHandler } from "@/lib/api-utils";
 import { parseIsoDay } from "@/lib/digests/window";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
+import { AUTO_INCENTIVES } from "@/lib/trontek/incentiveRules";
 import { trontekPerformance } from "@/lib/trontek/performance";
-import { performanceCsv } from "@/lib/trontek/performanceRollup";
+import { MONEY, performanceCsv } from "@/lib/trontek/performanceRollup";
 import { trontekScopeFor } from "@/lib/trontek/scope";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export const GET = withErrorHandler(async (req: Request) => {
   const url = new URL(req.url);
   const from = parseIsoDay(url.searchParams.get("from"));
   const to = parseIsoDay(url.searchParams.get("to"));
-  const csv = performanceCsv(await trontekPerformance(scope, from, to));
+  const csv = performanceCsv(await trontekPerformance(scope, from, to), AUTO_INCENTIVES ? MONEY : []);
   const name = `trontek-performance${from ? `-from-${from}` : ""}${to ? `-to-${to}` : ""}.csv`;
   return new Response(csv, {
     headers: {

@@ -4,9 +4,11 @@
  * team; iTarang's Sales Head, CEO and admin also record vouchers and adjustments,
  * and Trontek management records vouchers (22 Dec 2026).
  */
+import { redirect } from "next/navigation";
+
 import { requireRole } from "@/lib/auth-utils";
 import { TRONTEK_PAGE_ROLES } from "@/lib/trontek/accessRules";
-import { INCENTIVE_RELEASE_ROLES } from "@/lib/trontek/incentiveRules";
+import { AUTO_INCENTIVES, INCENTIVE_RELEASE_ROLES } from "@/lib/trontek/incentiveRules";
 import { incentiveSummary, listSlabs } from "@/lib/trontek/incentives";
 import { trontekScopeFor } from "@/lib/trontek/scope";
 import { TRONTEK_ADMIN_ROLES } from "@/lib/trontek/team";
@@ -18,6 +20,7 @@ export const metadata = { title: "Trontek incentives" };
 
 export default async function TrontekIncentivesPage() {
   const user = await requireRole([...TRONTEK_PAGE_ROLES]);
+  if (!AUTO_INCENTIVES) redirect("/trontek/targets/report");
   const scope = await trontekScopeFor(user);
   const summary = scope ? await incentiveSummary(scope) : null;
   const slabs = scope ? await listSlabs() : [];

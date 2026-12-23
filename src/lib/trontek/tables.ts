@@ -39,3 +39,6 @@ export const hasTrontekDirect = probe(["partner_leads", "partner_applications"])
 
 /** E-411. */
 export const hasTrontekWhatsapp = probe(["partner_operators", "partner_applications"]);
+
+/** E-413. */
+export const hasTargetRewards = probe(["partner_target_rewards", "partner_members"]);
