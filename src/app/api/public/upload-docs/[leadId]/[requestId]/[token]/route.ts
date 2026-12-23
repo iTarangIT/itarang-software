@@ -7,6 +7,8 @@ import { isS3Backend, putObject, filesProxyPath } from '@/lib/storage/s3';
 import { recomputeWrapperStatus } from '@/lib/nbfc/doc-requests';
 import { notifyAdminsOfUpload } from '@/lib/nbfc/doc-request-notify';
 import { stampUploader } from '@/lib/storage/uploaderStamp';
+import { acceptsTypedAnswer, askedFor } from '@/lib/kyc/typed-answer';
+import { saveTypedAnswer } from '@/lib/kyc/save-typed-answer';
 
 const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -19,6 +21,8 @@ export const GET = withErrorHandler(async (req: Request, { params }: { params: P
     const [docRequest] = await db.select({
         id: otherDocumentRequests.id,
         doc_label: otherDocumentRequests.doc_label,
+        doc_key: otherDocumentRequests.doc_key,
+        reason: otherDocumentRequests.rejection_reason,
         doc_for: otherDocumentRequests.doc_for,
         upload_status: otherDocumentRequests.upload_status,
         upload_token: otherDocumentRequests.upload_token,
@@ -39,6 +43,8 @@ export const GET = withErrorHandler(async (req: Request, { params }: { params: P
     return successResponse({
         doc_label: docRequest.doc_label,
         doc_for: docRequest.doc_for,
+        asked_for: askedFor(docRequest.reason),
+        accepts_text: acceptsTypedAnswer(docRequest),
         upload_status: docRequest.upload_status,
         already_uploaded: docRequest.upload_status === 'uploaded',
     });
@@ -71,14 +77,21 @@ export const POST = withErrorHandler(async (req: Request, { params }: { params: 
 
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
-    if (!file) return errorResponse('No file provided', 400);
+    const text = formData.get('text');
+    const typed = !file && typeof text === 'string' ? await saveTypedAnswer(leadId, docRequest, text) : null;
+    if (typed && !typed.ok) return errorResponse(typed.problem, 400);
+    if (!file && !typed) return errorResponse('No file provided', 400);
 
-    const ext = file.name.split('.').pop() ?? 'jpg';
+    const ext = file?.name.split('.').pop() ?? 'jpg';
     const path = `public-uploads/${leadId}/${requestId}-${Date.now()}.${ext}`;
 
     let publicUrl: string;
 
-    if (isS3Backend) {
+    if (typed?.ok) {
+        publicUrl = typed.file_url;
+    } else if (!file) {
+        return errorResponse('No file provided', 400);
+    } else if (isS3Backend) {
         const buffer = Buffer.from(await file.arrayBuffer());
         await putObject('private-documents', path, buffer, file.type);
         publicUrl = filesProxyPath('private-documents', path);
@@ -97,6 +110,7 @@ export const POST = withErrorHandler(async (req: Request, { params }: { params: 
 
     await db.update(otherDocumentRequests).set({
         file_url: publicUrl,
+        ...(typed?.ok ? { description: typed.description } : {}),
         upload_status: 'uploaded',
         uploaded_at: new Date(),
     }).where(eq(otherDocumentRequests.id, requestId));

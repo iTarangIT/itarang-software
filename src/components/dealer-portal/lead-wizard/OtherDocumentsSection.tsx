@@ -7,6 +7,7 @@ import {
 import { SectionCard } from './shared';
 import { onFreshFileClick } from '@/lib/storage/freshFileLink';
 import { InfoTip } from '@/components/ui/info-tip';
+import { TypedAnswerForm } from '@/components/kyc/TypedAnswerForm';
 
 export type RequestedDoc = {
     id: string;
@@ -17,6 +18,9 @@ export type RequestedDoc = {
     file_url: string | null;
     /** ID 166 item 12: false when this dealer may not open the file. */
     file_viewable?: boolean;
+    /** The item can be answered by typing (references, other details). */
+    accepts_text?: boolean;
+    typed_answer?: string | null;
     upload_status: 'not_uploaded' | 'uploaded' | 'rejected' | 'verified' | string;
     rejection_reason: string | null;
     uploaded_at: string | null;
@@ -70,12 +74,14 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function DocCard({
-    doc, uploading, onUpload,
+    doc, uploading, onUpload, onText,
 }: {
     doc: RequestedDoc;
     uploading: boolean;
     onUpload: (file: File) => void;
+    onText: (text: string) => void;
 }) {
+    const [typing, setTyping] = useState(false);
     const status = doc.upload_status;
     const borderClass =
         status === 'verified' ? 'border-emerald-200 bg-emerald-50/40'
@@ -111,6 +117,10 @@ function DocCard({
                 </div>
             )}
 
+            {doc.typed_answer && (
+                <p className="mb-2 whitespace-pre-wrap break-words text-xs text-gray-800">{doc.typed_answer}</p>
+            )}
+
             {doc.uploaded_at && (
                 <p className="text-[11px] text-gray-500 mb-2">
                     Uploaded: {fmtUploadedAt(doc.uploaded_at)}
@@ -129,6 +139,15 @@ function DocCard({
                         <Eye className="w-3 h-3" /> View
                     </a>
                 )}
+                {canUpload && doc.accepts_text && (
+                    <button
+                        type="button"
+                        onClick={() => setTyping(v => !v)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#0047AB] text-[#0047AB] rounded-lg text-[11px] font-bold hover:bg-blue-50"
+                    >
+                        {typing ? 'Close' : 'Type details'}
+                    </button>
+                )}
                 {canUpload && (
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0047AB] text-white rounded-lg text-[11px] font-bold hover:bg-[#003580] cursor-pointer">
                         {uploading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
@@ -142,6 +161,12 @@ function DocCard({
                     </label>
                 )}
             </div>
+
+            {typing && canUpload && (
+                <div className="mt-3">
+                    <TypedAnswerForm docLabel={doc.doc_label} busy={uploading} onSubmit={onText} />
+                </div>
+            )}
         </div>
     );
 }
@@ -195,12 +220,15 @@ export default function OtherDocumentsSection({ leadId, docFor, onChanged, scope
     const handleUpload = async (requestId: string, file: File) => {
         const validationErr = validateFile(file);
         if (validationErr) { setError(validationErr); return; }
+        await send(requestId, 'file', file);
+    };
 
+    const send = async (requestId: string, field: 'file' | 'text', value: File | string) => {
         setError(null);
         setUploadingMap(prev => ({ ...prev, [requestId]: true }));
         try {
             const formData = new FormData();
-            formData.append('file', file);
+            formData.append(field, value);
             formData.append('requestId', requestId);
             const res = await fetch(`/api/kyc/${leadId}/requested-docs`, { method: 'POST', body: formData });
             const data = await res.json();
@@ -322,10 +350,12 @@ export default function OtherDocumentsSection({ leadId, docFor, onChanged, scope
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     {docs.map(doc => (
                         <DocCard
-                            key={doc.id}
+                            // A new answer closes the typing box.
+                            key={`${doc.id}:${doc.uploaded_at}`}
                             doc={doc}
                             uploading={!!uploadingMap[doc.id]}
                             onUpload={file => handleUpload(doc.id, file)}
+                            onText={text => send(doc.id, 'text', text)}
                         />
                     ))}
                 </div>

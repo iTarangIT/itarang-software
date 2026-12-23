@@ -18,7 +18,7 @@ export type TrontekTargetAccess = {
   actor: { id: string; role: TargetSeat };
   /** Executives in the caller's scope, switched off or not (their past targets still show). */
   executiveIds: Set<string>;
-  /** Of those, the active ones with a login: only they can see and accept a target. */
+  /** Of those, the active ones with a login: only they can see a target. */
   people: TargetPerson[];
   /** Active executives with no login yet, by name. */
   withoutLogin: string[];
@@ -78,30 +78,6 @@ async function targetOwners(list: string[]): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.id, r.user_id]));
 }
 
-/** Only the executive's own manager can send a target on, so one must exist before management sends it. */
-export async function requireManagers(access: TrontekTargetAccess, executiveIds: string[]): Promise<void> {
-  const contacts = await trontekTargetContacts(executiveIds);
-  const without = executiveIds.filter((id) => !contacts.get(id)?.managerUserId);
-  if (!without.length) return;
-  const names = access.people.filter((p) => without.includes(p.user_id)).map((p) => p.name ?? "a sales executive");
-  throw new TeamError(
-    `No sales manager with an active login for ${names.join(", ") || "this sales executive"}, so nobody could send the targets on. Set their manager on My team first.`,
-    409,
-  );
-}
-
-/** What management last sent for each target, before any change by the manager. */
-export async function managementNumbers(ids: string[]): Promise<Record<string, number>> {
-  if (!ids.length) return {};
-  const rows = (await db.execute(sql`
-    SELECT DISTINCT ON (target_id) target_id::text AS id, ceo_target::float8 AS n
-      FROM sales_target_versions
-     WHERE event = 'posted' AND ceo_target IS NOT NULL
-       AND target_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})
-     ORDER BY target_id, changed_at DESC`)) as unknown as Array<{ id: string; n: number }>;
-  return Object.fromEntries(rows.map((r) => [r.id, Number(r.n)]));
-}
-
 /** Every Trontek executive's user id: their targets are kept out of iTarang's own register. */
 export async function trontekExecutiveIds(): Promise<Set<string>> {
   if (!(await hasTrontekTables())) return new Set();
@@ -118,7 +94,7 @@ export async function touchesTrontek(ids: string[], userId: string | null): Prom
   return [...(await targetOwners(ids)).values()].some((o) => executives.has(o));
 }
 
-/** Adding a target: only an active executive in scope who can sign in to accept it. */
+/** Adding a target: only an active executive in scope who can sign in to see it. */
 export function requirePersonInScope(access: TrontekTargetAccess, userId: string): void {
   if (access.people.some((p) => p.user_id === userId)) return;
   throw new TeamError(

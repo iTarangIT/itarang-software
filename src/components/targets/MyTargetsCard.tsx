@@ -110,7 +110,7 @@ export function MyTargetsCard() {
                     <h3 className="text-sm font-semibold text-ink">My targets</h3>
                     <p className="text-[11px] text-ink-muted">
                         {ctx?.working_days_elapsed} of {ctx?.working_days_total} working days of this month gone (the month
-                        counts from the 1st). Target to date is your target spread over the working days so far.
+                        counts from the 1st).{data?.trontek ? "" : " Target to date is your target spread over the working days so far."}
                         {ctx?.actuals_up_to ? ` Actuals up to ${ctx.actuals_up_to}.` : ""}
                     </p>
                 </div>
@@ -205,7 +205,7 @@ export function MyTargetsCard() {
                 </p>
             )}
 
-            {rows.length > 0 && <TargetsTable title="This month" rows={rows} ctx={ctx} progress onSaveActual={data?.trontek ? undefined : saveActual} />}
+            {rows.length > 0 && <TargetsTable title="This month" rows={rows} ctx={ctx} progress hideToDate={data?.trontek} onSaveActual={data?.trontek ? undefined : saveActual} />}
             {nextRows.length > 0 && data?.next && (
                 <TargetsTable title={`Next month — ${monthLabel(data.next.month)}`} rows={nextRows} ctx={null} progress={false} />
             )}
@@ -218,12 +218,14 @@ function TargetsTable({
     rows,
     ctx,
     progress,
+    hideToDate,
     onSaveActual,
 }: {
     title: string;
     rows: TargetRow[];
     ctx: Ctx | null | undefined;
     progress: boolean;
+    hideToDate?: boolean;
     onSaveActual?: (r: TargetRow, raw: string) => void;
 }) {
     return (
@@ -235,7 +237,7 @@ function TargetsTable({
                         <th className="px-3 py-2 text-left font-semibold">Metric</th>
                         <th className="px-3 py-2 text-right font-semibold">Target</th>
                         {progress &&
-                            progressHeaders(ctx).map((h) => (
+                            progressHeaders(ctx, hideToDate).map((h) => (
                                 <th key={h} className="px-3 py-2 text-right font-semibold">{h}</th>
                             ))}
                     </tr>
@@ -272,6 +274,7 @@ function TargetsTable({
                             </td>
                             {progress && (
                                 <TargetProgressCells
+                                    hideToDate={hideToDate}
                                     metric={r.metric}
                                     p={r.progress}
                                     unit={r.unit}

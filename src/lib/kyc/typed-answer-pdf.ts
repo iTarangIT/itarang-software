@@ -13,9 +13,11 @@ export async function renderTypedAnswerPdf(opts: {
   docLabel: string;
   reference: string;
   text: string;
+  /** Where it was typed. */
+  on?: "WhatsApp" | "the web";
 }): Promise<Buffer> {
   const { docLabel, reference, text } = opts;
-  const note = "Typed on WhatsApp by the person who submitted this file.";
+  const note = `Typed on ${opts.on ?? "WhatsApp"} by the person who submitted this file.`;
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
 
   if (/^[\x20-\x7E\n]*$/.test(`${docLabel}${reference}${text}`) && lines.length <= 20) {

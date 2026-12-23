@@ -1,23 +1,21 @@
 /**
  * Targets for Trontek sales executives (23 Dec 2026). Pure: who may do what.
  *
- *   trontek_management  sets each executive's monthly targets, sends them to the
- *                       executive's manager, removes them
- *   trontek_manager     own team only: changes a number (up or down) or leaves it,
- *                       then sends the targets to the executive
+ *   trontek_management  sets each executive's monthly targets, sends them straight to
+ *                       the executive, changes and removes them
+ *   trontek_manager     own team only, view only: told when targets are sent
  *   the executive       sees them on their ASM login, accepted as they are sent;
  *                       never accepts, asks for a correction, edits or deletes
  *   iTarang's CEO, Sales Head and admin   view only
  *
  * Storage and versions are iTarang's (src/lib/targets/service.ts), where management
- * sits in the "ceo" seat and the manager in the "sales_head" seat. "viewer" has no
- * rights in the service at all.
+ * sits in the "ceo" seat. "viewer" has no rights in the service at all.
  */
-export type TargetSeat = "ceo" | "sales_head" | "viewer";
+export type TargetSeat = "ceo" | "viewer";
 
 const SEATS: Record<string, TargetSeat> = {
   trontek_management: "ceo",
-  trontek_manager: "sales_head",
+  trontek_manager: "viewer",
   ceo: "viewer",
   sales_head: "viewer",
   admin: "viewer",
@@ -30,7 +28,6 @@ export function targetSeat(role: string | null | undefined): TargetSeat | null {
 
 const ACTIONS: Record<TargetSeat, readonly string[]> = {
   ceo: ["add_person", "add_metric", "update", "post", "remove", "set_actual"],
-  sales_head: ["revise", "send_to_member", "set_actual"],
   viewer: [],
 };
 
@@ -39,7 +36,7 @@ export function mayRunTargetAction(seat: TargetSeat, action: string): boolean {
   return ACTIONS[seat].includes(action);
 }
 
-/** What the screen offers; same shape as targetCan() plus `revise`. */
+/** What the screen offers; same shape as targetCan(). */
 export function trontekTargetCan(seat: TargetSeat) {
   const may = (a: string) => mayRunTargetAction(seat, a);
   return {
@@ -53,7 +50,6 @@ export function trontekTargetCan(seat: TargetSeat) {
     enter_progress: may("set_actual"),
     post: may("post"),
     send_to_member: may("send_to_member"),
-    revise: may("revise"),
   };
 }
 

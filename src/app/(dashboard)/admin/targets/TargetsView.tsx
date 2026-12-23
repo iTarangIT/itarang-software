@@ -44,12 +44,8 @@ type Data = {
     people: Array<{ user_id: string; name: string | null; role: string | null }>;
     /** Trontek page: executives who cannot be given targets yet. */
     without_login?: string[];
-    /** Trontek page: what management sent per target id, before the manager changed it. */
-    management?: Record<string, number>;
     can: {
         add_person: boolean;
-        /** Trontek page: the manager types a new number, up or down. */
-        revise?: boolean;
         set_ceo_target: boolean;
         set_stretch?: boolean;
         approve: boolean;
@@ -87,15 +83,16 @@ const EVENT_LABEL: Record<string, string> = {
 
 /**
  * What the screen calls each step. On the Trontek page (/trontek/targets) management
- * sets the targets, the executive's manager may change them and sends them on, and
- * iTarang only views (src/lib/trontek/targetRules.ts).
+ * sets the targets and sends them straight to the executive; the executive's manager
+ * and iTarang only view (src/lib/trontek/targetRules.ts).
  */
 export type TargetWords = {
     base: string;
-    added: string;
+    /** The Sales Head's own column; null = there is none (Trontek). */
+    added: string | null;
     addedHint: string;
     /** "Post 5 to Sales Head" */
-    postTo: string;
+    post: (n: number, name?: string) => string;
     /** Toast after posting. */
     posted: string;
     /** The button that sends targets to the member. */
@@ -113,7 +110,7 @@ const ITARANG_WORDS: TargetWords = {
     base: "CEO target",
     added: "Stretch (Sales Head)",
     addedHint: "Added on top of the CEO target; never reduces it",
-    postTo: "Sales Head",
+    post: (n) => `Post ${n} to Sales Head`,
     posted: "Posted to the Sales Head",
     push: "Approve & push",
     fix: "Change the stretch, then push again.",
@@ -125,18 +122,18 @@ const ITARANG_WORDS: TargetWords = {
 
 const TRONTEK_WORDS: TargetWords = {
     base: "Set by Trontek management",
-    added: "Sales manager's number",
-    addedHint: "The sales manager can raise or lower the number, or leave it as it is",
-    postTo: "sales manager",
-    posted: "Sent to the sales manager",
+    added: null,
+    addedHint: "",
+    post: (n, name) => `Send ${n} to ${name ?? "the team"}`,
+    posted: "Sent. The sales manager can see them too",
     push: "Send",
-    fix: "The sales manager can change the number, then send it again.",
+    fix: "Trontek management can change the number, then send it again.",
     reviewer: "Their sales manager",
     empty: "Trontek management has not sent any targets for this month yet.",
-    status: { draft: "Draft (not sent yet)", pending_approval: "With the sales manager", accepted: "Sent — accepted automatically" },
+    status: { draft: "Draft (not sent yet)", pending_approval: "Not sent yet", accepted: "Sent — accepted automatically" },
     events: {
         ceo_draft: "Draft (not sent)",
-        posted: "Sent to the sales manager",
+        posted: "Sent by Trontek management",
         stretch: "Changed by the sales manager",
         pushed: "Sent to the sales executive",
     },
@@ -171,6 +168,8 @@ const fmtWhen = (iso: string | null) =>
 
 /** What the CEO's Post would move: never-posted drafts and draft revisions. */
 const toPost = (rows: TargetRow[]) => rows.filter((r) => r.status === "draft" || r.draft_ceo_target != null).map((r) => r.id);
+/** Trontek management sends straight to the executive, so anything still waiting goes too. */
+const toSend = (rows: TargetRow[]) => [...new Set([...toPost(rows), ...toPush(rows)])];
 /** What the Sales Head's push would send: posted and waiting. */
 const toPush = (rows: TargetRow[]) => rows.filter((r) => r.waiting_push).map((r) => r.id);
 
@@ -224,7 +223,7 @@ export function TargetsView({ trontek = false }: { trontek?: boolean }) {
 
     const can = data?.can;
     const all = data?.rows ?? [];
-    const postIds = toPost(all);
+    const postIds = trontek ? toSend(all) : toPost(all);
     const pushIds = toPush(all);
     const alreadyIn = new Set(all.map((r) => r.user_id));
 
@@ -293,7 +292,7 @@ export function TargetsView({ trontek = false }: { trontek?: boolean }) {
                             onClick={() => run(() => post({ action: "post", ids: postIds }), words.posted)}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white"
                         >
-                            <Send className="h-3.5 w-3.5" /> Post {postIds.length} to {words.postTo}
+                            <Send className="h-3.5 w-3.5" /> {words.post(postIds.length)}
                         </button>
                     )}
                     {can?.send_to_member && pushIds.length > 0 && (
@@ -337,7 +336,7 @@ export function TargetsView({ trontek = false }: { trontek?: boolean }) {
                     words={words}
                     month={month}
                     can={can}
-                    management={trontek ? (data?.management ?? {}) : undefined}
+                    trontek={trontek}
                     ctx={data?.context}
                     busy={busy}
                     run={run}
@@ -353,7 +352,7 @@ function PersonCard({
     words,
     month,
     can,
-    management,
+    trontek,
     ctx,
     busy,
     run,
@@ -363,8 +362,7 @@ function PersonCard({
     words: TargetWords;
     month: string;
     can: Data["can"] | undefined;
-    /** Set on the Trontek page only. */
-    management?: Record<string, number>;
+    trontek: boolean;
     ctx: Data["context"] | undefined;
     busy: boolean;
     run: (fn: () => Promise<unknown>, ok: string) => Promise<void>;
@@ -376,7 +374,7 @@ function PersonCard({
     const noData = rows.some((r) => r.progress?.not_measured_reason === NOT_MEASURED.no_data);
     const rejected = rows.filter((r) => r.status === "rejected");
     const corrections = rows.filter((r) => r.correction_open);
-    const postIds = toPost(rows);
+    const postIds = trontek ? toSend(rows) : toPost(rows);
     const pushIds = toPush(rows);
     const [showHistory, setShowHistory] = useState(false);
 
@@ -408,7 +406,7 @@ function PersonCard({
             setLabel("");
             setUnit("");
             setTarget("");
-        }, isCeoAdder ? "Metric added as a draft — post it to send it on" : "Metric added — push it to send it to the member");
+        }, isCeoAdder ? `Metric added as a draft — ${trontek ? "send" : "post"} it to send it on` : "Metric added — push it to send it to the member");
 
     const saveActual = (r: TargetRow, raw: string) => {
         const v = raw.trim() === "" ? null : Number(raw);
@@ -421,23 +419,12 @@ function PersonCard({
         if (raw.trim() === "" || n === baseShown(r)) return;
         run(
             () => post({ action: "update", id: r.id, ceo_target: n }),
-            r.status === "draft" ? "Saved" : "Saved as a draft revision — post it to send it on",
+            r.status === "draft" ? "Saved" : trontek ? `Saved — ${name} sees it when you send it` : "Saved as a draft revision — post it to send it on",
         );
     };
 
-    /** The first number column: on the Trontek page, management's own number even after the manager changed it. */
-    const baseShown = (r: TargetRow) => r.draft_ceo_target ?? management?.[r.id] ?? r.next_ceo_target ?? r.ceo_target;
-    /** Trontek page: the number the manager has, sent or about to be. */
-    const managerNumber = (r: TargetRow) => (r.next_ceo_target ?? r.ceo_target) + (r.next_stretch ?? r.stretch);
-
-    const saveRevised = (r: TargetRow, raw: string) => {
-        const n = Number(raw);
-        if (raw.trim() === "" || n === managerNumber(r)) return;
-        run(
-            () => post({ action: "revise", id: r.id, value: n }),
-            r.status === "pending_approval" ? "Saved" : `Saved — ${name} sees it when you send it`,
-        );
-    };
+    /** The first number column: the newest number, sent or not. */
+    const baseShown = (r: TargetRow) => r.draft_ceo_target ?? r.next_ceo_target ?? r.ceo_target;
 
     const saveStretch = (r: TargetRow, raw: string, note: string | null) => {
         const n = raw.trim() === "" ? 0 : Number(raw);
@@ -477,7 +464,7 @@ function PersonCard({
                             onClick={() => run(() => post({ action: "post", ids: postIds }), `${name}: ${words.posted}`)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium"
                         >
-                            <Send className="h-3 w-3" /> Post {postIds.length} to {words.postTo}
+                            <Send className="h-3 w-3" /> {words.post(postIds.length, name)}
                         </button>
                     )}
                     {can?.send_to_member && pushIds.length > 0 && (
@@ -519,17 +506,19 @@ function PersonCard({
             {showHistory && <HistoryPanel api={api} words={words} month={month} userId={first.user_id} />}
 
             <div className="overflow-x-auto border-t border-border">
-                <table className="w-full min-w-[1250px] text-sm">
+                <table className={`w-full text-sm ${trontek ? "min-w-[980px]" : "min-w-[1250px]"}`}>
                     <thead className="bg-bg/60 text-[11px] uppercase tracking-wide text-ink-muted">
                         <tr>
                             <th className="px-3 py-2 text-left font-semibold">Metric</th>
                             <th className="px-3 py-2 text-right font-semibold">{words.base}</th>
-                            <th className="px-3 py-2 text-right font-semibold" title={words.addedHint}>
-                                {words.added}
-                            </th>
+                            {words.added && (
+                                <th className="px-3 py-2 text-right font-semibold" title={words.addedHint}>
+                                    {words.added}
+                                </th>
+                            )}
                             <th className="px-3 py-2 text-right font-semibold">Final target</th>
                             <th className="px-3 py-2 text-left font-semibold">Status</th>
-                            {progressHeaders(ctx).map((h) => (
+                            {progressHeaders(ctx, trontek).map((h) => (
                                 <th key={h} className="px-3 py-2 text-right font-semibold">{h}</th>
                             ))}
                         </tr>
@@ -583,33 +572,17 @@ function PersonCard({
                                     )}
                                     {r.draft_ceo_target != null && (
                                         <span className="block text-[10px] font-semibold text-amber-700">
-                                            Draft revision — not posted. In force: {fmtTarget(r.metric, r.ceo_target, r.unit)}
+                                            {trontek ? "Not sent yet." : "Draft revision — not posted."} In force: {fmtTarget(r.metric, r.ceo_target, r.unit)}
                                         </span>
                                     )}
-                                    {!management && r.next_ceo_target != null && (
+                                    {r.next_ceo_target != null && (
                                         <span className="block text-[10px] text-sky-700">
-                                            Posted change — waits for the push. In force: {fmtTarget(r.metric, r.ceo_target, r.unit)}
+                                            {trontek ? "Not sent yet." : "Posted change — waits for the push."} In force: {fmtTarget(r.metric, r.ceo_target, r.unit)}
                                         </span>
                                     )}
                                 </td>
-                                <td className="px-3 py-2 text-right">
-                                    {management ? (
-                                        r.status === "draft" ? (
-                                            "—"
-                                        ) : can?.revise ? (
-                                            <input
-                                                key={`${r.id}:m:${managerNumber(r)}`}
-                                                type="number"
-                                                min={0}
-                                                defaultValue={managerNumber(r)}
-                                                onBlur={(e) => saveRevised(r, e.target.value)}
-                                                aria-label={`${words.added}: ${r.metric_label} for ${name}`}
-                                                className="w-24 rounded border border-border px-2 py-1 text-right tabular-nums"
-                                            />
-                                        ) : (
-                                            <span className="tabular-nums">{fmtTarget(r.metric, managerNumber(r), r.unit)}</span>
-                                        )
-                                    ) : can?.set_stretch && r.status !== "draft" ? (
+                                {words.added && <td className="px-3 py-2 text-right">
+                                    {can?.set_stretch && r.status !== "draft" ? (
                                         <StretchCell row={r} busy={busy} onSave={saveStretch} />
                                     ) : (
                                         <span className="tabular-nums">
@@ -621,20 +594,15 @@ function PersonCard({
                                             )}
                                         </span>
                                     )}
-                                    {management && (r.next_ceo_target != null || r.next_stretch != null) && (
-                                        <span className="block text-[10px] text-sky-700">
-                                            Not sent yet. {name} still has {fmtTarget(r.metric, r.final_target, r.unit)}
-                                        </span>
-                                    )}
-                                    {!management && r.next_stretch != null && (
+                                    {r.next_stretch != null && (
                                         <span className="block text-[10px] text-sky-700">
                                             Waits for the push. In force: + {fmtTarget(r.metric, r.stretch, r.unit)}
                                         </span>
                                     )}
-                                </td>
+                                </td>}
                                 <td className="px-3 py-2 text-right tabular-nums">
                                     <span className="font-semibold">{fmtTargetPer(r.metric, r.final_target, r.unit, r.kind)}</span>
-                                    {!management && (
+                                    {!trontek && (
                                         <span className="block text-[10px] font-normal text-ink-muted">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit, r.set_by)}</span>
                                     )}
                                     {r.version > 0 && <span className="block text-[10px] font-normal text-ink-muted">version {r.version}</span>}
@@ -659,6 +627,7 @@ function PersonCard({
                                     {r.correction_open && <span className="block text-[10px] font-semibold text-amber-700">Correction asked</span>}
                                 </td>
                                 <TargetProgressCells
+                                    hideToDate={trontek}
                                     metric={r.metric}
                                     p={r.progress}
                                     hideReason={NOT_MEASURED.no_data}

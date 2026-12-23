@@ -138,7 +138,7 @@ describe("ID 90 — shared Admin / Sales Head menu", () => {
 // Built from sidebar.tsx's own role menus (assembleRoleMenu), so a page added
 // there is checked here without anyone restating it.
 
-import { assembleRoleMenu } from "@/components/layout/sidebar";
+import { assembleRoleMenu, trontekAsmMenu } from "@/components/layout/sidebar";
 import { defaultMenuLines, groupStartsOpen, menuHrefs } from "@/components/layout/SidebarRedesign";
 
 type AnyItem = { id: string; label: string; href: string; children?: AnyItem[] };
@@ -208,6 +208,17 @@ it.each(["ceo", "sales_head", "admin"])("%s: Targets holds iTarang's and Trontek
     const settings = out.find((g) => g.section === "SETTINGS")!.items.map((i) => i.href);
     expect(settings).toEqual(expect.arrayContaining(["/admin/trontek", "/trontek/performance"]));
     expect(menuHrefs(out)).not.toContain("/trontek/incentives");
+});
+
+it("a Trontek ASM has My incentives and no Ecofy; iTarang's ASM menu is unchanged", () => {
+    const pages = (own?: unknown[]) => reachable(assembleRoleMenu("asm", own as never) as Array<{ items: AnyItem[] }>, []);
+    const itarang = pages();
+    const trontek = pages(trontekAsmMenu());
+    expect(itarang).toContain("/asm/ecofy-leads");
+    expect(itarang).not.toContain("/asm/incentives");
+    expect(trontek.filter((h) => h.includes("ecofy"))).toEqual([]);
+    expect(trontek.filter((h) => h !== "/asm/incentives")).toEqual(itarang.filter((h) => !h.includes("ecofy")));
+    expect(trontek).toContain("/asm/incentives");
 });
 
 describe("ID 90 — CEO menu shape", () => {

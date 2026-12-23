@@ -65,8 +65,8 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
 9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
    Finance" / "Submit to Trontek" wording, no Trontek KYC automation.** All removed on 22 Dec.
 10. **Targets** (user, 23 Dec 2026; `/trontek/targets`, table `sales_targets`,
-   `targetRules.ts`): Trontek management sets them and sends them to the executive's Trontek
-   manager, who may raise or lower a number (`reviseTarget`) and sends them to the executive.
+   `targetRules.ts`): Trontek management sets them and sends them straight to the executive
+   (`postTrontekTargets`); the executive's manager is told and only views (user, later on 23 Dec).
    Sending accepts them (`autoAccept`): the executive needs a login and only views them on
    `/asm/performance` (no accept, no correction request, no edit).
    iTarang's CEO, Sales Head and admin **view only**; Trontek executives are left out of
