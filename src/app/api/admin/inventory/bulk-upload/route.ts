@@ -4,7 +4,6 @@ import {
   inventory,
   inventoryUploadReports,
   paraphernaliaStock,
-  products,
   users,
 } from "@/lib/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -20,6 +19,8 @@ import {
 import { ASSET_TYPES, AssetType } from "@/lib/inventory/csv-templates";
 import { formatZodErrors, getRowSchema, normalizeLegacyKeys } from "@/lib/inventory/validation";
 import { inventoryPriceFields } from "@/lib/inventory/pricing";
+import { loadProductLinks } from "@/lib/inventory/productLink";
+import { unlinkedWarnings } from "@/lib/inventory/productLinkRules";
 import { inventorySerialKey, stockSerial } from "@/lib/inventory/serial";
 import { notifyInventoryAssigned } from "@/lib/notifications";
 import { logInventoryEvent } from "@/lib/inventory/events";
@@ -198,15 +199,8 @@ export const POST = withErrorHandler(async (req: Request) => {
       ? await loadProductMasterBatch("paraphernalia", masterKeys)
       : new Map<string, ParaphernaliaMaster>();
 
-  // Legacy products lookup (preserved for back-compat with consumers that
-  // filter by inventory.product_id).
-  const productRows = await safeInArrayQuery(masterKeys, (arr) =>
-    db
-      .select({ id: products.id, name: products.name, sku: products.sku })
-      .from(products)
-      .where(inArray(products.sku, arr)),
-  );
-  const productBySku = new Map(productRows.map((p) => [p.sku.toLowerCase(), p]));
+  // The product link that lead → product selection filters on (productLinkRules.ts).
+  const productFor = await loadProductLinks(assetType, masterKeys);
 
   // ── Invoice consistency + per-asset-type uniqueness ──────────────────────
   // A file may carry several invoice_numbers. Battery/charger: rows sharing an
@@ -456,7 +450,7 @@ export const POST = withErrorHandler(async (req: Request) => {
       }
     }
 
-    const productId = productBySku.get(lookup)?.id ?? null;
+    const productId = productFor(masterKey)?.id ?? null;
 
     toInsert.push({
       rowNumber,
@@ -898,6 +892,12 @@ export const POST = withErrorHandler(async (req: Request) => {
       imported: insertedIds.length,
       skipped: skippedRowCount,
       errors,
+      warnings:
+        assetType === "paraphernalia"
+          ? []
+          : unlinkedWarnings(
+              toInsert.filter((p) => !p.productId && insertedIds.includes(p.inventoryId)).map((p) => p.masterKey),
+            ),
       reportUrl,
     });
   });

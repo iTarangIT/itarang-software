@@ -5,6 +5,8 @@ import { inventory, inventoryUploadReports } from "@/lib/db/schema";
 import { requireAuth } from "@/lib/auth-utils";
 import { successResponse, withErrorHandler, generateId } from "@/lib/api-utils";
 import { priceInclusiveGst } from "@/lib/inventory/pricing";
+import { loadProductLinks } from "@/lib/inventory/productLink";
+import { unlinkedWarnings } from "@/lib/inventory/productLinkRules";
 import { inventorySerialKey, stockSerial } from "@/lib/inventory/serial";
 import {
   ownDealerCodeOf,
@@ -94,6 +96,7 @@ export const POST = withErrorHandler(async (req: Request) => {
     }>,
     insertedIds: [] as string[],
   };
+  const unlinked: string[] = [];
 
   // ID 173: the model comes from the Product Master by the template's model id
   // column (model_id / item_type_code), same as Admin › Inventory › Bulk Upload.
@@ -106,6 +109,8 @@ export const POST = withErrorHandler(async (req: Request) => {
       : assetType === "charger"
         ? await loadProductMasterBatch("charger", masterKeys)
         : await loadProductMasterBatch("paraphernalia", masterKeys);
+
+  const productFor = await loadProductLinks(assetType, masterKeys);
 
   const serialOf = (r: (typeof rows)[number]): string | null =>
     assetType === "battery"
@@ -190,6 +195,7 @@ export const POST = withErrorHandler(async (req: Request) => {
         continue;
       }
       const modelType = model.modelType;
+      const product = productFor(modelType);
       const assetCategory = model.assetCategory;
       const subCategory = model.subCategory;
 
@@ -214,6 +220,7 @@ export const POST = withErrorHandler(async (req: Request) => {
           asset_type: assetType,
           sub_category: subCategory,
           model_type: modelType,
+          product_id: product?.id ?? null,
 
           serial_number: serial,
           material_code: clean(r.material_code ?? r.hsn_code),
@@ -269,6 +276,7 @@ export const POST = withErrorHandler(async (req: Request) => {
       if (serial) existingSerials.add(serial);
       results.imported++;
       results.insertedIds.push(created.id);
+      if (assetType !== "paraphernalia" && !product) unlinked.push(modelType);
     } catch (error: any) {
       const code = getPgCode(error);
 
@@ -330,6 +338,7 @@ export const POST = withErrorHandler(async (req: Request) => {
     imported: results.imported,
     skipped: results.skipped,
     errors: results.errors,
+    warnings: unlinkedWarnings(unlinked),
     insertedInventoryIds: results.insertedIds,
   });
 });

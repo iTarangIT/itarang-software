@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   CheckCircle2,
   ArrowRight,
@@ -367,6 +368,7 @@ export default function AddInventoryItemForm({ own = false }: { own?: boolean })
           selectedCharger?.model_name ||
           selectedPara?.display_label ||
           selectedKey;
+        for (const w of (json.data.warnings ?? []) as string[]) toast.warning(w, { duration: 15000 });
         setSuccessData({
           inventoryId: json.data.id,
           serial,

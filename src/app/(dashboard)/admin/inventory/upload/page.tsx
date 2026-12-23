@@ -53,6 +53,8 @@ interface ValidatedRow {
 interface ValidationResponse {
   assetType: AssetType;
   summary: { total: number; valid: number; errors: number };
+  /** Models with no product: the stock goes in, but WhatsApp will not list it. */
+  warnings?: string[];
   rows: ValidatedRow[];
 }
 
@@ -560,6 +562,14 @@ export default function BulkUploadWizard() {
               icon={<XCircle className="w-3.5 h-3.5" />}
             />
           </div>
+
+          {(validation.warnings ?? []).length > 0 && (
+            <div role="status" className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-sm space-y-1">
+              {(validation.warnings ?? []).map((w) => (
+                <p key={w}>{w}</p>
+              ))}
+            </div>
+          )}
 
           <div className="overflow-x-auto overflow-y-auto max-h-[480px] border border-gray-100 rounded-2xl">
             <table className="w-full text-xs">
