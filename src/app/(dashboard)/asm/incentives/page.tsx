@@ -10,6 +10,7 @@ import { inr, totalsOf } from "@/lib/trontek/incentiveRules";
 import { executiveLedger, slabsReady, syncEarned } from "@/lib/trontek/incentives";
 import { isExecutiveUser } from "@/lib/trontek/executiveUser";
 import { hasTrontekTables } from "@/lib/trontek/tables";
+import { monthLabel, myTargetRewards } from "@/lib/trontek/targetReport";
 import VoucherText from "../../trontek/incentives/VoucherText";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function MyIncentivesPage() {
   }
 
   await syncEarned();
-  const [lines, ready] = await Promise.all([executiveLedger(user.id), slabsReady()]);
+  const [lines, ready, targetRewards] = await Promise.all([executiveLedger(user.id), slabsReady(), myTargetRewards(user.id)]);
   const t = totalsOf(lines.map((l) => ({ kind: l.kind, amount: l.amount })));
   const vouchers = lines.filter((l) => l.kind === "released");
   const cards: Array<[string, number, string]> = [
@@ -70,6 +71,28 @@ export default async function MyIncentivesPage() {
           </div>
         ))}
       </section>
+
+      {targetRewards.length > 0 && (
+        <section>
+          <h2 className="text-lg font-semibold text-slate-900">For my monthly targets</h2>
+          <p className="text-sm text-slate-500">Given in addition to the amounts above.</p>
+          <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+            {targetRewards.map((r) => (
+              <li key={r.month} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+                <div>
+                  <p className="font-semibold text-slate-900">{inr(r.amount)} · {monthLabel(r.month)}</p>
+                  {r.details && <p className="text-slate-500">{r.details}</p>}
+                </div>
+                <div className="space-y-1 text-right">
+                  {r.voucherCode && <div><VoucherText voucher={r.voucherCode} /></div>}
+                  {r.voucherLink && <div><VoucherText voucher={r.voucherLink} /></div>}
+                  {!r.voucherCode && !r.voucherLink && <span className="text-slate-500">No voucher added yet</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2 className="text-lg font-semibold text-slate-900">My vouchers</h2>

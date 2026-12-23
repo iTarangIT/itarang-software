@@ -92,7 +92,7 @@ export function TeamTargetsCard({ member }: { member?: string } = {}) {
                                     {fmtTargetPer(r.metric, r.final_target, r.unit, r.kind)}
                                     {/* ID 189: the sum, so a stretch is visible. */}
                                     {r.stretch > 0 && (
-                                        <span className="block text-[10px] text-ink-muted">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit)}</span>
+                                        <span className="block text-[10px] text-ink-muted">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit, r.set_by)}</span>
                                     )}
                                 </td>
                                 <td className="px-3 py-2 text-right tabular-nums text-ink-muted">

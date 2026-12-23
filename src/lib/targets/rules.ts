@@ -241,7 +241,9 @@ export function isCeoTarget(t: {
     ceoTarget: number;
     pendingCeoTarget?: number | null;
 }): boolean {
-    const ceo = (r: string | null | undefined) => (r ?? "").toLowerCase() === "ceo";
+    // 23 Dec 2026: Trontek management sets targets in the CEO's seat for its own
+    // executives (src/lib/trontek/targetRules.ts), so theirs is protected the same way.
+    const ceo = (r: string | null | undefined) => ["ceo", "trontek_management"].includes((r ?? "").toLowerCase());
     return ceo(t.createdByRole) || ceo(t.postedByRole) || Number(t.ceoTarget) > 0 || t.pendingCeoTarget != null;
 }
 
@@ -272,10 +274,10 @@ export function targetToDateLabel(elapsed: number, total: number): string {
 
 /**
  * "CEO 100 + 50 = 150" — or "CEO 100" with no stretch. `fmt` formats a number
- * the way the metric reads (₹, unit).
+ * the way the metric reads (₹, unit); `who` names who set it (TargetRow.set_by).
  */
-export function targetSumLabel(ceo: number, stretch: number, fmt: (n: number) => string = String): string {
-    return stretch > 0 ? `CEO ${fmt(ceo)} + ${fmt(stretch)} = ${fmt(ceo + stretch)}` : `CEO ${fmt(ceo)}`;
+export function targetSumLabel(ceo: number, stretch: number, fmt: (n: number) => string = String, who = "CEO"): string {
+    return stretch > 0 ? `${who} ${fmt(ceo)} + ${fmt(stretch)} = ${fmt(ceo + stretch)}` : `${who} ${fmt(ceo)}`;
 }
 
 /** #15: KYC disbursed target must not exceed KYC submitted target. */

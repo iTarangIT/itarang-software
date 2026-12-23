@@ -33,7 +33,8 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
    refuses `partner_members.user_id` on an executive; do not try.
 2. **Logins are for Trontek managers and management only, and they only view.** A manager
    sees their own team; management sees every manager. They act on nothing: no approve,
-   verify, KYC decision or lender step.
+   verify, KYC decision or lender step. (Their own team, voucher records and targets are
+   the exceptions: see 8 and 10.)
 3. **iTarang's Sales Head (and CEO) do everything**, for Trontek's dealers and files too:
    dealer validation, approval, customer KYC review and sending to the lender.
 4. **One owner list.** At dealer validation the Sales Head picks the salesperson from one
@@ -57,9 +58,23 @@ Attribution chain: Trontek -> Manager -> Sales Executive -> Dealer -> Financing 
    only that it was sent (`voucherForViewer`). Signed adjustments with a reason: iTarang only.
    Trontek logins view their team. Rows are
    never edited. A credit changed later does not move an earned row: adjust instead.
-   Targets and revenue: later phase.
+   Revenue: later phase.
 9. **No company choice, no referral code in onboarding, no Trontek lenders, no "Trontek
    Finance" / "Submit to Trontek" wording, no Trontek KYC automation.** All removed on 22 Dec.
+10. **Targets** (user, 23 Dec 2026; `/trontek/targets`, table `sales_targets`,
+   `targetRules.ts`): Trontek management sets them and sends them to the executive's Trontek
+   manager, who may raise or lower a number (`reviseTarget`) and sends them to the executive.
+   Sending accepts them (`autoAccept`): the executive needs a login and only views them on
+   `/asm/performance` (no accept, no correction request, no edit).
+   iTarang's CEO, Sales Head and admin **view only**; Trontek executives are left out of
+   `/admin/targets` and refused there. KYC submitted / disbursed actuals use Trontek credit
+   (`trontekKycActuals`), as on the Performance page.
+11. **Target report and incentives** (user, 23 Dec 2026; `/trontek/targets/report`,
+   `targetReport.ts`, E-413 `partner_target_rewards`): met = actual reaches the whole month's
+   number. Once at least one target is met, iTarang's CEO / Sales Head / admin and Trontek
+   management give an amount with an optional code, link and details. One per executive and
+   month; a change adds a row, the newest is in force. Separate from the slab ledger (8). A
+   Trontek manager sees the amount, never the code, link or details.
 
 ## Credit, in one place
 
@@ -112,7 +127,8 @@ behind `hasTrontekTables()` / `hasTrontekWhatsapp()` / `hasTrontekDirect()`.
 5. Incentive ledger phase 1 and the slabs screen (Slabs on /trontek/incentives: add, end, delete
    if unused; overlaps refused; a back-dated slab pays past events at once) and incentive
    columns on Performance + its CSV (earned by the event's own date, released by the day
-   recorded, pending as of today; money kept in paise) - built. Next: targets.
+   recorded, pending as of today; money kept in paise) - built.
+6. Targets, target report and target incentives (23 Dec) - built.
 
 ## Before calling a step done
 

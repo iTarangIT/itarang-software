@@ -36,8 +36,8 @@ export function fmtTargetPer(metric: string, n: number | null, unit?: string | n
 }
 
 /** "CEO 100 + 50 = 150" (or "CEO 100" with no stretch), in the metric's own format. */
-export function fmtTargetSum(metric: string, ceo: number, stretch: number, unit?: string | null): string {
-    return targetSumLabel(ceo, stretch, (n) => fmtTarget(metric, n, unit));
+export function fmtTargetSum(metric: string, ceo: number, stretch: number, unit?: string | null, setBy?: string): string {
+    return targetSumLabel(ceo, stretch, (n) => fmtTarget(metric, n, unit), setBy);
 }
 
 /** "not measured" with its reason shown as text under it. */

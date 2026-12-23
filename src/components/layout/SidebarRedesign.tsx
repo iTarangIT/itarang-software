@@ -122,7 +122,8 @@ const ADMIN_SALES_HEAD_GROUPS: LayoutGroup[] = [
         items: [
             ...bothAs("leads", { label: "Leads" }),
             "deals",
-            ...both("targets"),
+            // 23 Dec: Trontek's targets sit with iTarang's own, for the Sales Head and the CEO.
+            { node: "Targets", children: [...bothAs("targets", { label: "iTarang targets" }), "admin-trontek-targets"] },
             {
                 node: "Lead sourcing",
                 children: [
@@ -347,7 +348,7 @@ export const NAV_LAYOUTS: Record<string, Layout> = {
                         node: "Account management",
                         children: [{ id: "ceo-accounts", label: "Accounts" }, "ceo-dealer-health"],
                     },
-                    "ceo-targets",
+                    { node: "Targets", children: [{ id: "ceo-targets", label: "iTarang targets" }, "ceo-trontek-targets"] },
                     "deals",
                 ],
             },
@@ -431,7 +432,16 @@ export const NAV_LAYOUTS: Record<string, Layout> = {
             },
             // ID 90 — the rest of the old MORE group: the settings and the log
             // the CEO shares with Admin (IDs 85, 166). Folded like every group.
-            { section: "SETTINGS", items: [{ id: "ceo-time-limits", isNew: true }, { id: "ceo-kyc-file-opens", isNew: true }] },
+            {
+                section: "SETTINGS",
+                items: [
+                    { id: "ceo-time-limits", isNew: true },
+                    { id: "ceo-kyc-file-opens", isNew: true },
+                    "ceo-trontek-team",
+                    "ceo-trontek-incentives",
+                    "ceo-trontek-performance",
+                ],
+            },
         ],
     },
     // ID 88 — every "Sales dashboard" entry is the one screen (SalesHeadOpsView)
