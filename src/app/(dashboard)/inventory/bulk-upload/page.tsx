@@ -26,6 +26,7 @@ interface UploadResult {
     imported: number;
     skipped: number;
     errors: Array<{ row: number; field: string; code: string; message: string }>;
+    warnings?: string[];
 }
 
 async function readRows(file: File): Promise<Record<string, unknown>[]> {
@@ -281,6 +282,12 @@ export default function BulkUploadPage() {
                     {results && (
                         <div className="border-t border-gray-100 pt-6 animate-in slide-in-from-top-4 fade-in">
                             <h3 className="text-lg font-bold text-gray-800 mb-4">Upload Results</h3>
+
+                            {(results.warnings ?? []).length > 0 && (
+                                <div role="status" className="mb-6 p-4 bg-amber-50 rounded-xl border border-amber-200 text-sm text-amber-900 space-y-1">
+                                    {results.warnings?.map((w) => <p key={w}>{w}</p>)}
+                                </div>
+                            )}
 
                             <div className="grid grid-cols-2 gap-4 mb-6">
                                 <div className="p-4 bg-green-50 rounded-xl border border-green-100 flex items-center gap-3">
