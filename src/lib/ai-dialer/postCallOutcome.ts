@@ -344,10 +344,11 @@ async function handOffSalesCallback(input: {
         })
         .where(sql`${dealerLeads.id} = ${leadId}`);
 
-    // D8 — one named person owns it (the territory ASM, else an ISR — E-367): assigned, told with the brief, reminded and
-    // chased by the 5-minute tick (callbackLoop.ts). Falls through to the
-    // admin bell below only when nobody could be picked (no E-362, or an empty
-    // "callback owners" list on an unowned lead).
+    // D8 — a lead with an owner stays theirs: told with the brief, reminded and
+    // chased by the 5-minute tick (callbackLoop.ts). An unowned lead is assigned
+    // only when territory routing or the "callback owners" list is set up in
+    // Settings; otherwise it waits in Ready to assign for the Sales Head and
+    // falls through to the "assign a rep" bell below.
     if (input.callbackId) {
         const info = rows<{ shop: string | null; city: string | null; phone: string | null }>(await db.execute(sql`
             SELECT COALESCE(shop_name, dealer_name) AS shop, city, phone FROM dealer_leads WHERE id = ${leadId}

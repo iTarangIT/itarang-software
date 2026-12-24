@@ -38,7 +38,7 @@ const RULE_LABEL: Record<Rule, string> = {
     territory_city: "City ASM",
     territory_state: "State ASM",
     isr_round_robin: "No ASM → ISR",
-    unassigned: "Nobody available",
+    unassigned: "Ready to assign",
 };
 const RULE_TONE: Record<Rule, string> = {
     territory_city: "bg-emerald-50 text-emerald-700",
@@ -124,8 +124,9 @@ export function TerritoryRoutingPanel() {
                         When the AI dialer qualifies a lead, or the dealer agrees to a callback or asks for a person,
                         and nobody owns the lead yet, it goes straight to the ASM mapped below for the lead&apos;s city.
                         A city mapping beats a whole-state one; ASMs sharing a place take turns. With no ASM for the
-                        place, the lead goes to the next ISR on the AI callbacks list. Complaints are never routed to
-                        an ASM.
+                        place, the lead goes to the next ISR on the AI callbacks list, or waits in Ready to assign if
+                        that list is empty. Complaints are never routed to an ASM. When this is off, the Sales Head
+                        assigns from Ready to assign.
                     </span>
                     {settings.updatedAt && (
                         <span className="block text-[11px] text-ink-muted mt-0.5">
