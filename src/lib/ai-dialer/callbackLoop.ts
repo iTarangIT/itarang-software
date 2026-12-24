@@ -7,7 +7,10 @@
 //                           lead's city (E-367, switch-gated), else the next
 //                           ISR on the "callback owners" list, is assigned
 //                           (system assignment, no human actor), told by
-//                           bell + email with the call brief.
+//                           bell + email with the call brief. With the switch
+//                           off and the list empty (the default, 24 Dec 2026)
+//                           nobody is assigned: the lead waits in Ready to
+//                           assign and the Sales Head gives it to someone.
 //   runCallbackLoopTick()   every 5 minutes (src/instrumentation-node.ts):
 //                           15 min before due → reminder (+ NeoDove push when
 //                           the switch is on); 30 min overdue with no call →
@@ -31,7 +34,7 @@ import { SYSTEM_PARTY } from "@/lib/notifications/provenance";
 import { leadHrefFor } from "@/lib/leads/newOwnerNotice";
 import { assignLeadOwner, resolveAssignTarget } from "@/lib/leads/assignOwner";
 import { SYSTEM_ASSIGNMENT_REMARK } from "@/lib/leads/leadAssignedBy";
-import { markSalesReady } from "@/lib/leads/salesReady";
+import { awaitingAssignment, markSalesReady } from "@/lib/leads/salesReady";
 import type { LeadStatus } from "@/lib/lifecycle/transitions";
 import { hasCallOutcomeTables } from "@/lib/ai/storage/callOutcomeStore";
 import {
@@ -162,36 +165,6 @@ async function nextCallbackOwner(): Promise<{ id: string; name: string | null; r
     return null;
 }
 
-/**
- * Task 11 — "owner set at once": when the callback-owners list is empty (or
- * everyone on it is inactive) the callback still gets a person, never the
- * CEO's "Ready leads with no owner" card. Any active inside-sales rep, the one
- * with the fewest open callbacks first; failing that, a Sales Head. null only
- * when the CRM has neither.
- */
-export const FALLBACK_OWNER_ROLES = ["inside_sales_rep", "sales_head"] as const;
-
-async function fallbackCallbackOwner(): Promise<{ id: string; name: string | null; role: string | null } | null> {
-    for (const role of FALLBACK_OWNER_ROLES) {
-        const candidates = rows<{ id: string }>(
-            await db.execute(sql`
-                SELECT u.id::text AS id
-                  FROM users u
-                 WHERE lower(u.role) = ${role} AND u.is_active = TRUE
-                 ORDER BY (SELECT count(*) FROM lead_callbacks lc
-                            WHERE lc.assigned_user_id = u.id::text AND lc.status IN ('open', 'dialing')) ASC,
-                          u.name ASC
-                 LIMIT 5
-            `),
-        );
-        for (const c of candidates) {
-            const t = await resolveAssignTarget(c.id);
-            if (t.ok) return t.target;
-        }
-    }
-    return null;
-}
-
 // ── Probe ───────────────────────────────────────────────────────────────────
 
 let probe: { at: number; ok: boolean } | null = null;
@@ -219,8 +192,9 @@ export async function hasCallbackLoopColumns(): Promise<boolean> {
  * Give the callback to one person. The lead's current owner keeps it; an
  * unowned lead goes to the ASM whose territory covers its city (E-367, when
  * the switch is on — territoryRouting.ts), else to the next ISR on the list.
- * Returns the owner's id, or null when nobody could be picked (the caller then
- * falls back to telling the admins).
+ * Returns the owner's id, or null when neither is set up: the lead then stays
+ * unowned in Ready to assign (/admin/ready-to-assign) for the Sales Head, the
+ * brief is kept on the callback, and the caller tells the admins.
  */
 export async function handOffToOwner(input: {
     leadId: string;
@@ -295,10 +269,10 @@ export async function handOffToOwner(input: {
                 }
             }
 
-            // 2. Otherwise the next ISR on the callback owners list; 3. an
-            //    empty list still gets a person (fallbackCallbackOwner).
+            // 2. Otherwise the next ISR on the callback owners list. An empty
+            //    list assigns nobody: the Sales Head does, from Ready to assign.
             if (!ownerId) {
-                const target = (await nextCallbackOwner()) ?? (await fallbackCallbackOwner());
+                const target = await nextCallbackOwner();
                 const out = target
                     ? await assignLeadOwner({
                           leadId: input.leadId,
@@ -317,7 +291,15 @@ export async function handOffToOwner(input: {
                     place: route.place,
                     chosenUserId: target && out?.assigned ? target.id : null,
                 });
-                if (!target || !out?.assigned) return null;
+                if (!target || !out?.assigned) {
+                    // Kept for whoever the Sales Head picks (adoptAssignedCallbacks).
+                    await db.execute(sql`
+                        UPDATE lead_callbacks
+                           SET kind = ${input.kind}, brief = ${JSON.stringify(input.brief)}::jsonb, updated_at = now()
+                         WHERE id = ${input.callbackId}
+                    `);
+                    return null;
+                }
                 ownerId = target.id;
                 ownerRole = target.role;
             }
@@ -463,6 +445,25 @@ const DUE_ROW_COLUMNS = sql`
     (SELECT u.name FROM users u WHERE u.id::text = lc.assigned_user_id) AS owner_name,
     (SELECT u.role FROM users u WHERE u.id::text = lc.assigned_user_id) AS owner_role`;
 
+/**
+ * A callback whose lead waited in Ready to assign goes to whoever owns the lead
+ * now, however they got it (assigned, claimed, escalation), so the reminder and
+ * the overdue alert reach them. Recent callbacks only: old owner-less ones must
+ * not all start reminding at once.
+ */
+async function adoptAssignedCallbacks(): Promise<void> {
+    await db.execute(sql`
+        UPDATE lead_callbacks lc
+           SET assigned_user_id = dl.current_owner_id, updated_at = now()
+          FROM dealer_leads dl
+         WHERE dl.id = lc.lead_id
+           AND dl.current_owner_id IS NOT NULL
+           AND lc.assigned_user_id IS NULL
+           AND lc.owner_type = 'sales' AND lc.status = 'open'
+           AND lc.created_at >= now() - interval '14 days'
+    `);
+}
+
 export async function runCallbackLoopTick(now: Date = new Date()): Promise<{
     reminded: number;
     pushed: number;
@@ -475,6 +476,8 @@ export async function runCallbackLoopTick(now: Date = new Date()): Promise<{
     const settings = await getCallbackLoopSettings();
     const remindBy = new Date(now.getTime() + REMIND_BEFORE_MS).toISOString();
     const escalateBy = new Date(now.getTime() - ESCALATE_AFTER_MS).toISOString();
+
+    await adoptAssignedCallbacks();
 
     // Claim, then act: the UPDATE … RETURNING is what makes a reminder go once.
     const due = rows<DueRow>(
@@ -550,12 +553,12 @@ export async function runCallbackLoopTick(now: Date = new Date()): Promise<{
     );
     for (const cb of late) {
         out.escalated++;
-        const message = `${cb.name ?? cb.lead_id}: the ${(KIND_LABEL[cb.kind] ?? "callback").toLowerCase()} due ${new Date(cb.due_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} has no call yet${cb.owner_name ? ` (${cb.owner_name})` : ""}.`;
+        const message = `${cb.name ?? cb.lead_id}: the ${(KIND_LABEL[cb.kind] ?? "callback").toLowerCase()} due ${new Date(cb.due_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} has no call yet${cb.owner_name ? ` (${cb.owner_name})` : cb.assigned_user_id ? "" : " — the lead has no owner, assign it"}.`;
         const to: Parameters<typeof emit>[0]["to"] = [
             {
                 audience: { kind: "roles", roles: SALES_HEAD_ROLES },
                 as: { party: "admin", label: "Sales Head" },
-                href: `/leads?lead=${cb.lead_id}`,
+                href: cb.assigned_user_id ? `/leads?lead=${cb.lead_id}` : "/admin/ready-to-assign",
             },
         ];
         if (cb.assigned_user_id) {
@@ -746,7 +749,12 @@ export async function resolveComplaint(leadId: string, userId: string, note: str
 
 // ── No double calling ───────────────────────────────────────────────────────
 
-/** D8 — leads among `leadIds` with an open promised callback: the AI does not dial them. */
+/**
+ * D8 — leads among `leadIds` that are a person's to call, so the AI does not
+ * dial them: an open promised callback, or an AI-qualified lead still waiting
+ * in Ready to assign (its lead_status is NULL until someone is given it, so
+ * nothing else would stop a campaign from ringing the dealer again).
+ */
 export async function leadsWithOpenCallback(leadIds: string[]): Promise<Set<string>> {
     const out = new Set<string>();
     if (leadIds.length === 0 || !(await hasCallOutcomeTables())) return out;
@@ -767,6 +775,14 @@ export async function leadsWithOpenCallback(leadIds: string[]): Promise<Set<stri
                            chunk.map((id) => sql`${id}`),
                            sql`, `,
                        )})
+                    UNION
+                    SELECT dl.id AS lead_id FROM dealer_leads dl
+                     WHERE dl.id IN (${sql.join(
+                         chunk.map((id) => sql`${id}`),
+                         sql`, `,
+                     )})
+                       AND ${awaitingAssignment()}
+                       AND (to_jsonb(dl) ->> 'sales_ready_reason') IN ('ai_qualified', 'ai_callback')
                 `),
             );
             for (const row of r) out.add(row.lead_id);
