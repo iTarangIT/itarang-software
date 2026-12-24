@@ -444,17 +444,17 @@ async function applyFollowUp(input: {
 async function alertUnassignedInbound(
     leadId: string,
     match: InboundMatch,
-    phone: string,
+    phone: string | null,
     requested: string,
     dueAt: Date,
 ): Promise<void> {
     try {
-        const name = match.lead?.shopName ?? match.lead?.dealerName ?? phone;
+        const name = match.lead?.shopName ?? match.lead?.dealerName ?? phone ?? "A dealer";
         const due = dueAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
         await emit({
             type: "lead.callback_assigned",
             title: `${name} called the AI number — assign a rep`,
-            message: `${requested} Call by ${due}. Phone: ${phone}. The lead has no owner yet.`,
+            message: `${requested} Call by ${due}. ${phone ? `Phone: ${phone}. ` : ""}The lead has no owner yet.`,
             leadId,
             stage: "AI callback",
             from: SYSTEM_PARTY,
