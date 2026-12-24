@@ -103,10 +103,11 @@ export function CallbackLoopForm() {
             <div>
                 <h3 className="text-sm font-semibold text-ink">AI-call callbacks</h3>
                 <p className="mt-1 text-xs text-ink-muted">
-                    When Priya promises a callback, raises a complaint, or qualifies a dealer, the lead goes to
-                    one named ISR: its current owner, or else the next person on this list, in turn. She gets
-                    the call brief, a reminder 15 minutes before the promised time, and the Sales Head is told
-                    if there is no call 30 minutes after it.
+                    When Priya promises a callback, raises a complaint, or qualifies a dealer, the lead stays with
+                    its current owner. A lead with no owner waits in Ready to assign for the Sales Head, unless
+                    people are added below: then it goes to the next person on the list, in turn. The owner gets a
+                    reminder with the call brief 15 minutes before the promised time, and the Sales Head is told if
+                    there is no call 30 minutes after it.
                 </p>
             </div>
 
@@ -114,7 +115,7 @@ export function CallbackLoopForm() {
                 <p className="text-xs font-medium text-ink">Callback owners (in turn)</p>
                 {current.ownerIds.length === 0 ? (
                     <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-ink-muted">
-                        Nobody yet — callbacks on unowned leads go to the admins&apos; bell only.
+                        Nobody — leads with no owner go to Ready to assign, and the Sales Head assigns them.
                     </p>
                 ) : (
                     <ol className="space-y-1">

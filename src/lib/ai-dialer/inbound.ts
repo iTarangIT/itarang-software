@@ -427,7 +427,8 @@ async function applyFollowUp(input: {
         summary: call.summary,
         timeSet: followUp.kind === "rebook",
     });
-    await handOffToOwner({ leadId, callbackId: cb.id, kind, dueAt, brief, notify: cb.created });
+    const ownerId = await handOffToOwner({ leadId, callbackId: cb.id, kind, dueAt, brief, notify: cb.created });
+    if (!ownerId && cb.created) await alertUnassignedInbound(leadId, match, call.callerPhone, requested, dueAt);
     // After the hand-off, which writes the whole brief.
     await db.execute(sql`
         UPDATE lead_callbacks
@@ -437,6 +438,33 @@ async function applyFollowUp(input: {
          WHERE id = ${cb.id}
     `).catch((e) => console.warn("[inbound] note not written:", e instanceof Error ? e.message : e));
     return cb.id;
+}
+
+/** A lead nobody owns rang the AI line: it waits in Ready to assign, so the Sales Head is told at once. */
+async function alertUnassignedInbound(
+    leadId: string,
+    match: InboundMatch,
+    phone: string | null,
+    requested: string,
+    dueAt: Date,
+): Promise<void> {
+    try {
+        const name = match.lead?.shopName ?? match.lead?.dealerName ?? phone ?? "A dealer";
+        const due = dueAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+        await emit({
+            type: "lead.callback_assigned",
+            title: `${name} called the AI number — assign a rep`,
+            message: `${requested} Call by ${due}. ${phone ? `Phone: ${phone}. ` : ""}The lead has no owner yet.`,
+            leadId,
+            stage: "AI callback",
+            from: SYSTEM_PARTY,
+            to: [{ audience: { kind: "roles", roles: ["sales_head"] }, as: { party: "admin", label: "Sales Head" }, href: "/admin/ready-to-assign" }],
+            data: { phone, inbound: true },
+            email: true,
+        });
+    } catch (err) {
+        console.error("[inbound] unassigned-lead alert failed:", err instanceof Error ? err.message : err);
+    }
 }
 
 /** A number we do not know rang the AI line: the callback owners (else the Sales Head) call it back. */
