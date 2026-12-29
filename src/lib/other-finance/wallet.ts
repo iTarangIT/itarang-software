@@ -15,6 +15,8 @@ import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dealerWalletInflows, dealerWalletLedger, dealerWallets } from "@/lib/db/schema";
 import { effectivePrices } from "./settings";
+import { queueReceipt } from "./receipts";
+import { isPaymentLine } from "./receipt-rules";
 import { insufficientFundsMessage, summarize, type WalletSummaryCore } from "./rules";
 
 export { insufficientFundsMessage, summarize } from "./rules";
@@ -138,6 +140,8 @@ async function postLine(
     .update(dealerWallets)
     .set({ balance: String(after), updated_at: new Date() })
     .where(eq(dealerWallets.dealer_code, args.dealerCode));
+  // E-414 — sent only after this transaction commits.
+  if (isPaymentLine(args.kind)) queueReceipt(led.id);
   return { id: led.id, balance_after: after };
 }
 

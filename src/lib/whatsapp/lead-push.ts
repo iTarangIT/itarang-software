@@ -336,6 +336,14 @@ async function dealerChannelForLead(
   };
 }
 
+/** The dealer's own chat (or just the number, when they have no chat yet), without a lead. */
+export async function resolveDealerChat(dealerCode: string): Promise<{ session: SessionRow | null; waPhone: string | null } | null> {
+  const channel = await dealerChannelForLead(dealerCode);
+  if (!channel) return null;
+  const session = await newestSessionForPhones(channel.waPhones);
+  return { session, waPhone: session?.wa_phone || channel.waPhones[0] || null };
+}
+
 /**
  * E-277 — the Meta addresses of the ACTIVE salesperson who created this lead.
  * Null when the lead has none, or the member has since been deactivated —
