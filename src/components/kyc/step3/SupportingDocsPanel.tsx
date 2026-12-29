@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useState } from "react";
 
+import ResendRequestButton from "./ResendRequestButton";
+
 
 // BRD §2.9.3 "Panel 2 — Supporting Documents Review" — rendered on the admin
 // case-review screen whenever the lead has any otherDocumentRequests rows.
@@ -129,7 +131,7 @@ export default function SupportingDocsPanel({
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-amber-50 to-white flex items-center justify-between gap-4">
+      <div className="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-amber-50 to-white flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div>
           <h2 className="text-base font-semibold text-gray-900">
             Document Requests
@@ -140,6 +142,10 @@ export default function SupportingDocsPanel({
               : `${docs.length} request${docs.length === 1 ? "" : "s"} — BRD §2.9.3 Panel 2`}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        {!readOnly && docs.some((d) => !d.uploadStatus || d.uploadStatus === "not_uploaded") && (
+          <ResendRequestButton leadId={leadId} kind="docs" />
+        )}
         {onRequestDocs && (
           <button
             type="button"
@@ -150,6 +156,7 @@ export default function SupportingDocsPanel({
             Request Docs
           </button>
         )}
+        </div>
       </div>
 
       {docs.length === 0 ? (

@@ -35,7 +35,7 @@
  * re-hydrates the right one.
  */
 
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 
 import { phoneLookupVariants } from "@/lib/ai/phone";
 import { db } from "@/lib/db/index";
@@ -47,6 +47,7 @@ import {
   leadDealerReviews,
   leads,
   users,
+  whatsappMessages,
   whatsappOnboardingSessions,
   whatsappOperators,
 } from "@/lib/db/schema";
@@ -56,6 +57,7 @@ import { getAdapter } from "./index";
 import { logOutbound } from "./notifications";
 import { sendOrPark, type NudgeSpec, type ParkedPrompt } from "./outbound";
 import type { SessionRow } from "./session-store";
+import type { Told, ToldState } from "@/lib/kyc/request-resend-rules";
 import { assertParamCount, quickReplyPayloads, resolveTemplate } from "./templates";
 import { oneLine } from "./window";
 import { primaryAlsoHears, sameChannel, workTarget } from "./work-target";
@@ -584,12 +586,36 @@ async function deliverTo(
   target: LeadPushTarget,
   msg: LeadMessageSpec,
 ): Promise<PushResult> {
+  return (await deliverDetailed(target, msg)).result;
+}
+
+/** deliverTo, and what really happened to the message. */
+async function deliverDetailed(
+  target: LeadPushTarget,
+  msg: LeadMessageSpec,
+): Promise<{ result: PushResult; state: ToldState }> {
   const built = typeof msg === "function" ? msg(target) : msg;
   if (target.session) {
-    await sendOrPark(target.session, built.prompt, built.nudge);
-    return "session";
+    const startedAt = new Date();
+    const state = await sendOrPark(target.session, built.prompt, built.nudge);
+    if (state !== "sent") return { result: "session", state };
+    // reply() does not return a refusal by Meta; the message log has it.
+    const [last] = await db
+      .select({ status: whatsappMessages.delivery_status })
+      .from(whatsappMessages)
+      .where(
+        and(
+          eq(whatsappMessages.session_id, target.session.id),
+          eq(whatsappMessages.direction, "outbound"),
+          gte(whatsappMessages.created_at, new Date(startedAt.getTime() - 5_000)),
+        ),
+      )
+      .orderBy(desc(whatsappMessages.created_at))
+      .limit(1);
+    return { result: "session", state: last?.status === "failed" ? "failed" : "sent" };
   }
-  return await pushCold(target, built.nudge);
+  const result = await pushCold(target, built.nudge);
+  return { result, state: result === "cold" ? "nudged" : "failed" };
 }
 
 /**
@@ -859,7 +885,8 @@ export async function pushToLeadAndInitiator(
   leadId: string,
   msg: LeadMessageSpec,
   initiatorMsg: LeadMessageSpec,
-): Promise<{ lead: PushResult; initiator: PushResult }> {
+): Promise<{ lead: PushResult; initiator: PushResult; told: Told[] }> {
+  const told: Told[] = [];
   let initiator: LeadPushTarget | null = null;
   try {
     initiator = await resolveInitiatorTarget(leadId);
@@ -870,7 +897,9 @@ export async function pushToLeadAndInitiator(
   try {
     const primary = await resolveLeadTarget(leadId);
     if (primary && primaryAlsoHears(primary, initiator)) {
-      leadRes = await deliverTo(primary, msg);
+      const d = await deliverDetailed(primary, msg);
+      leadRes = d.result;
+      told.push({ name: primary.greetName, state: d.state });
     }
   } catch (err) {
     console.error(`[WhatsApp/lead-push] push for ${leadId} failed:`, err);
@@ -878,12 +907,15 @@ export async function pushToLeadAndInitiator(
   let initRes: PushResult = "none";
   if (initiator) {
     try {
-      initRes = await deliverTo(initiator, initiatorMsg);
+      const d = await deliverDetailed(initiator, initiatorMsg);
+      initRes = d.result;
+      told.push({ name: initiator.greetName, state: d.state });
     } catch (err) {
       console.error(`[WhatsApp/lead-push] initiator push for ${leadId} failed:`, err);
+      told.push({ name: initiator.greetName, state: "failed" });
     }
   }
-  return { lead: leadRes, initiator: initRes };
+  return { lead: leadRes, initiator: initRes, told };
 }
 
 /**
