@@ -117,12 +117,13 @@ export function buildEmiReceipt(a: {
   };
 }
 
-/** Sample for the template test on the dealer configuration page. */
-export function testEmiReceipt(): EmiReceipt {
+/** The sample the "Test receipt" card and the template test send: a real-looking receipt, marked TEST. */
+export function testEmiReceipt(dealer: EmiReceiptDealer = { name: "Sample dealer", address: null, phone: null, email: null }, now: Date = new Date()): EmiReceipt {
+  const day = (plus: number) => longDay(new Date(now.getTime() + 5.5 * 3600_000 + plus * 86_400_000).toISOString());
   return {
-    no: "TEST-RECEIPT", replaces: null, customer: "Sample Customer", fileNo: "OF-TEST", paidOn: longDay(new Date(Date.now() + 5.5 * 3600_000).toISOString()), mode: "UPI", reference: null, amount: 1,
-    dealer: { name: "Sample dealer", address: null, phone: null, email: null },
-    emis: [], emisPaid: 0, emisTotal: 0, pending: 0, next: null, test: true,
+    no: "TEST-RECEIPT", replaces: null, dealer, customer: "Sample Customer", fileNo: "OF-TEST", paidOn: day(0), mode: "UPI", reference: null, amount: 6000,
+    emis: [{ seq: 3, due: day(0), amount: 4250, left: 0 }, { seq: 4, due: day(30), amount: 1750, left: 2500 }],
+    emisPaid: 3, emisTotal: 12, pending: 36500, next: { seq: 4, due: day(30), amount: 2500 }, test: true,
   };
 }
 
@@ -136,9 +137,12 @@ const emiText = (r: EmiReceipt): string => {
   return `EMI ${first.seq} to ${r.emis[r.emis.length - 1].seq}`;
 };
 
+export const emiReceiptSubject = (r: EmiReceipt): string => `${r.test ? "TEST: " : ""}EMI receipt from ${r.dealer.name}: ${money(r.amount)}`;
+
 export function emiReceiptWhatsApp(r: EmiReceipt): string {
   const d = r.dealer;
   return [
+    r.test ? "🧪 *TEST receipt. No payment was made.*\n" : null,
     `🧾 *EMI receipt from ${d.name}*`,
     "",
     `Hello ${r.customer}, we have received your EMI payment. Thank you.`,
@@ -162,7 +166,7 @@ export function emiReceiptWhatsApp(r: EmiReceipt): string {
 }
 
 /** Same order as WA_TEMPLATES.of_emi_receipt.params. */
-export const emiReceiptTemplateParams = (r: EmiReceipt): string[] => [r.customer, money(r.amount), r.paidOn, money(r.pending), r.dealer.name, r.no];
+export const emiReceiptTemplateParams = (r: EmiReceipt): string[] => [r.test ? `${r.customer} (TEST, no payment made)` : r.customer, money(r.amount), r.paidOn, money(r.pending), r.dealer.name, r.no];
 
 /** A daily plan can settle dozens of EMIs at once; beyond this they become one line. */
 const MAX_EMI_ROWS = 12;
@@ -206,7 +210,7 @@ ${emis}
 <table style="border-collapse:collapse;width:100%;margin-top:18px;border:1px solid #e2e8f0">
 <tr><td style="padding:10px 12px;font-weight:700">Pending amount</td><td style="padding:10px 12px;font-weight:700;font-size:16px${right}">${esc(money(r.pending))}</td></tr>
 <tr><td style="${cell}">EMIs fully paid</td><td style="${cell}${right}">${r.emisPaid} of ${r.emisTotal}</td></tr>
-<tr><td style="${cell}">Next EMI</td><td style="${cell}${right}">${r.next ? esc(`${money(r.next.amount)}, due ${r.next.due}`) : r.test ? "-" : "None. All EMIs are paid."}</td></tr>
+<tr><td style="${cell}">Next EMI</td><td style="${cell}${right}">${r.next ? esc(`${money(r.next.amount)}, due ${r.next.due}`) : "None. All EMIs are paid."}</td></tr>
 </table>
 <p style="${grey};font-size:12px;margin-top:22px;border-top:1px solid #e2e8f0;padding-top:10px">Issued by ${esc(d.name)}. This receipt is computer generated and needs no signature.${d.phone ? ` Questions: call ${esc(d.phone)}.` : ""}</p>
 </div></body></html>`;
