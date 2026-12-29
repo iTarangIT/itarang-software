@@ -13,7 +13,7 @@ import { dealerOnboardingApplications, dealers, otherFinanceCustomerMessages, ot
 import { extractAddress, resolveDealerAddress } from "@/lib/onboarding/dealer-address";
 import { customerPhone, finishCustomerMessage, logCustomerMessage, type CustomerChannelResult } from "./customer-messages";
 import { conflict, isMissingTable, notFound } from "./errors";
-import { buildEmiReceipt, emiReceiptHtml, emiReceiptTemplateParams, emiReceiptWhatsApp, type EmiReceipt } from "./emi-receipt-rules";
+import { buildEmiReceipt, emiReceiptHtml, emiReceiptTemplateParams, emiReceiptWhatsApp, type EmiReceipt, type EmiReceiptDealer } from "./emi-receipt-rules";
 import type { PlanRow } from "./files";
 import { dealerContact } from "./receipts";
 import { getDealerConfig } from "./settings";
@@ -40,19 +40,24 @@ async function dealerAddress(code: string): Promise<string | null> {
   return resolveDealerAddress(a?.business, gst) || extractAddress(a?.registered) || null;
 }
 
+/** Who the receipt is from: the dealer's name, address and contact. */
+export async function receiptDealer(code: string): Promise<EmiReceiptDealer> {
+  const [contact, address] = await Promise.all([dealerContact(code), dealerAddress(code)]);
+  return { name: contact.name, owner: contact.owner, address, phone: contact.phone, email: contact.email };
+}
+
 /** The receipt of one live EMI payment on this file. */
 export async function emiReceiptFor(plan: PlanRow, paymentId: string): Promise<EmiReceipt> {
-  const [payments, installments, contact, address, { name }] = await Promise.all([
+  const [payments, installments, dealer, { name }] = await Promise.all([
     db.select().from(otherFinancePayments).where(eq(otherFinancePayments.plan_id, plan.id)),
     db.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, plan.id)).orderBy(asc(otherFinanceInstallments.seq)),
-    dealerContact(plan.dealer_code),
-    dealerAddress(plan.dealer_code),
+    receiptDealer(plan.dealer_code),
     customerPhone(plan.lead_id),
   ]);
   const payment = payments.find((p) => p.id === paymentId);
   if (!payment || payment.kind !== "emi") throw notFound("EMI payment");
   if (payment.reversed_at) throw conflict("This payment was reversed. It has no receipt.");
-  return buildEmiReceipt({ payment, payments, installments, customer: name, fileNo: plan.file_no, dealer: { name: contact.name, owner: contact.owner, address, phone: contact.phone, email: contact.email } });
+  return buildEmiReceipt({ payment, payments, installments, customer: name, fileNo: plan.file_no, dealer });
 }
 
 /** Null when it cannot be made, after a second try. */
@@ -86,48 +91,61 @@ export async function sendEmiReceipt(plan: PlanRow, paymentId: string, opts: { r
   return outcome;
 }
 
-async function deliver(plan: PlanRow, r: EmiReceipt, cfg: Parameters<typeof waTemplateFor>[0]): Promise<EmiReceiptOutcome> {
-  const skipped = (error: string): EmiReceiptOutcome => ({ status: "skipped", error, providerId: null });
+type Chat = Awaited<ReturnType<typeof import("@/lib/whatsapp/lead-push").chatForPhone>>;
+const skipped = (error: string): EmiReceiptOutcome => ({ status: "skipped", error, providerId: null });
+
+/**
+ * The receipt itself to one number: the PDF inside the 24-hour window, our
+ * approved template with the PDF outside it. Null = neither is possible.
+ * The "Test receipt" card uses this too, so a test goes the way a real one does.
+ */
+export async function sendEmiReceiptWhatsApp(chat: Chat, r: EmiReceipt, cfg: Parameters<typeof waTemplateFor>[0]): Promise<(EmiReceiptOutcome & { viaTemplate: boolean }) | null> {
   const { suppressJobSend } = await import("@/lib/runtime/liveSite");
-  if (suppressJobSend("whatsapp")) return skipped("not the live site");
-  const [{ getAdapter }, { logOutbound }, { resolveTemplate }, { inServiceWindow, oneLine }, { deliverDetailed, resolveCustomerTarget }] = await Promise.all([
+  if (suppressJobSend("whatsapp")) return { ...skipped("not the live site"), viaTemplate: false };
+  const [{ getAdapter }, { logOutbound }, { resolveTemplate }, { inServiceWindow, oneLine }] = await Promise.all([
     import("@/lib/whatsapp"),
     import("@/lib/whatsapp/notifications"),
     import("@/lib/whatsapp/templates"),
     import("@/lib/whatsapp/window"),
-    import("@/lib/whatsapp/lead-push"),
   ]);
-  const target = await resolveCustomerTarget(plan.lead_id);
-  if (!target?.waPhone) return skipped("the customer has no mobile number on the file");
+  if (!chat.waPhone) return null;
   const adapter = getAdapter();
-  const sessionId = target.session?.id ?? null;
+  const sessionId = chat.session?.id ?? null;
   const body = emiReceiptWhatsApp(r);
   const pdf = await emiReceiptPdf(r);
   const filename = `${r.no}.pdf`;
 
-  // The customer wrote in the last 24 hours: the PDF, with the message as its caption.
-  if (target.session && inServiceWindow(target.session)) {
+  // They wrote in the last 24 hours: the PDF, with the message as its caption.
+  if (chat.session && inServiceWindow(chat.session)) {
     if (pdf) {
-      const doc = await adapter.sendDocumentBytes(target.waPhone, pdf, "application/pdf", filename, body);
+      const doc = await adapter.sendDocumentBytes(chat.waPhone, pdf, "application/pdf", filename, body);
       await logOutbound(sessionId, doc, { messageType: "document", textBody: body });
-      if (doc.ok) return { status: "sent", error: null, providerId: doc.providerMessageId ?? null };
+      if (doc.ok) return { status: "sent", error: null, providerId: doc.providerMessageId ?? null, viaTemplate: false };
     }
-    const res = await adapter.sendText(target.waPhone, body);
+    const res = await adapter.sendText(chat.waPhone, body);
     await logOutbound(sessionId, res, { messageType: "text", textBody: body });
-    return res.ok ? { status: "sent", error: "sent as text, without the PDF", providerId: res.providerMessageId ?? null } : { status: "failed", error: res.error ?? "not delivered", providerId: null };
+    return res.ok ? { status: "sent", error: "sent as text, without the PDF", providerId: res.providerMessageId ?? null, viaTemplate: false } : { status: "failed", error: res.error ?? "not delivered", providerId: null, viaTemplate: false };
   }
 
   // Otherwise only an approved template is delivered. Ours carries the PDF in its header.
   const tpl = waTemplateFor(cfg, "emi_receipt", (k) => !!resolveTemplate(k)) === "of_emi_receipt" ? resolveTemplate("of_emi_receipt") : null;
-  if (tpl && pdf) {
-    const params = emiReceiptTemplateParams(r).map((p) => oneLine(p));
-    const res = await adapter.sendTemplateWithImageHeader(target.waPhone, tpl.name, tpl.lang, params, { bytes: pdf, mimeType: "application/pdf", filename });
-    await logOutbound(sessionId, res, { messageType: "template", textBody: params.join(" | "), templateName: tpl.name });
-    if (res.ok) return { status: "sent", error: null, providerId: res.providerMessageId ?? null };
-  }
+  if (!tpl) return null;
+  if (!pdf) return { status: "failed", error: "the receipt PDF could not be made on this server", providerId: null, viaTemplate: true };
+  const params = emiReceiptTemplateParams(r).map((p) => oneLine(p));
+  const res = await adapter.sendTemplateWithImageHeader(chat.waPhone, tpl.name, tpl.lang, params, { bytes: pdf, mimeType: "application/pdf", filename });
+  await logOutbound(sessionId, res, { messageType: "template", textBody: params.join(" | "), templateName: tpl.name });
+  return res.ok ? { status: "sent", error: null, providerId: res.providerMessageId ?? null, viaTemplate: true } : { status: "failed", error: res.error ?? "not delivered", providerId: null, viaTemplate: true };
+}
+
+async function deliver(plan: PlanRow, r: EmiReceipt, cfg: Parameters<typeof waTemplateFor>[0]): Promise<EmiReceiptOutcome> {
+  const { deliverDetailed, resolveCustomerTarget } = await import("@/lib/whatsapp/lead-push");
+  const target = await resolveCustomerTarget(plan.lead_id);
+  if (!target?.waPhone) return skipped("the customer has no mobile number on the file");
+  const direct = await sendEmiReceiptWhatsApp(target, r, cfg);
+  if (direct && !(direct.viaTemplate && direct.status === "failed")) return { status: direct.status, error: direct.error, providerId: direct.providerId };
 
   // No template of our own yet: a general alert now, the receipt text when the customer replies.
-  const { state } = await deliverDetailed(target, { prompt: { kind: "text", body }, nudge: { template: "lead_action", params: [r.customer, r.fileNo, "your EMI receipt"] } });
+  const { state } = await deliverDetailed(target, { prompt: { kind: "text", body: emiReceiptWhatsApp(r) }, nudge: { template: "lead_action", params: [r.customer, r.fileNo, "your EMI receipt"] } });
   if (state === "sent") return { status: "sent", error: "sent as text, without the PDF", providerId: null };
   if (state === "nudged") return skipped(target.session ? "the customer got a short alert; the receipt follows when they reply" : "the customer got a short alert only: they have no WhatsApp chat with us yet");
   if (state === "parked_silent") return skipped("it waits until the customer writes to us on WhatsApp");
