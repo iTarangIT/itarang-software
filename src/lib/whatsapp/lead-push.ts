@@ -58,6 +58,7 @@ import { sendOrPark, type NudgeSpec, type ParkedPrompt } from "./outbound";
 import type { SessionRow } from "./session-store";
 import { assertParamCount, quickReplyPayloads, resolveTemplate } from "./templates";
 import { oneLine } from "./window";
+import { primaryAlsoHears, sameChannel, workTarget } from "./work-target";
 
 /**
  * States in which a chat is genuinely sitting and waiting for something we are
@@ -217,6 +218,8 @@ export interface LeadPushTarget {
    *  owns this lead, chatting from their own number. pushToLeadBoth uses it to
    *  copy milestone messages to the dealer's own chat as well. */
   viaSalesperson?: boolean;
+  /** The iTarang salesperson who started the file (resolveWorkTarget). */
+  viaInitiator?: boolean;
 }
 
 /**
@@ -787,9 +790,16 @@ export async function resolveInitiatorTarget(
     // review row; partner_leads still says whose it is.
     const { executiveWaPhonesForLead } = await import("@/lib/trontek/direct");
     const exec = await executiveWaPhonesForLead(leadId);
-    if (exec.phones.length === 0) return null;
     name = exec.name;
     raw.push(...exec.phones);
+    if (exec.phones.length === 0) {
+      // 29 Dec 2026 — nor has a file an iTarang salesperson kept with House.
+      const { operatorWhoStartedLead } = await import("./operator-leads");
+      const op = await operatorWhoStartedLead(leadId);
+      if (!op) return null;
+      name = op.name;
+      raw.push(op.phone);
+    }
   }
 
   // The number that actually sent the file wins; the login's operator / user
@@ -839,7 +849,8 @@ export async function resolveInitiatorTarget(
 }
 
 /**
- * Send to the file's iTarang salesperson as well as the usual audience. The
+ * Send to the file's iTarang salesperson as well as its dealer. 29 Dec 2026
+ * (user): the CUSTOMER is left out when the file has a salesperson. The
  * usual push is skipped when it would land in the SAME chat (an operator hub
  * still pointing at the lead) — the salesperson copy replaces it there.
  * Same best-effort contract as `pushToLead`.
@@ -858,7 +869,7 @@ export async function pushToLeadAndInitiator(
   let leadRes: PushResult = "none";
   try {
     const primary = await resolveLeadTarget(leadId);
-    if (primary && !(initiator && sameChannel(primary, initiator))) {
+    if (primary && primaryAlsoHears(primary, initiator)) {
       leadRes = await deliverTo(primary, msg);
     }
   } catch (err) {
@@ -875,13 +886,32 @@ export async function pushToLeadAndInitiator(
   return { lead: leadRes, initiator: initRes };
 }
 
-/** Same conversation, or the same Meta address with no conversation yet. */
-function sameChannel(a: LeadPushTarget, b: LeadPushTarget): boolean {
-  if (a.session && b.session) return a.session.id === b.session.id;
-  if (!a.session && !b.session) return Boolean(a.waPhone) && a.waPhone === b.waPhone;
-  // One has a chat and the other does not; if they are the same number the cold
-  // template would land in that same chat.
-  return Boolean(a.waPhone) && a.waPhone === b.waPhone;
+/**
+ * 29 Dec 2026 — the one person a work update on this file goes to: its dealer,
+ * else the iTarang salesperson who started it, else (nobody else has it) the
+ * customer.
+ */
+export async function resolveWorkTarget(leadId: string): Promise<LeadPushTarget | null> {
+  const primary = await resolveLeadTarget(leadId);
+  if (primary?.audience === "dealer") return primary;
+  let salesperson: LeadPushTarget | null = null;
+  try {
+    salesperson = await resolveInitiatorTarget(leadId);
+  } catch (err) {
+    console.error(`[WhatsApp/lead-push] initiator lookup for ${leadId} failed:`, err);
+  }
+  return workTarget(primary, salesperson && { ...salesperson, viaInitiator: true });
+}
+
+/** Deliver a work update (resolveWorkTarget). Same best-effort contract as `pushToLead`. */
+export async function pushToLeadWorker(leadId: string, msg: LeadMessageSpec): Promise<PushResult> {
+  try {
+    const target = await resolveWorkTarget(leadId);
+    return target ? await deliverTo(target, msg) : "none";
+  } catch (err) {
+    console.error(`[WhatsApp/lead-push] work push for ${leadId} failed:`, err);
+    return "none";
+  }
 }
 
 /**
