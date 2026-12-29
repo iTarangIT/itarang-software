@@ -106,6 +106,7 @@ const rowsOf = (r: Receipt): Array<[string, string]> =>
   ([
     ["Receipt no.", r.no],
     ["Date", r.at],
+    ["Received from", receivedFrom(r)],
     ["Dealer code", r.dealerCode],
     ["Dealer GSTIN", r.gstin],
     ["Paid for", r.purpose],
@@ -151,7 +152,7 @@ export function receiptHtml(r: Receipt, target: "email" | "pdf" = "pdf"): string
   const c = ITARANG_COMPANY;
   const muted = "color:#64748b;font-size:12px";
   const rows = rowsOf(r)
-    .map(([k, v]) => `<tr><td style="padding:7px 16px 7px 0;color:#64748b;border-bottom:1px solid #f1f5f9;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:7px 0;border-bottom:1px solid #f1f5f9">${esc(v)}</td></tr>`)
+    .map(([k, v]) => `<tr><td style="padding:7px 16px 7px 0;color:#64748b;border-bottom:1px solid #f1f5f9;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:7px 0;border-bottom:1px solid #f1f5f9${k === "Received from" ? ";font-weight:700;font-size:15px" : ""}">${esc(v)}</td></tr>`)
     .join("");
   const sum = (label: string, v: number, strong = false) =>
     `<tr><td style="padding:9px 12px;${strong ? "font-weight:700;background:#0047AB;color:#ffffff" : "border-top:1px solid #e2e8f0"}">${esc(label)}</td><td style="padding:9px 12px;text-align:right;white-space:nowrap;${strong ? "font-weight:700;background:#0047AB;color:#ffffff" : "border-top:1px solid #e2e8f0"}">${esc(rupees2(v))}</td></tr>`;
@@ -162,8 +163,7 @@ export function receiptHtml(r: Receipt, target: "email" | "pdf" = "pdf"): string
 <td style="vertical-align:top;padding-bottom:14px"><img src="${target === "pdf" ? LOGO_INLINE : LOGO_URL}" alt="iTarang" width="150" style="display:block;width:150px;height:auto"></td>
 <td style="vertical-align:top;text-align:right;padding-bottom:14px"><b style="font-size:15px">${esc(c.name)}</b><div style="${muted}">${c.address.map(esc).join("<br>")}<br>GSTIN: <b style="color:#111827">${esc(c.gstin)}</b><br>${esc(c.email)}</div></td>
 </tr></table>
-<div style="border-top:3px solid #0047AB;padding-top:14px"><b style="font-size:18px;color:#0047AB;letter-spacing:.5px">${r.test ? "TEST RECEIPT" : "PAYMENT RECEIPT"}</b><div style="margin-top:2px;color:${r.test ? "#b45309" : "#047857"};font-weight:700">${status}</div>
-<div style="margin-top:12px;color:#64748b">Received from</div><div style="font-size:17px;font-weight:700">${esc(receivedFrom(r))}</div></div>
+<div style="border-top:3px solid #0047AB;padding-top:14px"><b style="font-size:18px;color:#0047AB;letter-spacing:.5px">${r.test ? "TEST RECEIPT" : "PAYMENT RECEIPT"}</b><div style="margin-top:2px;color:${r.test ? "#b45309" : "#047857"};font-weight:700">${status}</div></div>
 <table style="border-collapse:collapse;width:100%;margin-top:12px">${rows}</table>
 <table style="border-collapse:collapse;width:100%;margin-top:18px;border:1px solid #e2e8f0">
 <tr><td style="padding:9px 12px;background:#f8fafc;color:#475569;font-weight:700">Particulars</td><td style="padding:9px 12px;background:#f8fafc;color:#475569;font-weight:700;text-align:right">Amount</td></tr>
