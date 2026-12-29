@@ -1,4 +1,3 @@
--- migration-gate: held
 -- E-414 — Other/Self Finance payment receipts to the dealer (29 Dec 2026).
 --
 -- One row per dealer wallet ledger line that is a payment: a recharge (money
