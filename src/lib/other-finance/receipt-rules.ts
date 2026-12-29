@@ -49,7 +49,7 @@ export interface Receipt extends ReceiptContext {
   balance: number;
   paymentRef: string | null;
   at: string;
-  /** A sample from the configuration page: every channel says no payment was made. */
+  /** A sample from the "Test receipt" card: every channel says no payment was made. */
   test?: boolean;
 }
 

@@ -7,6 +7,7 @@ import { ArrowRight, BadgeIndianRupee, CalendarClock, ChevronRight, Download, Fi
 import { istDate } from '@/lib/other-finance/collections-rules';
 import { cityOptions, EMI_STATES, EMPTY_FILTERS, FILE_TABS, filterFiles, filterFilesExceptTab, filtersToQuery, inTab, type EmiState, type FileFilters } from '@/lib/other-finance/file-filters';
 import { Btn, Card, EmptyState, ErrorBox, fmtDate, money, PageSkeleton, Progress, StatusChip, Tile, useOtherFinance, type FileRowView, type Prices, type WalletSummary } from './_components/shared';
+import { ReceiptTestCard } from './_components/ReceiptTestCard';
 
 type Summary = {
     wallet: WalletSummary; enabled: boolean; prices: Prices; dealer_code: string;
@@ -94,6 +95,8 @@ export default function OtherFinanceHome() {
                 <Tile icon={<CalendarClock className="h-5 w-5" />} label="Due this week" value={data.tiles.due_week} sub={money(data.tiles.due_week_amount)} tone="amber" href="/dealer-portal/other-finance/collections" />
                 <Tile icon={<BadgeIndianRupee className="h-5 w-5" />} label="Overdue" value={data.tiles.overdue} sub={money(data.tiles.overdue_amount)} tone={data.tiles.overdue ? 'rose' : 'emerald'} href="/dealer-portal/other-finance/collections?view=overdue" />
             </div>
+
+            <ReceiptTestCard />
 
             {/* Files */}
             <Card>

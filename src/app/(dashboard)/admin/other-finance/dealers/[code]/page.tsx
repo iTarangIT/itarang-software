@@ -11,7 +11,6 @@ import { toast } from "sonner";
 import { api, Btn, dmyt, Field, inputCls, inr, Skeleton } from "@/components/other-finance/admin-ui";
 import type { EffectivePrices, OtherFinancePrices } from "@/lib/other-finance/rules";
 import { PAYMENT_PLAN_LABEL } from "@/lib/other-finance/payment-structure";
-import { ReceiptTestCard } from "./ReceiptTestCard";
 import { DealerConfigForm, type AutoRecharge, type DealerConfig, type Templates } from "./DealerConfigForm";
 import { OfFilesTable, type OfAdminRow } from "@/app/(dashboard)/admin/kyc-review/_components/OtherFinanceTab";
 
@@ -104,7 +103,6 @@ export default function OtherFinanceDealerPage() {
             <div className="mt-3 flex justify-end"><Btn tone="green" busy={crediting} disabled={!(Number(credit.amount) > 0) || credit.reason.trim().length < 3} onClick={addCredit}>Credit wallet</Btn></div>
           </section>
 
-          <ReceiptTestCard code={code} />
 
           <section className="rounded-[20px] border border-gray-100 bg-white shadow-sm">
             <h2 className="px-5 pt-4 text-sm font-bold text-gray-900">Ledger</h2>
