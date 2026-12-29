@@ -374,7 +374,11 @@ export class MetaWhatsAppAdapter implements WhatsAppAdapter {
     if (mediaId) {
       components.push({
         type: "header",
-        parameters: [{ type: "image", image: { id: mediaId } }],
+        parameters: [
+          image?.mimeType === "application/pdf"
+            ? { type: "document", document: { id: mediaId, filename: image.filename } }
+            : { type: "image", image: { id: mediaId } },
+        ],
       });
     }
     if (bodyParams.length > 0) {

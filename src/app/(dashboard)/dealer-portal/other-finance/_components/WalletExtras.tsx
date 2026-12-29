@@ -76,7 +76,7 @@ export function StatementsCard({ initialMonth }: { initialMonth?: string | null 
     return (
         <Card className="p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="flex items-center gap-2 text-base font-bold text-gray-900"><FileText className="h-5 w-5 text-[#0047AB]" /> Monthly statement</h2><p className="mt-0.5 text-sm text-gray-500">Charges of the month with GST, for your accounts. Recharges are prepaid and not taxed here.</p></div>
+                <div><h2 className="flex items-center gap-2 text-base font-bold text-gray-900"><FileText className="h-5 w-5 text-[#0047AB]" /> Monthly statement</h2><p className="mt-0.5 text-sm text-gray-500">Charges of the month and the GST included in them, for your accounts.</p></div>
                 <div className="flex items-center gap-2">
                     <select className="h-10 rounded-xl border-2 border-gray-100 px-3 text-sm font-medium outline-none focus:border-[#0047AB]" value={st?.month ?? month} onChange={(e) => setMonth(e.target.value)}>
                         {(data?.months ?? []).map((m) => <option key={m.month} value={m.month}>{m.label}</option>)}
@@ -91,7 +91,7 @@ export function StatementsCard({ initialMonth }: { initialMonth?: string | null 
                 <div className="mt-4 grid gap-3 sm:grid-cols-4">
                     <Mini label="Opening" value={money(st.opening_balance)} />
                     <Mini label="Recharges" value={money(st.totals.recharges)} tone="emerald" />
-                    <Mini label={`Charges + GST ${st.totals.gst_pct}%`} value={money(st.totals.total)} sub={`${money(st.totals.taxable)} + ${money(st.totals.gst_amount)} GST · ${st.totals.files_charged} file${st.totals.files_charged === 1 ? '' : 's'}`} tone="blue" />
+                    <Mini label={`Charges, GST ${st.totals.gst_pct}% included`} value={money(st.totals.total)} sub={`${money(st.totals.taxable)} + ${money(st.totals.gst_amount)} GST · ${st.totals.files_charged} file${st.totals.files_charged === 1 ? '' : 's'}`} tone="blue" />
                     <Mini label="Closing" value={money(st.closing_balance)} />
                 </div>
             )}

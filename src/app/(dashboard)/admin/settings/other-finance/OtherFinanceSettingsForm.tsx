@@ -44,7 +44,7 @@ const FIELDS: Array<{ key: keyof Prices; label: string; unit: string; hint: stri
   { key: "device_request_expiry_hours", label: "Device request expiry", unit: "hours", hint: "A switch-off / switch-on request not actioned by the Sales Head within this time expires." },
   { key: "notice_helpline", label: "Customer notice helpline", unit: "text", hint: "Printed in the SMS / WhatsApp notice the customer gets before a switch-off." },
   { key: "renewal_charge", label: "Access renewal charge", unit: "₹", hint: "Taken from the wallet when a dealer renews a file after its access period. 0 = renewal is free." },
-  { key: "gst_pct", label: "GST on charges", unit: "%", hint: "Applied on the monthly statement of wallet charges (Finance to confirm)." },
+  { key: "gst_pct", label: "GST included in prices", unit: "%", hint: "Every price includes it. Shown on payment receipts and the monthly statement." },
   { key: "low_charge_pct", label: "Low-charge line below", unit: "% SOC", hint: "Battery charge below which the optional “please charge” reminder is offered." },
 ];
 

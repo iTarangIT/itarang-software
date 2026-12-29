@@ -49,7 +49,7 @@ export default function OtherFinanceRevenuePage() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile label="Dealers charged" value={data ? data.totals.dealers : "—"} />
         <Tile label="Files charged" value={data ? data.totals.files_charged : "—"} tone="blue" />
-        <Tile label="Charges (taxable)" value={data ? inr(data.totals.taxable) : "—"} tone="violet" hint={data ? `${inr(data.totals.processing)} processing · ${inr(data.totals.disbursal)} disbursal · ${inr(data.totals.renewal)} renewal` : undefined} />
+        <Tile label="Charges without GST" value={data ? inr(data.totals.taxable) : "—"} tone="violet" hint={data ? `${inr(data.totals.processing)} processing · ${inr(data.totals.disbursal)} disbursal · ${inr(data.totals.renewal)} renewal` : undefined} />
         <Tile label={`GST ${data?.gst_pct ?? 18}%`} value={data ? inr(data.totals.gst_amount) : "—"} tone="amber" />
         <Tile label="Total incl. GST" value={data ? inr(data.totals.total) : "—"} tone="green" />
         <Tile label="Recharges received" value={data ? inr(data.totals.recharges) : "—"} tone="gray" />

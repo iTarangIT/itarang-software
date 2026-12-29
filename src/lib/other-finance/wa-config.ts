@@ -89,6 +89,7 @@ export function waTemplateFor(cfg: CfgLike, event: OfWaEvent, approved: (key: Wa
 /**
  * What to register in Meta Business Manager for the templates this module adds
  * (category Utility, language en). Parameter order = WA_TEMPLATES[key].params.
+ * of_payment_receipt needs a DOCUMENT header (Media > Document): the receipt PDF.
  */
 export const OF_TEMPLATE_BODIES: Record<"of_score_ready" | "of_wallet_low" | "of_collections_due" | "of_battery_alert" | "of_payment_receipt", { body: string; example: string[] }> = {
   of_score_ready: { body: "The verification results for {{1}} are ready: {{2}}. Reply to this message to see the file and the next step.", example: ["Ram Kumar", "credit score 712"] },

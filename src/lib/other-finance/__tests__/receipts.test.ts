@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
   claimed: false,
   saved: {} as Record<string, unknown>,
   windowOpen: true,
+  pdfOk: true,
+  sendDocTemplate: vi.fn(async () => ({ ok: true, providerMessageId: "w4" }) as { ok: boolean; providerMessageId: string | null; error?: string }),
   sendEmail: vi.fn(async () => ({ messageId: "m1" }) as { messageId: string; rejected?: string[] }),
   sendText: vi.fn(async () => ({ ok: true, providerMessageId: "w1" })),
   sendDoc: vi.fn(async () => ({ ok: true, providerMessageId: "w2" })),
@@ -33,17 +35,17 @@ vi.mock("@/lib/db", async () => {
       insert: () => ({ values: () => ({ onConflictDoNothing: () => ({ returning: async () => {
         if (h.claimed) return [];
         h.claimed = true;
-        return [{ id: "r1", email_status: "pending", whatsapp_status: "pending", sms_status: "pending" }];
+        return [{ id: "r1", email_status: "pending", whatsapp_status: "pending", sms_status: "pending", attempts: 1 }];
       } }) }) }),
       update: () => ({ set: (v: object) => ({ where: async () => void Object.assign(h.saved, v) }) }),
     },
   };
 });
-vi.mock("@/lib/pdf/render-html", () => ({ renderPdfFromHtml: async () => Buffer.from("%PDF") }));
+vi.mock("@/lib/pdf/render-html", () => ({ renderPdfFromHtml: async () => { if (!h.pdfOk) throw new Error("no browser"); return Buffer.from("%PDF"); } }));
 vi.mock("@/lib/email/mailer", () => ({ sendEmail: h.sendEmail }));
 vi.mock("@/lib/msg91", () => ({ sendMsg91Flow: h.sendFlow }));
-vi.mock("../settings", () => ({ getDealerConfig: async () => ({}) }));
-vi.mock("@/lib/whatsapp", () => ({ getAdapter: () => ({ sendText: h.sendText, sendDocumentBytes: h.sendDoc, sendTemplate: h.sendTemplate }) }));
+vi.mock("../settings", () => ({ getDealerConfig: async () => ({}), getOtherFinancePrices: async () => ({ gst_pct: 18 }) }));
+vi.mock("@/lib/whatsapp", () => ({ getAdapter: () => ({ sendText: h.sendText, sendDocumentBytes: h.sendDoc, sendTemplate: h.sendTemplate, sendTemplateWithImageHeader: h.sendDocTemplate }) }));
 vi.mock("@/lib/whatsapp/notifications", () => ({ logOutbound: async () => {} }));
 vi.mock("@/lib/whatsapp/lead-push", () => ({ resolveDealerChat: async () => ({ session: { id: "s" }, waPhone: "919000000001" }) }));
 vi.mock("@/lib/whatsapp/window", () => ({ inServiceWindow: () => h.windowOpen, oneLine: (v: string) => v }));
@@ -57,7 +59,7 @@ describe("sending a receipt", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
-    Object.assign(h, { ledger: [LINE], claimed: false, saved: {}, windowOpen: true });
+    Object.assign(h, { ledger: [LINE], claimed: false, saved: {}, windowOpen: true, pdfOk: true });
     vi.stubEnv("OTHER_FINANCE_RECEIPT_SMS_FLOW_ID", "flow1");
     vi.stubEnv("WA_TEMPLATES_APPROVED", "of_payment_receipt");
   });
@@ -68,13 +70,33 @@ describe("sending a receipt", () => {
     await vi.advanceTimersByTimeAsync(1_500);
     await settle();
     expect(h.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: "dealer@example.com", attachments: [expect.objectContaining({ contentType: "application/pdf" })] }));
-    expect(h.sendText).toHaveBeenCalledTimes(1);
-    expect(h.sendDoc).toHaveBeenCalledTimes(1);
+    // One message: the PDF, captioned with the receipt.
+    expect(h.sendDoc).toHaveBeenCalledWith("919000000001", expect.anything(), "application/pdf", expect.stringMatching(/^OFR-.*\.pdf$/), expect.stringContaining("Payment received: ₹500"));
+    expect(h.sendText).not.toHaveBeenCalled();
     expect(h.sendFlow).toHaveBeenCalledTimes(1);
     expect(h.saved).toMatchObject({ email_status: "sent", whatsapp_status: "sent", sms_status: "sent" });
   });
-  it("uses the template when the 24-hour window is closed", async () => {
+  it("outside the 24-hour window the template carries the PDF", async () => {
     h.windowOpen = false;
+    queueReceipt(LINE.id);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await settle();
+    expect(h.sendDocTemplate).toHaveBeenCalledWith("919000000001", "itarang_of_payment_receipt", "en", expect.any(Array), expect.objectContaining({ mimeType: "application/pdf" }));
+    expect(h.sendTemplate).not.toHaveBeenCalled();
+    expect(h.saved).toMatchObject({ whatsapp_status: "sent", whatsapp_error: null });
+  });
+  it("without a PDF nothing goes yet: the cron tries again", async () => {
+    h.pdfOk = false;
+    queueReceipt(LINE.id);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await settle();
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(h.sendText).not.toHaveBeenCalled();
+    expect(h.saved).toMatchObject({ email_status: "failed", whatsapp_status: "failed", sms_status: "sent" });
+  });
+  it("sends the plain template when Meta refuses the PDF header", async () => {
+    h.windowOpen = false;
+    h.sendDocTemplate.mockResolvedValueOnce({ ok: false, providerMessageId: null, error: "132012" });
     queueReceipt(LINE.id);
     await vi.advanceTimersByTimeAsync(1_500);
     await settle();

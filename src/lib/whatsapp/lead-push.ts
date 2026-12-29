@@ -349,6 +349,12 @@ export async function resolveDealerChat(dealerCode: string): Promise<{ session: 
   return { session, waPhone: session?.wa_phone || channel.waPhones[0] || null };
 }
 
+/** The newest chat on one number, whoever it belongs to (test sends). */
+export async function chatForPhone(phone: string): Promise<{ session: SessionRow | null; waPhone: string | null }> {
+  const waPhone = toWaPhone(phone);
+  return { session: waPhone ? await newestSessionForPhones([waPhone]) : null, waPhone };
+}
+
 /**
  * E-277 — the Meta addresses of the ACTIVE salesperson who created this lead.
  * Null when the lead has none, or the member has since been deactivated —

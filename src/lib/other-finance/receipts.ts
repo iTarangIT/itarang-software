@@ -17,7 +17,7 @@ import { waEventOn, waTemplateFor } from "./wa-config";
 
 type LedgerRow = typeof dealerWalletLedger.$inferSelect;
 type ReceiptRow = typeof otherFinanceReceipts.$inferSelect;
-type Outcome = { status: "sent" | "skipped" | "failed"; error: string | null };
+export type Outcome = { status: "sent" | "skipped" | "failed"; error: string | null; messageId?: string | null; viaTemplate?: boolean };
 
 const MAX_ATTEMPTS = 3;
 const VISIBLE_AFTER_MS = [1_500, 5_000, 20_000, 60_000];
@@ -50,13 +50,14 @@ async function sendReceipt(line: LedgerRow): Promise<boolean> {
   return true;
 }
 
-async function dealerContact(code: string) {
+export async function dealerContact(code: string) {
   const [[d], [u]] = await Promise.all([
     db.select({ company: dealers.company_name, owner: dealers.owner_name, gst: dealers.gst_number, phone: dealers.owner_phone, email: dealers.owner_email }).from(dealers).where(eq(dealers.dealer_id, code)).limit(1),
     db.select({ name: users.name, phone: users.phone, email: users.email }).from(users).where(and(eq(users.dealer_id, code), eq(users.is_active, true))).orderBy(asc(users.created_at)).limit(1),
   ]);
   return {
     name: (d?.company || d?.owner || u?.name || code).trim(),
+    owner: d?.owner || u?.name || null,
     gstin: d?.gst || null,
     phone: d?.phone || u?.phone || null,
     email: d?.email || u?.email || null,
@@ -74,22 +75,35 @@ async function fileBits(line: LedgerRow) {
   return { fileNo: p?.file_no ?? null, customer: p?.full_name || p?.owner_name || null };
 }
 
-/** Send every channel that has not gone out yet and store each outcome as it lands. */
-async function deliver(row: ReceiptRow, line: LedgerRow): Promise<void> {
-  const [contact, file] = await Promise.all([dealerContact(line.dealer_code), fileBits(line)]);
-  const receipt = buildReceipt(line, { dealerCode: line.dealer_code, dealerName: contact.name, gstin: contact.gstin, ...file });
-  const due = (status: string) => status === "pending" || status === "failed";
-
-  let pdf: Buffer | null = null;
-  if (due(row.email_status) || due(row.whatsapp_status)) {
+/** Null when it cannot be made, after a second try. */
+export async function receiptPdf(r: Receipt): Promise<Buffer | null> {
+  for (let i = 0; i < 2; i++) {
     try {
       const { renderPdfFromHtml } = await import("@/lib/pdf/render-html");
-      pdf = await renderPdfFromHtml(receiptHtml(receipt));
+      return await renderPdfFromHtml(receiptHtml(r, "pdf"));
     } catch (err) {
-      // The email body and the WhatsApp text carry the whole receipt.
-      console.warn(`[other-finance/receipts] PDF for ${receipt.no} failed:`, errText(err));
+      console.warn(`[other-finance/receipts] PDF for ${r.no} failed:`, errText(err));
     }
   }
+  return null;
+}
+
+/** GST % inside every Other Finance price. */
+export async function receiptGstPct(): Promise<number> {
+  const { getOtherFinancePrices } = await import("./settings");
+  return (await getOtherFinancePrices()).gst_pct;
+}
+
+/** Send every channel that has not gone out yet and store each outcome as it lands. */
+async function deliver(row: ReceiptRow, line: LedgerRow): Promise<void> {
+  const [contact, file, gstPct] = await Promise.all([dealerContact(line.dealer_code), fileBits(line), receiptGstPct()]);
+  const receipt = buildReceipt(line, { dealerCode: line.dealer_code, dealerName: contact.name, ownerName: contact.owner, gstin: contact.gstin, gstPct, ...file });
+  const due = (status: string) => status === "pending" || status === "failed";
+
+  const pdf = due(row.email_status) || due(row.whatsapp_status) ? await receiptPdf(receipt) : null;
+  // A receipt goes with its PDF: without one, wait for the cron. Only the last try goes without.
+  const waitForPdf = !pdf && row.attempts < MAX_ATTEMPTS - 1;
+  const withPdf = (send: () => Promise<Outcome>) => async (): Promise<Outcome> => (waitForPdf ? { status: "failed", error: "the PDF could not be made, will be tried again" } : await send());
 
   const run = async (channel: "email" | "whatsapp" | "sms", send: () => Promise<Outcome>) => {
     if (!due(row[`${channel}_status`])) return;
@@ -100,13 +114,13 @@ async function deliver(row: ReceiptRow, line: LedgerRow): Promise<void> {
       .where(eq(otherFinanceReceipts.id, row.id));
   };
   await Promise.all([
-    run("email", () => emailReceipt(receipt, contact.email, pdf)),
-    run("whatsapp", () => whatsAppReceipt(receipt, pdf)),
+    run("email", withPdf(() => emailReceipt(receipt, contact.email, pdf))),
+    run("whatsapp", withPdf(() => whatsAppReceipt(receipt, pdf))),
     run("sms", () => smsReceipt(receipt, contact.phone)),
   ]);
 }
 
-async function emailReceipt(r: Receipt, to: string | null, pdf: Buffer | null): Promise<Outcome> {
+export async function emailReceipt(r: Receipt, to: string | null, pdf: Buffer | null): Promise<Outcome> {
   if (!to) return { status: "skipped", error: "no email on the dealer" };
   const { suppressJobSend } = await import("@/lib/runtime/liveSite");
   if (suppressJobSend("email")) return { status: "skipped", error: "not the live site" };
@@ -115,56 +129,66 @@ async function emailReceipt(r: Receipt, to: string | null, pdf: Buffer | null): 
     from: process.env.MAIL_FROM || process.env.SMTP_USER,
     to,
     subject: receiptSubject(r),
-    html: receiptHtml(r),
+    html: receiptHtml(r, "email"),
     attachments: pdf ? [{ filename: `${r.no}.pdf`, content: pdf, contentType: "application/pdf" }] : undefined,
   });
   return res.rejected?.length ? { status: "failed", error: "refused by the mail server" } : { status: "sent", error: null };
 }
 
-/**
- * Inside the dealer's 24-hour window: the message, then the PDF. Outside it only
- * a template is delivered. Not parked: a chat holds one parked prompt, and a
- * receipt must not push out a question the dealer still has to answer.
- */
 async function whatsAppReceipt(r: Receipt, pdf: Buffer | null): Promise<Outcome> {
   const { getDealerConfig } = await import("./settings");
   const cfg = await getDealerConfig(r.dealerCode);
   if (!waEventOn(cfg, "payment_receipt")) return { status: "skipped", error: "switched off for this dealer" };
+  const { resolveDealerChat } = await import("@/lib/whatsapp/lead-push");
+  return await sendReceiptWhatsApp(r, await resolveDealerChat(r.dealerCode), cfg, pdf);
+}
+
+type Chat = Awaited<ReturnType<typeof import("@/lib/whatsapp/lead-push").resolveDealerChat>>;
+
+/**
+ * Inside the dealer's 24-hour window: the PDF with the message as its caption, so
+ * neither arrives without the other. Outside it only a template is delivered. Not parked: a chat holds one parked prompt, and a
+ * receipt must not push out a question the dealer still has to answer.
+ */
+export async function sendReceiptWhatsApp(r: Receipt, chat: Chat, cfg: Parameters<typeof waTemplateFor>[0], pdf: Buffer | null): Promise<Outcome> {
   const { suppressJobSend } = await import("@/lib/runtime/liveSite");
   if (suppressJobSend("whatsapp")) return { status: "skipped", error: "not the live site" };
-  const [{ resolveDealerChat }, { getAdapter }, { logOutbound }, { resolveTemplate }, { inServiceWindow, oneLine }] = await Promise.all([
-    import("@/lib/whatsapp/lead-push"),
+  const [{ getAdapter }, { logOutbound }, { resolveTemplate }, { inServiceWindow, oneLine }] = await Promise.all([
     import("@/lib/whatsapp"),
     import("@/lib/whatsapp/notifications"),
     import("@/lib/whatsapp/templates"),
     import("@/lib/whatsapp/window"),
   ]);
-  const chat = await resolveDealerChat(r.dealerCode);
   if (!chat?.waPhone) return { status: "skipped", error: "no WhatsApp number on the dealer" };
   const adapter = getAdapter();
   const sessionId = chat.session?.id ?? null;
 
   if (chat.session && inServiceWindow(chat.session)) {
     const body = receiptWhatsApp(r);
+    let pdfError = "it could not be made";
+    if (pdf) {
+      const doc = await adapter.sendDocumentBytes(chat.waPhone, pdf, "application/pdf", `${r.no}.pdf`, body);
+      await logOutbound(sessionId, doc, { messageType: "document", textBody: body });
+      if (doc.ok) return { status: "sent", error: null, messageId: doc.providerMessageId };
+      pdfError = doc.error ?? "unknown";
+    }
     const res = await adapter.sendText(chat.waPhone, body);
     await logOutbound(sessionId, res, { messageType: "text", textBody: body });
     if (!res.ok) return { status: "failed", error: res.error ?? "not delivered" };
-    if (pdf) {
-      const doc = await adapter.sendDocumentBytes(chat.waPhone, pdf, "application/pdf", `${r.no}.pdf`);
-      await logOutbound(sessionId, doc, { messageType: "document", textBody: `${r.no}.pdf` });
-      // The text already carries the receipt; a retry would send that twice.
-      if (!doc.ok) return { status: "sent", error: `PDF not attached: ${doc.error ?? "unknown"}` };
-    }
-    return { status: "sent", error: null };
+    return { status: "sent", error: `PDF not attached: ${pdfError}`, messageId: res.providerMessageId };
   }
 
   const key = waTemplateFor(cfg, "payment_receipt", (k) => !!resolveTemplate(k));
   const tpl = resolveTemplate(key);
   if (!tpl) return { status: "skipped", error: "24-hour window closed and no approved template" };
   const params = (key === "of_payment_receipt" ? receiptTemplateParams(r) : [r.customer ?? r.dealerName, r.no, `${r.title.toLowerCase()} ${money(r)}`]).map((p) => oneLine(p));
-  const res = await adapter.sendTemplate(chat.waPhone, tpl.name, tpl.lang, params);
+  // Our own template has a Document header that carries the PDF. If Meta refuses
+  // it (registered without that header), the text still goes.
+  let res = key === "of_payment_receipt" && pdf ? await adapter.sendTemplateWithImageHeader(chat.waPhone, tpl.name, tpl.lang, params, { bytes: pdf, mimeType: "application/pdf", filename: `${r.no}.pdf` }) : null;
+  const carriedPdf = !!res?.ok;
+  if (!res?.ok) res = await adapter.sendTemplate(chat.waPhone, tpl.name, tpl.lang, params);
   await logOutbound(sessionId, res, { messageType: "template", textBody: params.join(" | "), templateName: tpl.name });
-  return res.ok ? { status: "sent", error: null } : { status: "failed", error: res.error ?? "not delivered" };
+  return res.ok ? { status: "sent", error: carriedPdf ? null : "sent without the PDF: this template cannot carry it", messageId: res.providerMessageId, viaTemplate: true } : { status: "failed", error: res.error ?? "not delivered" };
 }
 
 const money = (r: Receipt) => receiptTemplateParams(r)[0];
