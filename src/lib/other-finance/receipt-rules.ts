@@ -138,7 +138,7 @@ export const receiptSmsVars = (r: Receipt): Record<string, string> => ({
 
 export const receiptSubject = (r: Receipt) => `${r.title}: ${money(r.amount)} · ${r.purpose} · ${r.no}`;
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
 const LOGO_URL = "https://crm.itarang.com/itarang-logo.png";
 const LOGO_INLINE = `data:image/png;base64,${ITARANG_LOGO_PNG_BASE64}`;

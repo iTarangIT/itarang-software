@@ -596,7 +596,7 @@ async function deliverTo(
 }
 
 /** deliverTo, and what really happened to the message. */
-async function deliverDetailed(
+export async function deliverDetailed(
   target: LeadPushTarget,
   msg: LeadMessageSpec,
 ): Promise<{ result: PushResult; state: ToldState }> {
