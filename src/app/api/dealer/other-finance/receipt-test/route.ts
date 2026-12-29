@@ -1,8 +1,8 @@
 /**
  * /api/dealer/other-finance/receipt-test — the dealer's own login
- *   GET                    where this dealer's receipts go (WhatsApp number, email)
+ *   GET                    this dealer's own WhatsApp number and email, to fill the card
  *   GET ?message=<id>      what WhatsApp says about a test message: sent, delivered, read, failed
- *   POST { channel, to }   send a sample receipt, marked TEST. No payment, nothing on the ledger.
+ *   POST { channel, to }   send a sample customer EMI receipt, marked TEST. No payment is recorded.
  */
 import { z } from "zod";
 import { dealerCaller, fail, ofRoute, ok, readJson } from "@/lib/other-finance/api";

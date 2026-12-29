@@ -1,6 +1,6 @@
 "use client";
 
-/** Sends a sample payment receipt, marked TEST, and says whether it went. */
+/** Sends a sample of the customer's EMI receipt, marked TEST, and says whether it went. */
 import { useEffect, useRef, useState } from "react";
 import { MailCheck } from "lucide-react";
 import { api, Btn, Field, inputCls } from "@/components/other-finance/admin-ui";
@@ -77,8 +77,8 @@ export function ReceiptTestCard() {
 
   return (
     <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-      <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900"><MailCheck className="h-4 w-4 text-[#0047AB]" /> Test receipt</h2>
-      <p className="mt-0.5 text-xs text-gray-500">Sends a sample ₹1 payment receipt with its PDF, marked TEST. No money moves and the wallet does not change. Your own number and email are filled in. You can change them.</p>
+      <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900"><MailCheck className="h-4 w-4 text-[#0047AB]" /> Test customer EMI receipt</h2>
+      <p className="mt-0.5 text-xs text-gray-500">When you record an EMI payment, the customer automatically gets this receipt on WhatsApp, from your shop. Test it here: a sample with your shop name, address and contact goes to the number or email below, marked TEST. No payment is recorded.</p>
       <div className="mt-3 grid gap-4 md:grid-cols-2 md:gap-6">
         {row("whatsapp", "WhatsApp number", "Test WhatsApp")}
         {row("email", "Email", "Test email")}
