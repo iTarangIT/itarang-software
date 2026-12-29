@@ -1,5 +1,5 @@
 /**
- * Other/Self Finance — the "Test receipt" card on the dealer's configuration page.
+ * Other/Self Finance — the "Test receipt" card on the dealer's Other/Self Finance dashboard.
  * Uses the senders the real receipts use, so a test that arrives means a real one
  * will. Writes nothing to the wallet or to other_finance_receipts.
  */
@@ -12,6 +12,16 @@ import { OfError } from "./errors";
 import { dealerContact, emailReceipt, receiptGstPct, receiptPdf, sendReceiptWhatsApp, type Outcome } from "./receipts";
 import { testReceipt } from "./receipt-rules";
 import { getDealerConfig } from "./settings";
+
+/** The dealer may type any number or email, so tests are limited (per server process). */
+export const TESTS_PER_HOUR = 10;
+const recent = new Map<string, number[]>();
+export function allowTest(code: string, now = Date.now()): boolean {
+  const last = (recent.get(code) ?? []).filter((t) => now - t < 3600_000);
+  const allowed = last.length < TESTS_PER_HOUR;
+  recent.set(code, allowed ? [...last, now] : last);
+  return allowed;
+}
 
 export async function receiptRecipients(code: string): Promise<{ whatsapp: string | null; email: string | null }> {
   const { resolveDealerChat } = await import("@/lib/whatsapp/lead-push");

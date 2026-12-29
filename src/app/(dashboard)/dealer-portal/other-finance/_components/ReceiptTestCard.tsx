@@ -12,8 +12,9 @@ type Note = { tone: "ok" | "wait" | "bad"; text: string };
 const TONE: Record<Note["tone"], string> = { ok: "text-emerald-700", wait: "text-amber-700", bad: "text-red-700" };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function ReceiptTestCard({ code }: { code: string }) {
-  const url = `/api/admin/other-finance/dealers/${encodeURIComponent(code)}/receipt-test`;
+const url = "/api/dealer/other-finance/receipt-test";
+
+export function ReceiptTestCard() {
   const [to, setTo] = useState<Record<Channel, string>>({ whatsapp: "", email: "" });
   const [busy, setBusy] = useState<Channel | null>(null);
   const [note, setNote] = useState<Partial<Record<Channel, Note>>>({});
@@ -25,7 +26,7 @@ export function ReceiptTestCard({ code }: { code: string }) {
       if (live && r.ok) setTo((t) => ({ whatsapp: t.whatsapp || r.data.whatsapp || "", email: t.email || r.data.email || "" }));
     });
     return () => { live = false; latest.current = -1; };
-  }, [url]);
+  }, []);
 
   const send = async (channel: Channel) => {
     const say = (n: Note) => setNote((x) => ({ ...x, [channel]: n }));
@@ -75,10 +76,10 @@ export function ReceiptTestCard({ code }: { code: string }) {
   );
 
   return (
-    <section className="rounded-[20px] border border-gray-100 bg-white p-5 shadow-sm">
+    <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
       <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900"><MailCheck className="h-4 w-4 text-[#0047AB]" /> Test receipt</h2>
-      <p className="mt-0.5 text-xs text-gray-500">Sends a sample ₹1 payment receipt with its PDF, marked TEST. No money moves and the wallet does not change. Filled in with the dealer&apos;s own number and email: change them to test on yours.</p>
-      <div className="mt-3 space-y-4">
+      <p className="mt-0.5 text-xs text-gray-500">Sends a sample ₹1 payment receipt with its PDF, marked TEST. No money moves and the wallet does not change. Your own number and email are filled in. You can change them.</p>
+      <div className="mt-3 grid gap-4 md:grid-cols-2 md:gap-6">
         {row("whatsapp", "WhatsApp number", "Test WhatsApp")}
         {row("email", "Email", "Test email")}
       </div>
