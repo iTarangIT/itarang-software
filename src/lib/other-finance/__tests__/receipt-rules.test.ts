@@ -43,7 +43,7 @@ describe("payment receipts", () => {
   });
   it("names who the money was received from, on the PDF and on WhatsApp", () => {
     const both = buildReceipt(line({}), { ...ctx, ownerName: "Asha Rao" });
-    expect(receiptHtml(both)).toMatch(/Received from<\/div><div[^>]*>A &amp; B Motors \(Asha Rao\)/);
+    expect(receiptHtml(both)).toMatch(/Received from<\/td><td[^>]*>A &amp; B Motors \(Asha Rao\)<\/td>/);
     expect(receiptWhatsApp(both)).toContain("Received from: *A & B Motors (Asha Rao)*");
     // The same name is not printed twice.
     expect(receiptWhatsApp(buildReceipt(line({}), { ...ctx, ownerName: "a & b motors" }))).toContain("Received from: *A & B Motors*");

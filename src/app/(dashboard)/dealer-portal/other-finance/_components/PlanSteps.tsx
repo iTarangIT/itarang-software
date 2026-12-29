@@ -31,7 +31,7 @@ export type Payment = { id: string; kind: string; amount: string; mode: string; 
 export type Ledger = { id: string; kind: string; charge_type: string | null; description: string | null; amount: string; balance_after: string; created_at: string };
 export type Detail = {
     file: FileRowView; plan: PlanRow; verification: Verification; doc_results: Array<{ doc_type: string; label: string; status: 'verified' | 'ok' | 'missing' | 'skipped' | 'failed' | 'pending'; reason?: string | null }>;
-    schedule: Aged[]; payments: Payment[]; ledger: Ledger[]; prices: Prices; wallet_balance: number; blockers: Array<{ code: string; message: string }>;
+    schedule: Aged[]; payments: Payment[]; emi_receipts?: Record<string, { status: string; error: string | null; at: string }>; ledger: Ledger[]; prices: Prices; wallet_balance: number; blockers: Array<{ code: string; message: string }>;
     condition: PlanRow['condition']; options: { tenures: readonly number[]; modes: readonly string[]; mode_labels: Record<string, string> };
     access: { state: 'not_started' | 'active' | 'ending_soon' | 'ended'; until: string | null; days_left: number | null; read_only: boolean; renewable: boolean; label: string };
     open_device_request: { id: string; type: string; status: string; expires_at: string } | null; immobilised: boolean;

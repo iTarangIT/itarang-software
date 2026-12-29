@@ -4,7 +4,8 @@
  * the dealer configuration page, the senders and the template script share it.
  *
  * Two audiences:
- *   OF_WA_EVENTS     → messages to the DEALER, one switch each (wa_notifications)
+ *   OF_WA_EVENTS     → messages to the DEALER, and the EMI receipt to the
+ *                      CUSTOMER, one switch each (wa_notifications)
  *   reminder kinds   → EMI reminders to the CUSTOMER (customer_reminders +
  *                      reminder_settings.kinds hold their switches)
  *
@@ -31,6 +32,7 @@ export const OF_WA_EVENT_KEYS = [
   "access_period",
   "auto_recharge",
   "payment_receipt",
+  "emi_receipt",
 ] as const;
 export type OfWaEvent = (typeof OF_WA_EVENT_KEYS)[number];
 export type OfWaMessage = OfWaEvent | EmiMessageKind;
@@ -43,6 +45,8 @@ export interface OfWaEventSpec {
   defaultOn: boolean;
   /** Its own template in WA_TEMPLATES, when it has one. */
   dedicated: WaTemplateKey | null;
+  /** Who reads it; the dealer unless said otherwise. */
+  audience?: "customer";
 }
 
 export const OF_WA_EVENTS: readonly OfWaEventSpec[] = [
@@ -56,6 +60,7 @@ export const OF_WA_EVENTS: readonly OfWaEventSpec[] = [
   { key: "access_period", label: "Access period", hint: "Ending within 30 days, or ended.", defaultOn: true, dedicated: null },
   { key: "auto_recharge", label: "Auto-recharge", hint: "A mandate debit started or failed.", defaultOn: true, dedicated: null },
   { key: "payment_receipt", label: "Payment receipts", hint: "A receipt for every recharge and every file payment. The email and SMS go out either way.", defaultOn: true, dedicated: "of_payment_receipt" },
+  { key: "emi_receipt", label: "EMI receipt", hint: "A PDF receipt in the dealer's name after every EMI payment the dealer records.", defaultOn: true, dedicated: "of_emi_receipt", audience: "customer" },
 ];
 
 const SPEC = new Map(OF_WA_EVENTS.map((e) => [e.key, e]));
@@ -89,12 +94,13 @@ export function waTemplateFor(cfg: CfgLike, event: OfWaEvent, approved: (key: Wa
 /**
  * What to register in Meta Business Manager for the templates this module adds
  * (category Utility, language en). Parameter order = WA_TEMPLATES[key].params.
- * of_payment_receipt needs a DOCUMENT header (Media > Document): the receipt PDF.
+ * of_payment_receipt and of_emi_receipt need a DOCUMENT header (Media > Document): the receipt PDF.
  */
-export const OF_TEMPLATE_BODIES: Record<"of_score_ready" | "of_wallet_low" | "of_collections_due" | "of_battery_alert" | "of_payment_receipt", { body: string; example: string[] }> = {
+export const OF_TEMPLATE_BODIES: Record<"of_score_ready" | "of_wallet_low" | "of_collections_due" | "of_battery_alert" | "of_payment_receipt" | "of_emi_receipt", { body: string; example: string[] }> = {
   of_score_ready: { body: "The verification results for {{1}} are ready: {{2}}. Reply to this message to see the file and the next step.", example: ["Ram Kumar", "credit score 712"] },
   of_wallet_low: { body: "Your iTarang wallet balance is {{1}} and the next file needs {{2}}. Reply to this message to get the recharge link.", example: ["₹120", "₹300"] },
   of_collections_due: { body: "Your EMI collections for today. Due today: {{1}}. Overdue: {{2}}. Reply to this message to see the list.", example: ["3 EMIs, ₹12,750", "1 EMI, ₹4,250"] },
   of_battery_alert: { body: "Battery alert for {{1}}, battery {{2}}: {{3}}. Reply to this message to see the details.", example: ["Ram Kumar", "TK-51105-0042", "offline for more than 48 hours"] },
   of_payment_receipt: { body: "Payment receipt from iTarang. Amount: {{1}}. Paid for: {{2}}. Receipt number: {{3}}. Wallet balance after this payment: {{4}}. Thank you.", example: ["₹500", "Full payment (OF-2026-0012)", "OFR-20261229-1A2B3C4D5E", "₹1,500"] },
+  of_emi_receipt: { body: "Hello {{1}}, we have received your EMI payment. Amount paid: {{2}}. Paid on: {{3}}. Pending amount: {{4}}. Received by: {{5}}. Receipt number: {{6}}. Thank you.", example: ["Ram Kumar", "₹4,250", "29 Dec 2026", "₹38,250", "Sample Motors", "EMI-20261229-1A2B3C4D5E"] },
 };

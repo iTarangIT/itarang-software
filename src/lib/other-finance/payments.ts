@@ -11,6 +11,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm"
 import { db } from "@/lib/db";
 import { leads, otherFinanceInstallments, otherFinancePayments, otherFinancePlans } from "@/lib/db/schema";
 import { allocatePayment, type Allocation, type OpenInstallment } from "./allocate";
+import { EDIT_REVERSAL_REASON } from "./emi-receipt-rules";
 import { OfError, conflict, notFound } from "./errors";
 import { requirePlan, type PlanRow } from "./files";
 import { notifyPaymentRecorded, notifyPaymentReversed } from "./notify";
@@ -66,7 +67,7 @@ export async function recordPayment(planId: string, args: RecordArgs) {
   const amount = Math.round(Number(args.amount) || 0);
   if (amount <= 0) throw new OfError("Amount must be above zero", 400, "amount_invalid");
   if (!(PAYMENT_MODES as readonly string[]).includes(args.mode)) throw new OfError("Pick a payment mode", 400, "mode_invalid");
-  const paidOn = args.paidOn?.trim() || new Date().toISOString().slice(0, 10);
+  const paidOn = args.paidOn?.trim() || istDate(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) throw new OfError("Date must be YYYY-MM-DD", 400, "date_invalid");
 
   // Same reference, or same amount on the same day, as a live payment → ask first (Kartik review).
@@ -132,6 +133,7 @@ export async function recordPayment(planId: string, args: RecordArgs) {
 
   void notifyPaymentRecorded(plan, { amount, summary: result.alloc.summary, channel: args.channel });
   void import("./reminders").then((m) => m.sendReceivedForPayment(plan, result.payment.id)).catch(() => undefined);
+  void import("./emi-receipts").then((m) => m.sendEmiReceipt(plan, result.payment.id)).catch((err) => console.warn("[other-finance/emi-receipts] not sent:", err instanceof Error ? err.message : err));
   const { closeIfPaid } = await import("./lifecycle");
   const closed = await closeIfPaid(planId);
   return { payment: result.payment, allocation: result.alloc, closed };
@@ -157,7 +159,7 @@ export async function updatePayment(planId: string, paymentId: string, patch: { 
   }
   if (patch.amount !== undefined && Math.round(patch.amount) !== n(p.amount)) {
     // Simplest correct path: reverse + re-record, so the allocation stays true.
-    await reversePayment(planId, paymentId, { by, byName: null, reason: "Edited by the dealer within 48 h", silent: true });
+    await reversePayment(planId, paymentId, { by, byName: null, reason: EDIT_REVERSAL_REASON, silent: true });
     const re = await recordPayment(planId, {
       amount: Math.round(patch.amount),
       mode: (set.mode ?? p.mode) as PaymentMode,

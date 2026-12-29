@@ -25,7 +25,7 @@ import { customerPhone, finishCustomerMessage, logCustomerMessage } from "./cust
 import type { PlanRow } from "./files";
 import { FALLBACK_TEXT, daysFromDue, dedupeKey, fillReminder, kindForOffset, type ReminderKind, type ReminderValues } from "./reminder-rules";
 import { reminderSettingsOf } from "./settings";
-import { waTemplateChoice } from "./wa-config";
+import { waEventOn, waTemplateChoice } from "./wa-config";
 
 const istToday = (d: Date) => new Date(d.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
@@ -176,7 +176,9 @@ export async function sendReceivedForPayment(plan: PlanRow, paymentId: string): 
     const [cfg] = await db.select().from(otherFinanceDealerConfigs).where(eq(otherFinanceDealerConfigs.dealer_code, plan.dealer_code)).limit(1);
     if (!cfg?.customer_reminders) return;
     const rs = reminderSettingsOf(cfg);
-    if (!rs.kinds.includes("received") || (!rs.sms && !rs.whatsapp)) return;
+    // The EMI receipt (emi-receipts.ts) says all of this on WhatsApp: never both.
+    const whatsapp = rs.whatsapp && !waEventOn(cfg, "emi_receipt");
+    if (!rs.kinds.includes("received") || (!rs.sms && !whatsapp)) return;
     const [pay] = await db.select().from(otherFinancePayments).where(eq(otherFinancePayments.id, paymentId)).limit(1);
     if (!pay) return;
     const insts = await db.select().from(otherFinanceInstallments).where(eq(otherFinanceInstallments.plan_id, plan.id)).orderBy(otherFinanceInstallments.seq);
@@ -197,7 +199,7 @@ export async function sendReceivedForPayment(plan: PlanRow, paymentId: string): 
         paid_date: fmtDay(String(pay.paid_on)),
       },
       { paymentId: pay.id },
-      { sms: rs.sms, whatsapp: rs.whatsapp },
+      { sms: rs.sms, whatsapp },
       cfg,
     );
   } catch (err) {
