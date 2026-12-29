@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileCheck2, FileText, Landmark, Pencil, Phone, PowerOff, Receipt, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileCheck2, FileText, Landmark, Pencil, Phone, PowerOff, Receipt, RefreshCw, Send, ShieldCheck, XCircle } from 'lucide-react';
 import { api, Btn, Card, EmptyState, ErrorBox, Field, fmtDate, fmtDateTime, inputCls, KIND_LABELS, Modal, MODE_LABELS, money, OfApiError, PageSkeleton, Pills, Progress, StatusChip, todayIso, useOtherFinance } from '../_components/shared';
 import RecordPaymentModal from '../_components/RecordPaymentModal';
 import BatteryTab from '../_components/BatteryTab';
@@ -356,6 +356,17 @@ function PaymentsTab({ d, reload, onRecord }: { d: Detail; reload: () => void; o
     const scheduleTotal = d.schedule.reduce((s, r) => s + (Number(r.amount_num) || 0), 0);
     const balance = balancesAfter(d.payments, scheduleTotal);
     const dups = duplicateIds(d.payments);
+    const [sending, setSending] = useState<string | null>(null);
+    const receiptUrl = (paymentId: string) => `/api/dealer/other-finance/files/${d.plan.id}/payments/${paymentId}/receipt`;
+    const sendReceipt = async (paymentId: string) => {
+        setSending(paymentId);
+        try {
+            const r = await api<{ status: string; error: string | null }>(receiptUrl(paymentId), { method: 'POST' });
+            if (r.status === 'sent') toast.success('Receipt sent to the customer on WhatsApp');
+            else toast.error(`Receipt not sent yet: ${r.error ?? 'please try again'}`);
+            reload();
+        } catch (e) { toast.error(e instanceof OfApiError ? e.message : 'Could not send the receipt'); } finally { setSending(null); }
+    };
     return (
         <Card>
             <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4"><div><h3 className="text-sm font-bold text-gray-900">Payments</h3><p className="text-xs text-gray-500">Every transaction, newest first. Tap + to see which EMIs it paid.</p></div>{canRecord && <Btn size="sm" onClick={onRecord}><Receipt className="h-3.5 w-3.5" /> Record payment</Btn>}</div>
@@ -366,6 +377,8 @@ function PaymentsTab({ d, reload, onRecord }: { d: Detail; reload: () => void; o
                         const split = pm.allocations ?? [];
                         const isOpen = !!openPay[pm.id];
                         const after = balance.get(pm.id);
+                        const hasReceipt = pm.kind === 'emi' && !pm.reversed_at;
+                        const sent = d.emi_receipts?.[pm.id];
                         return (
                             <div key={pm.id} className={pm.reversed_at ? 'opacity-60' : ''}>
                             <div className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -381,9 +394,14 @@ function PaymentsTab({ d, reload, onRecord }: { d: Detail; reload: () => void; o
                                         {after !== undefined && <p className="text-xs font-medium text-gray-700">Balance after this payment: <span className={after > 0 ? 'text-gray-900' : 'text-emerald-700'}>{after > 0 ? money(after) : 'nothing left'}</span></p>}
                                         <p className="text-xs text-gray-500">Paid {fmtDate(pm.paid_on)}{pm.reference ? ` · ${pm.reference}` : ''}{pm.note ? ` · ${pm.note}` : ''}</p>
                                         <p className="text-[11px] text-gray-400">Recorded {fmtDateTime(pm.recorded_at)}{pm.recorded_by_name ? ` by ${pm.recorded_by_name}` : ''} via {pm.channel}{pm.reversed_at ? ` · reversed: ${pm.reversal_reason ?? ''}` : ''}</p>
+                                        {hasReceipt && sent && <p className={`text-[11px] ${sent.status === 'sent' ? 'text-emerald-700' : 'text-amber-700'}`}>{sent.status === 'sent' ? `Receipt sent to the customer ${fmtDateTime(sent.at)}` : sent.error === 'sending' ? 'Receipt is being sent to the customer' : `Receipt not sent: ${sent.error ?? 'unknown reason'}`}</p>}
                                     </div>
                                 </div>
-                                {editable && <Btn size="sm" variant="secondary" onClick={() => setEdit(pm)}><Pencil className="h-3.5 w-3.5" /> Edit</Btn>}
+                                <div className="flex flex-wrap gap-2">
+                                    {hasReceipt && <Btn size="sm" variant="secondary" onClick={() => window.open(receiptUrl(pm.id), '_blank', 'noopener')}><Download className="h-3.5 w-3.5" /> Receipt</Btn>}
+                                    {hasReceipt && <Btn size="sm" variant="secondary" loading={sending === pm.id} disabled={!!sending} onClick={() => void sendReceipt(pm.id)}><Send className="h-3.5 w-3.5" /> {sent ? 'Send again' : 'Send to customer'}</Btn>}
+                                    {editable && <Btn size="sm" variant="secondary" onClick={() => setEdit(pm)}><Pencil className="h-3.5 w-3.5" /> Edit</Btn>}
+                                </div>
                             </div>
                             {isOpen && split.length > 0 && (
                                 <div className="mx-5 mb-3 ml-14 rounded-xl border border-blue-100 bg-blue-50/40 px-3 py-2 text-xs">

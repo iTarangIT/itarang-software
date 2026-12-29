@@ -145,6 +145,13 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
     );
   };
 
+  const eventRow = (e: (typeof OF_WA_EVENTS)[number]) => (
+    <Row key={e.key} label={e.label} hint={e.hint}>
+      {templatePicker(e.key, !events[e.key])}
+      <Switch checked={events[e.key]} onChange={(v) => setEvents({ ...events, [e.key]: v })} label={e.label} />
+    </Row>
+  );
+
   return (
     <div className="space-y-5">
       <Section icon={<SlidersHorizontal className="h-4 w-4" />} title="Other/Self Finance" note="Only Sales and Admin can change anything on this page. The dealer sees the plan and the prices, nothing to edit.">
@@ -212,18 +219,14 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
 
       <Section icon={<MessageCircle className="h-4 w-4" />} title="4. WhatsApp messages to the dealer" note="The bell in the CRM always rings. The template is used when the dealer has not written in the last 24 hours.">
         <ul className="divide-y divide-gray-50">
-          {OF_WA_EVENTS.map((e) => (
-            <Row key={e.key} label={e.label} hint={e.hint}>
-              {templatePicker(e.key, !events[e.key])}
-              <Switch checked={events[e.key]} onChange={(v) => setEvents({ ...events, [e.key]: v })} label={e.label} />
-            </Row>
-          ))}
+          {OF_WA_EVENTS.filter((e) => !e.audience).map(eventRow)}
         </ul>
         {templates && !templates.general.ready && <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">The general alert ({templates.general.name}) is not approved on this server. Messages wait until the person writes first.</p>}
       </Section>
 
-      <Section icon={<Send className="h-4 w-4" />} title="5. EMI reminders to the customer" note="Sent between 9 am and 9 pm in the dealer's name. Texts come from Settings › EMI messages.">
+      <Section icon={<Send className="h-4 w-4" />} title="5. Messages to the customer" note="Reminders are sent between 9 am and 9 pm in the dealer's name. Texts come from Settings › EMI messages.">
         <ul className="divide-y divide-gray-50">
+          {OF_WA_EVENTS.filter((e) => e.audience === "customer").map(eventRow)}
           <Row label="Reminders" hint="Switches all of the messages below on or off."><Switch checked={sw.customer_reminders} onChange={(v) => setSw({ ...sw, customer_reminders: v })} label="Reminders" /></Row>
           {sw.customer_reminders && (
             <>

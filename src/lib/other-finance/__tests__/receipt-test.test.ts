@@ -24,9 +24,15 @@ vi.mock("@/lib/whatsapp/notifications", () => ({ logOutbound: async () => {} }))
 vi.mock("@/lib/whatsapp/lead-push", () => ({ resolveDealerChat: async () => h.own, chatForPhone: h.chatForPhone }));
 vi.mock("@/lib/whatsapp/window", () => ({ inServiceWindow: () => h.open, oneLine: (v: string) => v }));
 
-import { sendTestReceipt } from "../receipt-test";
+import { allowTest, sendTestReceipt, TESTS_PER_HOUR } from "../receipt-test";
 
 describe("test receipt", () => {
+  it("ten tests an hour for each dealer", () => {
+    for (let i = 0; i < TESTS_PER_HOUR; i++) expect(allowTest("L-1", 1000 + i)).toBe(true);
+    expect(allowTest("L-1", 2000)).toBe(false);
+    expect(allowTest("L-2", 2000)).toBe(true);
+    expect(allowTest("L-1", 1000 + 3600_000)).toBe(true);
+  });
   beforeEach(() => { vi.clearAllMocks(); h.open = true; vi.stubEnv("WA_TEMPLATES_APPROVED", "of_payment_receipt"); });
 
   it("WhatsApp says TEST, returns the message id, and writes no wallet line or receipt", async () => {

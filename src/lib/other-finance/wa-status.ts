@@ -30,7 +30,7 @@ export async function ofTemplateStatus(): Promise<{ general: { name: string; rea
         const r = e.dedicated ? resolveTemplate(e.dedicated) : null;
         return {
           message: e.key,
-          audience: "dealer" as const,
+          audience: e.audience ?? ("dealer" as const),
           name: e.dedicated ? (r?.name ?? WA_TEMPLATES[e.dedicated].name) : null,
           ready: !!r,
           text: e.dedicated ? OF_TEMPLATE_BODIES[e.dedicated as keyof typeof OF_TEMPLATE_BODIES].body : null,
@@ -63,6 +63,11 @@ export async function sendOfTemplateTest(message: OfWaMessage, phoneRaw: string)
   if (key === "of_payment_receipt") {
     const [{ receiptGstPct, receiptPdf }, { testReceipt }] = await Promise.all([import("./receipts"), import("./receipt-rules")]);
     const pdf = await receiptPdf(testReceipt({ dealerCode: "TEST", dealerName: "Sample dealer", gstin: null, gstPct: await receiptGstPct() }));
+    if (!pdf) return { status: "failed", error: "the receipt PDF could not be made on this server" };
+    r = await getAdapter().sendTemplateWithImageHeader(`91${phone}`, tpl.name, tpl.lang, example, { bytes: pdf, mimeType: "application/pdf", filename: "TEST-receipt.pdf" });
+  } else if (key === "of_emi_receipt") {
+    const [{ emiReceiptPdf }, { testEmiReceipt }] = await Promise.all([import("./emi-receipts"), import("./emi-receipt-rules")]);
+    const pdf = await emiReceiptPdf(testEmiReceipt());
     if (!pdf) return { status: "failed", error: "the receipt PDF could not be made on this server" };
     r = await getAdapter().sendTemplateWithImageHeader(`91${phone}`, tpl.name, tpl.lang, example, { bytes: pdf, mimeType: "application/pdf", filename: "TEST-receipt.pdf" });
   } else r = await getAdapter().sendTemplate(`91${phone}`, tpl.name, tpl.lang, example);

@@ -48,7 +48,8 @@ export type WaTemplateKey =
   | "of_wallet_low"
   | "of_collections_due"
   | "of_battery_alert"
-  | "of_payment_receipt";
+  | "of_payment_receipt"
+  | "of_emi_receipt";
 
 export interface WaTemplateSpec {
   /** Name registered in Meta Business Manager. */
@@ -241,6 +242,13 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["amount", "purpose", "receiptNo", "balance"],
     envOverride: "WA_OF_PAYMENT_RECEIPT_TEMPLATE",
     envLangOverride: "WA_OF_PAYMENT_RECEIPT_TEMPLATE_LANG",
+  },
+  of_emi_receipt: {
+    name: "itarang_of_emi_receipt",
+    lang: "en",
+    params: ["customerName", "amount", "paidOn", "pending", "dealerName", "receiptNo"],
+    envOverride: "WA_OF_EMI_RECEIPT_TEMPLATE",
+    envLangOverride: "WA_OF_EMI_RECEIPT_TEMPLATE_LANG",
   },
 };
 
