@@ -19,6 +19,7 @@ import CoBorrowerPanel, {
   type CoBorrowerGated,
 } from "./step3/CoBorrowerPanel";
 import RequestCoBorrowerModal from "./step3/RequestCoBorrowerModal";
+import ResendRequestButton from "./step3/ResendRequestButton";
 import RequestMoreDocsModal from "./step3/RequestMoreDocsModal";
 import NbfcKycVerificationCard from "./NbfcKycVerificationCard";
 import OfferNegotiationsPanel from "./OfferNegotiationsPanel";
@@ -1862,6 +1863,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
               )}
             </p>
           </div>
+          {!readOnly && data.coBorrower.requestedAt && <ResendRequestButton leadId={leadId} kind="coborrower" />}
         </div>
       )}
 

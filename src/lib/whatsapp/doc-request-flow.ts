@@ -51,6 +51,7 @@ import {
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
+import type { Told } from "@/lib/kyc/request-resend-rules";
 import { pushToLeadAndInitiator, type LeadMessage, type LeadPushTarget } from "./lead-push";
 import { preferTemplate } from "./templates";
 import { registerLeadState } from "./lead-states";
@@ -88,9 +89,9 @@ export async function pushDocRequestToWhatsApp(opts: {
   leadId: string;
   items: DocRequestItem[];
   docFor?: "primary" | "co_borrower";
-}): Promise<void> {
+}): Promise<Told[]> {
   const { leadId, items, docFor = "primary" } = opts;
-  if (items.length === 0) return;
+  if (items.length === 0) return [];
 
   const listed = items.slice(0, MAX_LISTED);
   const lines = listed.map((i) => {
@@ -116,7 +117,7 @@ export async function pushDocRequestToWhatsApp(opts: {
   const named = items.map((i) => i.docLabel.trim()).filter(Boolean);
   const docList = oneLine(named.length > 4 ? `${named.slice(0, 4).join(", ")} and ${named.length - 4} more` : named.join(", "));
 
-  await pushToLeadAndInitiator(leadId, build, build);
+  return (await pushToLeadAndInitiator(leadId, build, build)).told;
 
   function build(t: LeadPushTarget): LeadMessage {
     // "your document" is right for the customer and wrong for the dealer, who

@@ -49,7 +49,7 @@ export default function WalletPage() {
                 handler: async (resp: { razorpay_payment_id?: string; razorpay_order_id?: string; razorpay_signature?: string }) => {
                     try {
                         const r = await api<{ credited: boolean; idempotent: boolean; advanced: number; wallet: WalletSummary }>('/api/dealer/other-finance/wallet/recharge/confirm', {
-                            method: 'POST', json: { order_id: resp.razorpay_order_id, payment_id: resp.razorpay_payment_id, signature: resp.razorpay_signature, amount: order.amount_rupees },
+                            method: 'POST', json: { order_id: resp.razorpay_order_id, payment_id: resp.razorpay_payment_id, signature: resp.razorpay_signature },
                         });
                         toast.success(`${money(order.amount_rupees)} added · balance ${money(r.wallet.balance)}${r.advanced ? ` · ${r.advanced} waiting file${r.advanced === 1 ? '' : 's'} moved on` : ''}`);
                         reload();

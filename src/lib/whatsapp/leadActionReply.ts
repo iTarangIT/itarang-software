@@ -264,6 +264,7 @@ export const INITIATOR_ACTIONS: ReadonlySet<LeadActionKey> = new Set<LeadActionK
   "cb_start",
   "cb_later",
   "dr_send",
+  "xd_start",
 ]);
 
 /**
@@ -296,7 +297,13 @@ export async function initiatorDealerForLead(
     // review row; partner_leads says whose it is.
     const { executiveWaPhonesForLead } = await import("@/lib/trontek/direct");
     phones.push(...(await executiveWaPhonesForLead(leadId)).phones);
-    if (phones.length === 0) return null;
+    if (phones.length === 0) {
+      // 29 Dec 2026 — a file kept with iTarang House (same rule as resolveInitiatorTarget).
+      const { operatorWhoStartedLead } = await import("./operator-leads");
+      const op = await operatorWhoStartedLead(leadId);
+      if (!op) return null;
+      phones.push(op.phone);
+    }
   }
   const userIds = [...new Set(reviews.map((r) => r.userId).filter((u): u is string => !!u))];
   if (userIds.length) {

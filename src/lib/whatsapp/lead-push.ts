@@ -35,7 +35,7 @@
  * re-hydrates the right one.
  */
 
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 
 import { phoneLookupVariants } from "@/lib/ai/phone";
 import { db } from "@/lib/db/index";
@@ -47,6 +47,7 @@ import {
   leadDealerReviews,
   leads,
   users,
+  whatsappMessages,
   whatsappOnboardingSessions,
   whatsappOperators,
 } from "@/lib/db/schema";
@@ -56,8 +57,10 @@ import { getAdapter } from "./index";
 import { logOutbound } from "./notifications";
 import { sendOrPark, type NudgeSpec, type ParkedPrompt } from "./outbound";
 import type { SessionRow } from "./session-store";
+import type { Told, ToldState } from "@/lib/kyc/request-resend-rules";
 import { assertParamCount, quickReplyPayloads, resolveTemplate } from "./templates";
 import { oneLine } from "./window";
+import { primaryAlsoHears, sameChannel, workTarget } from "./work-target";
 
 /**
  * States in which a chat is genuinely sitting and waiting for something we are
@@ -217,6 +220,8 @@ export interface LeadPushTarget {
    *  owns this lead, chatting from their own number. pushToLeadBoth uses it to
    *  copy milestone messages to the dealer's own chat as well. */
   viaSalesperson?: boolean;
+  /** The iTarang salesperson who started the file (resolveWorkTarget). */
+  viaInitiator?: boolean;
 }
 
 /**
@@ -334,6 +339,14 @@ async function dealerChannelForLead(
       app?.companyName ||
       null,
   };
+}
+
+/** The dealer's own chat (or just the number, when they have no chat yet), without a lead. */
+export async function resolveDealerChat(dealerCode: string): Promise<{ session: SessionRow | null; waPhone: string | null } | null> {
+  const channel = await dealerChannelForLead(dealerCode);
+  if (!channel) return null;
+  const session = await newestSessionForPhones(channel.waPhones);
+  return { session, waPhone: session?.wa_phone || channel.waPhones[0] || null };
 }
 
 /**
@@ -573,12 +586,36 @@ async function deliverTo(
   target: LeadPushTarget,
   msg: LeadMessageSpec,
 ): Promise<PushResult> {
+  return (await deliverDetailed(target, msg)).result;
+}
+
+/** deliverTo, and what really happened to the message. */
+async function deliverDetailed(
+  target: LeadPushTarget,
+  msg: LeadMessageSpec,
+): Promise<{ result: PushResult; state: ToldState }> {
   const built = typeof msg === "function" ? msg(target) : msg;
   if (target.session) {
-    await sendOrPark(target.session, built.prompt, built.nudge);
-    return "session";
+    const startedAt = new Date();
+    const state = await sendOrPark(target.session, built.prompt, built.nudge);
+    if (state !== "sent") return { result: "session", state };
+    // reply() does not return a refusal by Meta; the message log has it.
+    const [last] = await db
+      .select({ status: whatsappMessages.delivery_status })
+      .from(whatsappMessages)
+      .where(
+        and(
+          eq(whatsappMessages.session_id, target.session.id),
+          eq(whatsappMessages.direction, "outbound"),
+          gte(whatsappMessages.created_at, new Date(startedAt.getTime() - 5_000)),
+        ),
+      )
+      .orderBy(desc(whatsappMessages.created_at))
+      .limit(1);
+    return { result: "session", state: last?.status === "failed" ? "failed" : "sent" };
   }
-  return await pushCold(target, built.nudge);
+  const result = await pushCold(target, built.nudge);
+  return { result, state: result === "cold" ? "nudged" : "failed" };
 }
 
 /**
@@ -779,9 +816,16 @@ export async function resolveInitiatorTarget(
     // review row; partner_leads still says whose it is.
     const { executiveWaPhonesForLead } = await import("@/lib/trontek/direct");
     const exec = await executiveWaPhonesForLead(leadId);
-    if (exec.phones.length === 0) return null;
     name = exec.name;
     raw.push(...exec.phones);
+    if (exec.phones.length === 0) {
+      // 29 Dec 2026 — nor has a file an iTarang salesperson kept with House.
+      const { operatorWhoStartedLead } = await import("./operator-leads");
+      const op = await operatorWhoStartedLead(leadId);
+      if (!op) return null;
+      name = op.name;
+      raw.push(op.phone);
+    }
   }
 
   // The number that actually sent the file wins; the login's operator / user
@@ -831,7 +875,8 @@ export async function resolveInitiatorTarget(
 }
 
 /**
- * Send to the file's iTarang salesperson as well as the usual audience. The
+ * Send to the file's iTarang salesperson as well as its dealer. 29 Dec 2026
+ * (user): the CUSTOMER is left out when the file has a salesperson. The
  * usual push is skipped when it would land in the SAME chat (an operator hub
  * still pointing at the lead) — the salesperson copy replaces it there.
  * Same best-effort contract as `pushToLead`.
@@ -840,7 +885,8 @@ export async function pushToLeadAndInitiator(
   leadId: string,
   msg: LeadMessageSpec,
   initiatorMsg: LeadMessageSpec,
-): Promise<{ lead: PushResult; initiator: PushResult }> {
+): Promise<{ lead: PushResult; initiator: PushResult; told: Told[] }> {
+  const told: Told[] = [];
   let initiator: LeadPushTarget | null = null;
   try {
     initiator = await resolveInitiatorTarget(leadId);
@@ -850,8 +896,10 @@ export async function pushToLeadAndInitiator(
   let leadRes: PushResult = "none";
   try {
     const primary = await resolveLeadTarget(leadId);
-    if (primary && !(initiator && sameChannel(primary, initiator))) {
-      leadRes = await deliverTo(primary, msg);
+    if (primary && primaryAlsoHears(primary, initiator)) {
+      const d = await deliverDetailed(primary, msg);
+      leadRes = d.result;
+      told.push({ name: primary.greetName, state: d.state });
     }
   } catch (err) {
     console.error(`[WhatsApp/lead-push] push for ${leadId} failed:`, err);
@@ -859,21 +907,43 @@ export async function pushToLeadAndInitiator(
   let initRes: PushResult = "none";
   if (initiator) {
     try {
-      initRes = await deliverTo(initiator, initiatorMsg);
+      const d = await deliverDetailed(initiator, initiatorMsg);
+      initRes = d.result;
+      told.push({ name: initiator.greetName, state: d.state });
     } catch (err) {
       console.error(`[WhatsApp/lead-push] initiator push for ${leadId} failed:`, err);
+      told.push({ name: initiator.greetName, state: "failed" });
     }
   }
-  return { lead: leadRes, initiator: initRes };
+  return { lead: leadRes, initiator: initRes, told };
 }
 
-/** Same conversation, or the same Meta address with no conversation yet. */
-function sameChannel(a: LeadPushTarget, b: LeadPushTarget): boolean {
-  if (a.session && b.session) return a.session.id === b.session.id;
-  if (!a.session && !b.session) return Boolean(a.waPhone) && a.waPhone === b.waPhone;
-  // One has a chat and the other does not; if they are the same number the cold
-  // template would land in that same chat.
-  return Boolean(a.waPhone) && a.waPhone === b.waPhone;
+/**
+ * 29 Dec 2026 — the one person a work update on this file goes to: its dealer,
+ * else the iTarang salesperson who started it, else (nobody else has it) the
+ * customer.
+ */
+export async function resolveWorkTarget(leadId: string): Promise<LeadPushTarget | null> {
+  const primary = await resolveLeadTarget(leadId);
+  if (primary?.audience === "dealer") return primary;
+  let salesperson: LeadPushTarget | null = null;
+  try {
+    salesperson = await resolveInitiatorTarget(leadId);
+  } catch (err) {
+    console.error(`[WhatsApp/lead-push] initiator lookup for ${leadId} failed:`, err);
+  }
+  return workTarget(primary, salesperson && { ...salesperson, viaInitiator: true });
+}
+
+/** Deliver a work update (resolveWorkTarget). Same best-effort contract as `pushToLead`. */
+export async function pushToLeadWorker(leadId: string, msg: LeadMessageSpec): Promise<PushResult> {
+  try {
+    const target = await resolveWorkTarget(leadId);
+    return target ? await deliverTo(target, msg) : "none";
+  } catch (err) {
+    console.error(`[WhatsApp/lead-push] work push for ${leadId} failed:`, err);
+    return "none";
+  }
 }
 
 /**

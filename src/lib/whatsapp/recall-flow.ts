@@ -4,7 +4,7 @@
  * Admin pulls a file back from the lender to fix something, then sends it
  * again. Both moves are admin-side; the dealer only needs to hear about them,
  * so this module is push-only — no state, no handler, no button. The text is
- * addressed to the OWNING DEALER's chat: `pushToLead` resolves to the dealer's
+ * addressed to the OWNING DEALER's chat: `pushToLeadWorker` resolves to the dealer's
  * channel first, and the copy is written for that audience.
  *
  * Called via dynamic import from the admin recall/resubmit routes; keep the
@@ -16,7 +16,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/index";
 import { leads } from "@/lib/db/schema";
 
-import { pushToLead } from "./lead-push";
+import { pushToLeadWorker } from "./lead-push";
 import { oneLine } from "./window";
 
 export async function pushRecallToWhatsApp(
@@ -51,7 +51,7 @@ export async function pushRecallToWhatsApp(
       : `✅ *File resubmitted.*\n\n${fileLine}\n` +
         `Your customer's file is back with ${opts.nbfcName ?? "the lender"}.`;
 
-  await pushToLead(leadId, (t) => ({
+  await pushToLeadWorker(leadId, (t) => ({
     prompt: { kind: "text", body },
     nudge: {
       template: "lead_action",

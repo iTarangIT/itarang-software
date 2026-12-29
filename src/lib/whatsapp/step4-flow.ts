@@ -87,7 +87,7 @@ import {
 } from "./dispatch-flow";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
-import { pushToLead } from "./lead-push";
+import { pushToLead, pushToLeadWorker } from "./lead-push";
 import { registerLeadState } from "./lead-states";
 import {
   optionLabel,
@@ -300,6 +300,8 @@ export async function pushStep4ToWhatsApp(leadId: string): Promise<void> {
 // Entry: an NBFC rejected the file (E-275)
 // ---------------------------------------------------------------------------
 
+const CHOOSE_ANOTHER = "\n\nYou can choose another lender for this customer.";
+
 async function rejectionBody(
   leadId: string,
   nbfcName: string,
@@ -321,8 +323,8 @@ async function rejectionBody(
   return (
     `❌ *${nbfcName} rejected the file*\n\n` +
     `File: ${name} · ${mobile}\n` +
-    `Reason: ${note.trim() || "—"}\n\n` +
-    `You can choose another lender for this customer.`
+    `Reason: ${note.trim() || "—"}` +
+    CHOOSE_ANOTHER
   );
 }
 
@@ -332,7 +334,9 @@ function rejectionButtons(leadId: string): ReplyButton[] {
 
 /**
  * The admin forwarded an NBFC's rejection to the dealer. Lands in the OWNING
- * DEALER's chat (`pushToLead` resolves the dealer channel first). The lender
+ * DEALER's chat (`pushToLeadWorker`), or the iTarang
+ * salesperson's when the file has no dealer; they get no lender button, as
+ * choosing one is not theirs to do from WhatsApp. The lender
  * IS named here — this message goes to the dealer, who already knows which
  * NBFC they routed to, and the reason is theirs to act on.
  *
@@ -344,8 +348,10 @@ export async function pushRejectionToWhatsApp(
 ): Promise<void> {
   const body = await rejectionBody(leadId, opts.nbfcName, opts.note);
   if (!body) return;
-  await pushToLead(leadId, (t) => ({
-    prompt: { kind: "text", body, buttons: rejectionButtons(leadId) },
+  await pushToLeadWorker(leadId, (t) => ({
+    prompt: t.viaInitiator
+      ? { kind: "text", body: body.replace(CHOOSE_ANOTHER, "") }
+      : { kind: "text", body, buttons: rejectionButtons(leadId) },
     nudge: {
       template: "lead_action",
       params: [

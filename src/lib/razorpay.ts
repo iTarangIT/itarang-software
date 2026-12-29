@@ -289,6 +289,11 @@ export async function fetchPayment(paymentId: string) {
   return getRazorpay().payments.fetch(paymentId) as Promise<Record<string, any>>;
 }
 
+/** Fetch an order — its notes say what the money was for and who it belongs to. */
+export async function fetchOrder(orderId: string) {
+  return getRazorpay().orders.fetch(orderId) as unknown as Promise<Record<string, unknown>>;
+}
+
 /** Fetch a customer's saved token — its `recurring_details.status` says
  *  whether the bank has confirmed / rejected the e-mandate yet. */
 export async function fetchCustomerToken(customerId: string, tokenId: string) {

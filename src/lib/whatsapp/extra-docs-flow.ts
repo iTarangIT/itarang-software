@@ -55,7 +55,7 @@ import {
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
-import { pushToLead, resolveLeadTarget } from "./lead-push";
+import { pushToLeadWorker, resolveWorkTarget } from "./lead-push";
 import { registerLeadState } from "./lead-states";
 import {
   type Ctx,
@@ -608,7 +608,7 @@ export async function pushExtraDocsRequest(opts: {
     listed.push(`• …and ${items.length - listed.length} more`);
   }
 
-  const result = await pushToLead(leadId, (t) => {
+  const result = await pushToLeadWorker(leadId, (t) => {
     const whose =
       t.audience === "dealer" ? `${t.customerName}'s application` : "your application";
     return {
@@ -648,9 +648,10 @@ export async function pushExtraDocsRequest(opts: {
   // and the button re-hydrates from the database).
   if (result === "none") return;
   try {
-    const target = await resolveLeadTarget(leadId);
+    const target = await resolveWorkTarget(leadId);
     const session = target?.session;
-    if (!session) return;
+    // Save Drafts is the dealer's menu; the salesperson opens it from the button.
+    if (!session || target.viaInitiator) return;
     const ctx = (session.context ?? {}) as Ctx;
     if (ctx.lead?.leadId === leadId && session.current_state.startsWith("DC_XD_")) return;
     const customerName =

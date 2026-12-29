@@ -424,9 +424,9 @@ async function tellDealer(leadId: string, nbfcName: string, customer: string | n
     console.warn("[nbfc-routing] dealer bell failed", err instanceof Error ? err.message : String(err));
   }
   try {
-    const { pushToLead } = await import("@/lib/whatsapp/lead-push");
+    const { pushToLeadWorker } = await import("@/lib/whatsapp/lead-push");
     // Lender names stay masked on WhatsApp, as in the Step 4 lender list.
-    await pushToLead(leadId, (t) => ({
+    await pushToLeadWorker(leadId, (t) => ({
       prompt: {
         kind: "text",
         body:
