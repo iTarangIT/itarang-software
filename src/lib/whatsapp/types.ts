@@ -124,6 +124,8 @@ export interface WhatsAppAdapter {
    * `imageBytes` is optional so a caller with an approved image template but no
    * usable photo still sends: the header is dropped and the body goes alone,
    * which is a degraded message rather than no message.
+   *
+   * A PDF (mimeType application/pdf) goes as a DOCUMENT header instead.
    */
   sendTemplateWithImageHeader(
     to: string,

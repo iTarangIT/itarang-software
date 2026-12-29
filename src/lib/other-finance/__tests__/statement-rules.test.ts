@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMonth, monthLabel, monthOf, previousMonth, statementLines, statementTotals } from "../statement-rules";
+import { isMonth, monthLabel, monthOf, previousMonth, splitGst, statementLines, statementTotals } from "../statement-rules";
 
 const rows = [
   { id: "1", kind: "topup", charge_type: null, amount: "1000", description: "Recharge", plan_id: null, created_at: new Date("2026-11-02T05:00:00Z") },
@@ -17,19 +17,27 @@ describe("statementLines + statementTotals — Phase 3 GST statement", () => {
     expect(lines[0].date).toBe("2026-11-02");
     expect(lines[1].amount).toBe(-40);
   });
-  it("totals: charges 140, refunds 60, taxable 80, GST 18% = 14.4, total 94.4, recharges 1000 (manual credit not a recharge)", () => {
+  it("totals: charges 140, refunds 60, total 80 with GST 18% inside = 67.80 + 12.20, recharges 1000 (manual credit not a recharge)", () => {
     const t = statementTotals(lines, 18);
     expect(t.charges).toBe(140);
     expect(t.refunds).toBe(60);
-    expect(t.taxable).toBe(80);
+    expect(t.taxable).toBe(67.8);
     expect(t.gst_pct).toBe(18);
-    expect(t.gst_amount).toBe(14.4);
-    expect(t.total).toBe(94.4);
+    expect(t.gst_amount).toBe(12.2);
+    expect(t.total).toBe(80);
     expect(t.recharges).toBe(1000);
     expect(t.credits).toBe(500);
     expect(t.files_charged).toBe(2);
     expect(t.by_type.processing).toEqual({ count: 2, amount: 80 });
     expect(t.by_type.disbursal).toEqual({ count: 1, amount: 60 });
+  });
+  it("the GST split always adds up to the amount paid", () => {
+    expect(splitGst(180, 18)).toEqual({ taxable: 152.54, gst: 27.46 });
+    expect(splitGst(180, 0)).toEqual({ taxable: 180, gst: 0 });
+    for (const a of [1, 20, 40, 60, 99.99, 1000, 2000.5]) {
+      const s = splitGst(a, 18);
+      expect(Math.round((s.taxable + s.gst) * 100)).toBe(Math.round(a * 100));
+    }
   });
   it("empty month", () => {
     const t = statementTotals([], 18);

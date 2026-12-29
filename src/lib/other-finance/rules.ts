@@ -24,7 +24,7 @@ export interface OtherFinancePrices {
   /** A second report on the same file inside this window needs a reason. */
   report_rerun_days: number;
   // ── E-405 Phase 2 / 3 ──
-  /** GST % applied on the monthly statement of charges (Finance to confirm; 18 placeholder). */
+  /** GST % included in every price; shown on receipts and the monthly statement. */
   gst_pct: number;
   /** ₹ charged from the wallet to renew a file's access for another access period. 0 = renewal is free. */
   renewal_charge: number;
