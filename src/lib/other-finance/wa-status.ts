@@ -58,7 +58,14 @@ export async function sendOfTemplateTest(message: OfWaMessage, phoneRaw: string)
   const tpl = resolveTemplate(key);
   if (!tpl) throw new OfError(`${WA_TEMPLATES[key].name} is not marked approved on this server yet (WA_TEMPLATES_APPROVED).`, 409, "not_approved");
   const { getAdapter } = await import("@/lib/whatsapp");
-  const r = await getAdapter().sendTemplate(`91${phone}`, tpl.name, tpl.lang, OF_TEMPLATE_BODIES[key as keyof typeof OF_TEMPLATE_BODIES].example);
+  const example = OF_TEMPLATE_BODIES[key as keyof typeof OF_TEMPLATE_BODIES].example;
+  let r;
+  if (key === "of_payment_receipt") {
+    const [{ receiptGstPct, receiptPdf }, { testReceipt }] = await Promise.all([import("./receipts"), import("./receipt-rules")]);
+    const pdf = await receiptPdf(testReceipt({ dealerCode: "TEST", dealerName: "Sample dealer", gstin: null, gstPct: await receiptGstPct() }));
+    if (!pdf) return { status: "failed", error: "the receipt PDF could not be made on this server" };
+    r = await getAdapter().sendTemplateWithImageHeader(`91${phone}`, tpl.name, tpl.lang, example, { bytes: pdf, mimeType: "application/pdf", filename: "TEST-receipt.pdf" });
+  } else r = await getAdapter().sendTemplate(`91${phone}`, tpl.name, tpl.lang, example);
   if (!r.ok) return { status: "failed", error: r.error ?? "send failed" };
   return r.providerMessageId ? { status: "sent", error: null } : { status: "skipped", error: "not sent (dry run or not the live site)" };
 }

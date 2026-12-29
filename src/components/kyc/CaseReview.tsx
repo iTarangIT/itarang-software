@@ -1855,8 +1855,11 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-gray-900">Co-borrower KYC requested — awaiting dealer submission</p>
+            <p className="text-sm font-bold text-gray-900">
+              {data.coBorrower.requestedAt ? "Co-borrower KYC requested — awaiting dealer submission" : "Co-borrower not submitted — no request sent yet"}
+            </p>
             <p className="text-xs text-gray-600 mt-0.5">
+              {!data.coBorrower.requestedAt && "A co-borrower was opened on this file, but nobody has been asked for the details. "}
               Documents and verification controls will appear here once the dealer submits Step 3.
               {data.coBorrower.requestedAt && (
                 <> Requested on {new Date(data.coBorrower.requestedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}.</>
@@ -1864,6 +1867,16 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             </p>
           </div>
           {!readOnly && data.coBorrower.requestedAt && <ResendRequestButton leadId={leadId} kind="coborrower" />}
+          {/* No saved request (the record came from the dealer page or a chat): nothing to resend, so ask now. */}
+          {!readOnly && !data.coBorrower.requestedAt && (
+            <button
+              type="button"
+              onClick={() => setShowCoBorrowerModal(true)}
+              className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-300 bg-white text-amber-800 hover:bg-amber-50 transition-colors flex-shrink-0"
+            >
+              Send request
+            </button>
+          )}
         </div>
       )}
 

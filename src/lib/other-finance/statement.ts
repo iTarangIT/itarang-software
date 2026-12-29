@@ -1,12 +1,13 @@
 /**
  * Other Finance — monthly statement with GST + Admin revenue report (doc §13
  * Phase 3). The wallet is prepaid, so the statement is a usage statement of the
- * month's charge lines; GST is applied to the taxable value (charges − refunds).
+ * month's charge lines (charges − refunds); the prices include GST.
  * Mirrors monthlyStatement() in src/lib/nbfc/charging.ts, keyed by dealer.
  */
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dealerWalletLedger, dealerWallets, dealers, otherFinancePlans, otherFinanceStatements } from "@/lib/db/schema";
+import { ITARANG_COMPANY } from "@/lib/brand/company";
 import { OfError } from "./errors";
 import { getOtherFinancePrices } from "./settings";
 import { isMonth, monthLabel, monthOf, previousMonth, statementLines, statementTotals, type StatementLine, type StatementTotals } from "./statement-rules";
@@ -119,27 +120,27 @@ export function statementHtml(s: Statement): string {
   .foot { margin-top: 18px; font-size: 9.5px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 8px; }
 </style></head><body>
 <div class="head">
-  <div><h1>iTarang · Other/Self Finance</h1><div class="muted">Wallet usage statement · ${esc(s.label)}</div></div>
+  <div><h1>iTarang · Other/Self Finance</h1><div class="muted">Wallet usage statement · ${esc(s.label)}</div><div class="muted">${esc(ITARANG_COMPANY.name)} · GSTIN ${esc(ITARANG_COMPANY.gstin)}</div></div>
   <div style="text-align:right"><div><b>${esc(s.dealer.name)}</b></div><div class="muted">${esc(s.dealer_code)}${s.dealer.gstin ? ` · GSTIN ${esc(s.dealer.gstin)}` : ""}</div><div class="muted">Generated ${esc(s.generated_at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }))}</div></div>
 </div>
 <div class="tiles">
   <div class="tile"><span class="muted">Opening balance</span><b>${inr(s.opening_balance)}</b></div>
   <div class="tile"><span class="muted">Recharges</span><b>${inr(s.totals.recharges)}</b></div>
-  <div class="tile"><span class="muted">Charges (net of refunds)</span><b>${inr(s.totals.taxable)}</b></div>
+  <div class="tile"><span class="muted">Charges (net of refunds)</span><b>${inr(s.totals.total)}</b></div>
   <div class="tile"><span class="muted">Closing balance</span><b>${inr(s.closing_balance)}</b></div>
 </div>
 <div class="grid">
   <div class="box"><h2 style="margin-top:0">Charges by type</h2><table><tr><th>Type</th><th class="r">Lines</th><th class="r">Amount</th></tr>${byType || `<tr><td colspan="3" class="muted">No charges this month.</td></tr>`}</table></div>
   <div class="box"><h2 style="margin-top:0">GST summary</h2><table class="totals">
-    <tr><td>Taxable value (charges − refunds)</td><td class="r">${inr(s.totals.taxable)}</td></tr>
+    <tr><td>Taxable value</td><td class="r">${inr(s.totals.taxable)}</td></tr>
     <tr><td>GST @ ${s.totals.gst_pct}%</td><td class="r">${inr(s.totals.gst_amount)}</td></tr>
-    <tr class="grand"><td>Total for the month</td><td class="r">${inr(s.totals.total)}</td></tr>
+    <tr class="grand"><td>Charges less refunds (GST included)</td><td class="r">${inr(s.totals.total)}</td></tr>
     <tr><td class="muted">Files charged</td><td class="r muted">${s.totals.files_charged}</td></tr>
   </table></div>
 </div>
 <h2>Ledger · ${s.lines.length} line${s.lines.length === 1 ? "" : "s"}</h2>
 <table><tr><th>Date</th><th>Kind</th><th>Description</th><th class="r">Amount</th></tr>${rows || `<tr><td colspan="4" class="muted">No wallet activity this month.</td></tr>`}</table>
-<div class="foot">The wallet is prepaid: recharges are not taxed here; GST is shown on the month's charges. Prices per Settings › Other/Self Finance at the time of each charge. Questions: it@itarang.com.</div>
+<div class="foot">The wallet is prepaid: this statement shows the GST included in the month's charges. Prices per Settings › Other/Self Finance at the time of each charge. Questions: it@itarang.com.</div>
 </body></html>`;
 }
 

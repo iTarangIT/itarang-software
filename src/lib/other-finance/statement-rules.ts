@@ -3,8 +3,9 @@
  * with GST, revenue report for Admin"). PURE.
  *
  * The wallet is prepaid, so the statement is a USAGE statement: the month's
- * charge lines (processing · disbursal · renewal) less refunds = taxable value;
- * GST on top; recharges listed for reconciliation, not taxed here.
+ * charge lines (processing · disbursal · renewal) less refunds. Every price
+ * INCLUDES GST (user, 29 Dec 2026), so the total is what left the wallet and the
+ * GST is worked out of it. Recharges are listed for reconciliation.
  */
 export interface LedgerLineLike {
   id: string;
@@ -32,16 +33,23 @@ export interface StatementTotals {
   by_type: Record<string, { count: number; amount: number }>;
   charges: number; // gross charges (positive)
   refunds: number; // positive
-  taxable: number; // charges − refunds, never below 0
+  taxable: number; // the total without its GST
   gst_pct: number;
   gst_amount: number;
-  total: number; // taxable + gst
+  total: number; // charges − refunds, never below 0; GST included
   recharges: number; // topups paid by the dealer
   credits: number; // manual credits by iTarang
   files_charged: number;
 }
 
 export const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** The GST inside an amount that already includes it. The two parts always add up to the amount. */
+export function splitGst(amount: number, gstPct: number): { taxable: number; gst: number } {
+  const taxable = r2(amount / (1 + Math.max(0, gstPct) / 100));
+  return { taxable, gst: r2(amount - taxable) };
+}
+
 const num = (v: number | string) => (typeof v === "number" ? v : Number(v)) || 0;
 
 export function statementLines(rows: LedgerLineLike[]): StatementLine[] {
@@ -83,8 +91,8 @@ export function statementTotals(lines: StatementLine[], gstPct: number): Stateme
       credits += Math.max(0, l.amount);
     }
   }
-  const taxable = r2(Math.max(0, charges - refunds));
-  const gst_amount = r2((taxable * gstPct) / 100);
+  const total = r2(Math.max(0, charges - refunds));
+  const { taxable, gst: gst_amount } = splitGst(total, gstPct);
   return {
     by_type,
     charges: r2(charges),
@@ -92,7 +100,7 @@ export function statementTotals(lines: StatementLine[], gstPct: number): Stateme
     taxable,
     gst_pct: gstPct,
     gst_amount,
-    total: r2(taxable + gst_amount),
+    total,
     recharges: r2(recharges),
     credits: r2(credits),
     files_charged: files.size,
