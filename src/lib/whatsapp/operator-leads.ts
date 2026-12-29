@@ -16,7 +16,15 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
-import { auditLogs, consentRecords, kycDocuments, leadDealerReviews, leads } from "@/lib/db/schema";
+import {
+  auditLogs,
+  consentRecords,
+  kycDocuments,
+  leadDealerReviews,
+  leads,
+  whatsappOnboardingSessions,
+  whatsappOperators,
+} from "@/lib/db/schema";
 import { dealerDisplayNames, LEAD_PUSHED_TO_DEALER } from "@/lib/leads/pushGuards";
 
 /** customer-lead.ts's placeholder name for a lead created before the name was asked. */
@@ -119,6 +127,29 @@ export async function operatorOwnsLead(
 ): Promise<boolean> {
   if (!leadId) return false;
   return (await candidateLeadIds(opts)).has(leadId);
+}
+
+/**
+ * 29 Dec 2026 — the iTarang salesperson who started a file that was kept with
+ * iTarang House. Such a file has no lead_dealer_reviews row; the salesperson's
+ * own hub (ctx.op.myLeadIds) is what says whose it is. Active operators only;
+ * the most recently used chat wins.
+ */
+export async function operatorWhoStartedLead(leadId: string): Promise<{ name: string | null; phone: string } | null> {
+  const [row] = await db
+    .select({ name: whatsappOperators.display_name, phone: whatsappOperators.wa_phone })
+    .from(whatsappOnboardingSessions)
+    .innerJoin(whatsappOperators, eq(whatsappOperators.wa_phone, whatsappOnboardingSessions.wa_phone))
+    .where(
+      and(
+        eq(whatsappOnboardingSessions.session_kind, "operator_hub"),
+        eq(whatsappOperators.is_active, true),
+        sql`${whatsappOnboardingSessions.context} -> 'op' -> 'myLeadIds' @> ${JSON.stringify([leadId])}::jsonb`,
+      ),
+    )
+    .orderBy(sql`${whatsappOnboardingSessions.last_inbound_at} DESC NULLS LAST`)
+    .limit(1);
+  return row ?? null;
 }
 
 export function maskMobile(m: string | null | undefined): string {

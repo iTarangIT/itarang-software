@@ -65,6 +65,7 @@ import { classifyDocument } from "./extraction";
 import { getAdapter } from "./index";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
+import type { Told } from "@/lib/kyc/request-resend-rules";
 import { pushToLeadAndInitiator, type LeadMessage, type LeadPushTarget } from "./lead-push";
 import { preferTemplate } from "./templates";
 import { registerLeadState } from "./lead-states";
@@ -244,14 +245,14 @@ const CO_BORROWER_QUESTIONS: CbQuestion[] = [
 export async function pushCoBorrowerRequest(
   leadId: string,
   reason?: string | null,
-): Promise<void> {
+): Promise<Told[]> {
   const why = reason?.trim();
 
   // The work is identical whoever does it; only the subject of the sentence
   // changes. A dealer running the file is told WHOSE application this is — they
   // are holding several — and that the relative belongs to the customer, not to
   // them.
-  await pushToLeadAndInitiator(leadId, build, build);
+  return (await pushToLeadAndInitiator(leadId, build, build)).told;
 
   function build(t: LeadPushTarget): LeadMessage {
     const dealerSide = t.audience === "dealer";

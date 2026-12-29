@@ -51,7 +51,7 @@ import { selectOfferWinner } from "@/lib/leads/select-winner";
 import type { ActiveDealer } from "./customer-lead";
 import { leadActionId } from "./leadActionButton";
 import { registerLeadAction } from "./leadActionReply";
-import { pushToLead, pushToLeadAndInitiator, type LeadMessage, type LeadPushTarget } from "./lead-push";
+import { pushToLead, pushToLeadAndInitiator, pushToLeadWorker, type LeadMessage, type LeadPushTarget } from "./lead-push";
 import { registerLeadState } from "./lead-states";
 import { labelFor, schemeLabelsForLead } from "./scheme-name";
 import {
@@ -228,7 +228,7 @@ export async function pushOfferFixedToWhatsApp(
 
   const labels = await schemeLabelsForLead(leadId);
   const label = labelFor(labels, nbfcId, view.items.indexOf(item));
-  await pushToLead(leadId, (t) => {
+  await pushToLeadWorker(leadId, (t) => {
     const dealerSide = t.audience === "dealer";
     return {
       prompt: {

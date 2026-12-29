@@ -137,15 +137,22 @@ export async function notifyWalletShort(plan: PlanLike, balance: number, needed:
 
 /** Recharge landed (web Checkout, WhatsApp link or Admin credit). */
 export async function notifyRechargeReceived(dealerCode: string, amount: number, balance: number, leadId?: string | null) {
-  if (!leadId) return; // no file to hang the dealer audience on — the wallet page shows it
-  await bell({
-    type: "other_finance.recharge",
-    title: `Recharge received · ${rupees(amount)}`,
-    message: `Your wallet balance is now ${rupees(balance)}.`,
-    leadId,
-    dealerHref: "/dealer-portal/other-finance/wallet",
-    data: { dealer_code: dealerCode },
-  });
+  try {
+    const { emit } = await import("@/lib/notifications/emit");
+    await emit({
+      type: "other_finance.recharge",
+      title: `Recharge received · ${rupees(amount)}`,
+      message: `Your wallet balance is now ${rupees(balance)}.`,
+      leadId,
+      stage: "Other/Self Finance",
+      // By dealer, not by file: most recharges are not for one file.
+      to: [{ audience: { kind: "dealer", dealerId: dealerCode }, as: { party: "dealer", label: "Dealer" }, href: "/dealer-portal/other-finance/wallet" }],
+      email: false, // the receipt (E-414) is the email
+      data: { feature: "other_finance", dealer_code: dealerCode },
+    });
+  } catch (err) {
+    console.warn("[other-finance/notify] recharge bell failed:", err instanceof Error ? err.message : err);
+  }
 }
 
 /** Balance covers fewer than N files (Settings → low_balance_files). */

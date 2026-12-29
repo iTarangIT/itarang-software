@@ -372,3 +372,29 @@ export const otherFinanceAlertNotices = pgTable(
     planIdx: index("other_finance_alert_notices_plan_idx").on(t.plan_id, t.created_at),
   }),
 );
+
+// ── E-414 — payment receipts to the dealer, one per wallet payment ───────────
+
+export const otherFinanceReceipts = pgTable(
+  "other_finance_receipts",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    receipt_no: varchar("receipt_no", { length: 40 }).notNull(),
+    ledger_id: uuid("ledger_id").notNull(),
+    dealer_code: varchar("dealer_code", { length: 50 }).notNull(),
+    // Each channel: pending | sent | skipped | failed
+    email_status: varchar("email_status", { length: 12 }).default("pending").notNull(),
+    email_error: text("email_error"),
+    whatsapp_status: varchar("whatsapp_status", { length: 12 }).default("pending").notNull(),
+    whatsapp_error: text("whatsapp_error"),
+    sms_status: varchar("sms_status", { length: 12 }).default("pending").notNull(),
+    sms_error: text("sms_error"),
+    attempts: integer("attempts").default(1).notNull(),
+    created_at: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    ledgerUnique: uniqueIndex("other_finance_receipts_ledger_unique").on(t.ledger_id),
+    dealerIdx: index("other_finance_receipts_dealer_idx").on(t.dealer_code, t.created_at),
+  }),
+);
