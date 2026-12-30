@@ -16,6 +16,14 @@ import { getLinkState, issueLinkCode, revokeForUser } from "@/lib/wa-assistant/l
 
 export const dynamic = "force-dynamic";
 
+/** The number this person should message: the Onboarding number once their AI switch is on. */
+async function numberFor(userId: string, assistantNumber: string | undefined): Promise<string | null> {
+    // Lazy: an unconfigured host must answer without loading anything that reads the tables.
+    const { loginUsesOneNumber } = await import("@/lib/staff-ai/access");
+    const { onboardingDisplayNumber } = await import("@/lib/staff-ai/run");
+    return (await loginUsesOneNumber(userId)) ? onboardingDisplayNumber() : (assistantNumber ?? null);
+}
+
 async function activeCaller() {
     const user = await requireRole([...ASSISTANT_ROLES]);
     return user.is_active ? user : null;
@@ -33,7 +41,7 @@ export const GET = withErrorHandler(async () => {
     const state = await getLinkState(user.id);
     return successResponse({
         ...state,
-        assistant_number: cfg.ok ? (cfg.env.WA_ASSIST_DISPLAY_NUMBER ?? null) : null,
+        assistant_number: await numberFor(user.id, cfg.env.WA_ASSIST_DISPLAY_NUMBER),
         configured: cfg.ok,
     });
 });
@@ -49,7 +57,7 @@ export const POST = withErrorHandler(async () => {
         code,
         expires_at: expiresAt.toISOString(),
         message_to_send: `LINK ${code}`,
-        assistant_number: cfg.env.WA_ASSIST_DISPLAY_NUMBER ?? null,
+        assistant_number: await numberFor(user.id, cfg.env.WA_ASSIST_DISPLAY_NUMBER),
     });
 });
 

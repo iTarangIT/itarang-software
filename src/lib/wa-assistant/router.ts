@@ -121,6 +121,8 @@ export type RouterDeps = {
     pjpOpen?: (user: AssistantUser, messageRowId: string, text?: string) => Promise<{ payload: WaPayload; note?: { human: string; ai: string } }>;
     /** Cancel tap (ast:x:<id>). */
     cancelAction: (user: AssistantUser, actionId: string) => Promise<WaPayload>;
+    /** The old AI number only: "We have moved" for a person now on the Onboarding number, else null. */
+    movedReply?: (waPhone: string) => Promise<string | null>;
     /** ASSISTANT_DISABLED, read per message. */
     isDisabled: () => boolean;
     /**
@@ -279,6 +281,13 @@ export async function routeMessage(msg: InboundMessage, rowId: string, deps: Rou
         if (deps.isDisabled()) {
             await deps.markHandled(rowId, "disabled", { userId });
             await deps.replyText(msg.waPhone, REPLY.disabled, userId);
+            return;
+        }
+
+        const moved = (await deps.movedReply?.(msg.waPhone)) ?? null;
+        if (moved) {
+            await deps.markHandled(rowId, "moved", { userId });
+            await deps.replyText(msg.waPhone, moved, userId);
             return;
         }
 

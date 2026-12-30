@@ -147,6 +147,8 @@ async function onboardingEvents(f: WaAdoptionFilters): Promise<WaEvent[]> {
          ORDER BY x.is_active DESC NULLS LAST LIMIT 1
       ) u ON TRUE
      WHERE ${istRangeTz(sql`m.created_at`, f.from, f.to)}
+       -- A message the AI Assistant took on this number is counted as the Assistant's.
+       AND NOT EXISTS (SELECT 1 FROM assistant_wa_messages am WHERE am.provider_message_id = m.provider_message_id)
      ORDER BY m.created_at
   `);
   return rows.map((r) => {

@@ -91,6 +91,8 @@ import {
   setSession,
 } from "./session-store";
 import type { InboundEvent, ListRow } from "./types";
+import type { StaffAiAccess } from "@/lib/staff-ai/access";
+import { OP_AI_STATE, entersAssistantChat, isAssistantTap, isHello, routeStaffMessage } from "@/lib/staff-ai/rules";
 
 // A dealer file is done (from the operator's point of view) once it reaches one
 // of these. The operator is then bounced back to their menu to start the next.
@@ -130,6 +132,15 @@ const OP_MENU_ROWS: ListRow[] = [
     description: "How this works",
   },
 ];
+
+// One WhatsApp number — only on the menu of a number whose AI switch is on.
+const AI_ROW_ID = "op_ai";
+const AI_ROW: ListRow = {
+  id: AI_ROW_ID,
+  title: "🤖 AI Assistant",
+  description: "Your leads, calls, visits and quotations",
+};
+const AI_LINK_ROW: ListRow = { ...AI_ROW, description: "Link this number once to use it" };
 
 const DEALER_CONSOLE_ROW: ListRow = {
   id: "op_my_console",
@@ -250,6 +261,23 @@ async function runOperatorTurnInner(
     const text = (event.text ?? "").trim();
     const isEscape = event.type === "text" && OP_ESCAPE.test(text);
 
+    // One WhatsApp number — an ISR / ASM whose AI switch is on (staff-ai/access.ts).
+    // "off" for everyone else, and then nothing below differs from before.
+    const ai = await staffAi(operator, event.waPhone);
+    // The AI's own buttons (Confirm, a lead, a visit) work even while a file is open.
+    if (ai.kind === "on" && isAssistantTap(event) && (await runAi(event))) return;
+    if (ai.kind !== "off" && event.type === "interactive" && text === AI_ROW_ID) {
+      return await onAiRow(hub, ai);
+    }
+    const toAi =
+      ai.kind === "on" &&
+      !isEscape &&
+      routeStaffMessage(event, {
+        state: hub.current_state,
+        customerKyc: ctx.flow === "customer",
+        inDealerConsole: Boolean(ctx.op?.inDealerConsole),
+      }) === "assistant";
+
     // E-390 — the operator tapped a dealer in the "admin rejected the dealer"
     // message. Works from any state: it answers that message, not the menu.
     const fix = parseDealerFixRowId(text);
@@ -271,7 +299,15 @@ async function runOperatorTurnInner(
     // (with its buttons). Same as the customer and dealer chats (orchestrator).
     // A photo or file belongs to whatever the operator is doing now: keep the
     // prompt parked until they next type or tap.
-    if ((event.type === "text" || event.type === "interactive") && (await replayParked(hub))) return;
+    // A question for the AI is still answered after it, not swallowed.
+    if ((event.type === "text" || event.type === "interactive") && (await replayParked(hub)) && !toAi) return;
+
+    if (toAi) {
+      if (entersAssistantChat(event, hub.current_state)) {
+        await setSession(hub.id, { current_state: OP_AI_STATE });
+      }
+      if (await runAi(event)) return;
+    }
 
     // The operator is browsing their OWN dealer console (only possible when
     // their number is also an approved dealer). Hand the message straight over,
@@ -285,7 +321,7 @@ async function runOperatorTurnInner(
       if (hub.current_state === "OP_FILE_ACTIVE" && ctx.op?.openFileSessionId) {
         return await showFileMenu(hub, operator);
       }
-      return await showOperatorMenu(hub, operator);
+      return await showOperatorMenu(hub, operator, isHello(text));
     }
 
     // ID 33: a customer KYC the operator started runs the customer lead flow
@@ -297,6 +333,7 @@ async function runOperatorTurnInner(
 
     switch (hub.current_state) {
       case "OP_MENU":
+      case OP_AI_STATE:
         return await onMenuChoice(hub, event, operator);
       case "OP_CUST_DEALER":
         return await onCustomerDealer(hub, event, operator);
@@ -332,6 +369,48 @@ async function runOperatorTurnInner(
   }
 }
 
+// ── AI Assistant on this number (src/lib/staff-ai) ──────────────────────────
+// Imported lazily: a fault in the Assistant must never stop dealer onboarding.
+
+async function staffAi(operator: WhatsAppOperator, waPhone: string): Promise<StaffAiAccess> {
+  try {
+    const { staffAiAccess } = await import("@/lib/staff-ai/access");
+    return await staffAiAccess({ id: operator.id, waPhone });
+  } catch (err) {
+    console.error("[WhatsApp/operator] AI access check failed:", err);
+    return { kind: "off" };
+  }
+}
+
+/** True when the Assistant took the message. */
+async function runAi(event: InboundEvent): Promise<boolean> {
+  const { runAssistantTurn } = await import("@/lib/staff-ai/run");
+  return await runAssistantTurn(event);
+}
+
+/** The menu's AI Assistant row. */
+async function onAiRow(hub: SessionRow, ai: StaffAiAccess): Promise<void> {
+  const ctx = (hub.context ?? {}) as Ctx;
+  // Tapped on an old menu while a file is open: never leave the file silently.
+  if (ctx.op?.openFileSessionId || ctx.flow === "customer" || ctx.op?.inDealerConsole) {
+    return await reply(hub, "Send *menu* to go back to the main menu first, then tap *AI Assistant*. Your work here stays saved.");
+  }
+  if (ai.kind !== "on") {
+    return await reply(
+      hub,
+      "🤖 To use the AI Assistant, link this number once: open the CRM → Settings → Link WhatsApp, get a code and send it here.",
+    );
+  }
+  await setSession(hub.id, { current_state: OP_AI_STATE });
+  await reply(
+    hub,
+    "🤖 *AI Assistant*\n\nType or say what you need, for example:\n" +
+      "• show my hot leads\n• log a call\n" +
+      (ai.user.role === "asm" ? "• aaj ka plan\n" : "") +
+      "\nSend *menu* to go back.",
+  );
+}
+
 /** Deliver a parked prompt and reset the nudge budget. True when this turn's reply was that prompt. */
 async function replayParked(hub: SessionRow): Promise<boolean> {
   try {
@@ -350,9 +429,13 @@ async function replayParked(hub: SessionRow): Promise<boolean> {
 async function showOperatorMenu(
   hub: SessionRow,
   operator: WhatsAppOperator,
+  /** They said hello: a phone that is both staff and dealer is asked which account. */
+  hello = false,
 ): Promise<void> {
   const openCount = await countOpenFiles(operator.id);
   const rows = [...OP_MENU_ROWS];
+  const ai = await staffAi(operator, hub.wa_phone);
+  if (ai.kind !== "off") rows.splice(rows.length - 1, 0, ai.kind === "on" ? AI_ROW : AI_LINK_ROW);
 
   // Only offer the dealer console when this number really is an approved dealer
   // — otherwise the operator gate would have locked them out of their own shop.
@@ -386,13 +469,24 @@ async function showOperatorMenu(
     session_status: "active",
   });
 
+  if (hello && ai.kind === "on" && ownDealer?.dealerUserId) {
+    return await reply(
+      await loadSession(hub.id),
+      `👋 Hi *${operator.displayName}*!\n\nThis phone has two accounts. Which one do you want?`,
+      [
+        { id: "op_acc_staff", title: "iTarang staff" },
+        { id: DEALER_CONSOLE_ROW.id, title: "My dealer account" },
+      ],
+    );
+  }
+
   const summary = openCount
     ? `You have *${openCount}* open dealer file${openCount === 1 ? "" : "s"}.`
     : "No open dealer files right now.";
 
   await replyList(
     await loadSession(hub.id),
-    `👋 Hi *${operator.displayName}*!\n\n${summary}\n\nWhat would you like to do?`,
+    `👋 Hi *${operator.displayName}*!\n\n${summary}\n\nWhat would you like to do?${ai.kind === "on" ? " You can also just type a question for the AI Assistant." : ""}`,
     "Choose",
     rows,
   );
@@ -445,14 +539,14 @@ async function onMenuChoice(
   }
 
   if (choice === "op_help" || /^(help|3)$/.test(choice)) {
-    await reply(hub, helpText(operator));
+    await reply(hub, helpText(operator, (await staffAi(operator, hub.wa_phone)).kind === "on"));
     return await showOperatorMenu(hub, operator);
   }
 
   return await showOperatorMenu(hub, operator);
 }
 
-function helpText(operator: WhatsAppOperator): string {
+function helpText(operator: WhatsAppOperator, ai: boolean): string {
   void operator; // 22 Dec 2026: Trontek's salespeople get iTarang's menu and words.
   return (
     "*How onboarding over WhatsApp works*\n\n" +
@@ -470,6 +564,10 @@ function helpText(operator: WhatsAppOperator): string {
     "and the lead goes to that dealer, or Skip to keep it with iTarang.\n\n" +
     "📋 *My Leads* — every customer you started from this number, with its " +
     "stage; open one to see its details or continue a draft.\n\n" +
+    (ai
+      ? "🤖 *AI Assistant* — ask about your leads, calls, visits and quotations. " +
+        "With no file open, just type or send a voice note.\n\n"
+      : "") +
     "Type *menu* at any point to come back here."
   );
 }

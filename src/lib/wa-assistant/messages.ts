@@ -56,6 +56,8 @@ export const HANDLING = [
     // E-401 — a PJP tap (ast:pjp:…) and the typed "PJP" entry.
     "tap_pjp",
     "pjp_text",
+    // The old AI number answered "We have moved" (WA_ASSIST_MOVED).
+    "moved",
     "error",
 ] as const;
 export type Handling = (typeof HANDLING)[number];
@@ -194,12 +196,14 @@ export async function pendingCardIsLatest(userId: string): Promise<boolean> {
 /**
  * E-401: did this number write to us in the last 24 hours? Inside Meta's
  * customer-service window an interactive push may go out; outside it only an
- * approved template may (pjpPush.ts).
+ * approved template may (pjpPush.ts). The window is per business number, and this
+ * log also holds AI messages sent to the Onboarding number, so the number is named.
  */
-export async function hasInboundWithin24h(waPhone: string): Promise<boolean> {
+export async function hasInboundWithin24h(waPhone: string, phoneNumberId: string): Promise<boolean> {
     const rows = await db.execute<{ one: number }>(sql`
         SELECT 1 AS one FROM assistant_wa_messages
          WHERE direction = 'in' AND wa_phone = ${waPhone}
+           AND phone_number_id = ${phoneNumberId}
            AND created_at > now() - interval '24 hours'
          LIMIT 1
     `);
