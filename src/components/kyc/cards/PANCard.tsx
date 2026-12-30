@@ -4,6 +4,7 @@ import { useState } from "react";
 import { verdictSentence } from "./verdictLabel";
 import AutoAcceptTimeline from "./AutoAcceptTimeline";
 import OcrAutofillButton from "./OcrAutofillButton";
+import { PAN_LINK_TEXT, type PanLink } from "./panLink";
 
 interface PANCardProps {
   leadId: string;
@@ -35,6 +36,8 @@ interface PANCardProps {
     automationEnabled: boolean;
   } | null;
   onActionComplete?: () => void;
+  /** Where the PAN stands on the customer's DigiLocker link. Left out for a co-borrower (checked by number). */
+  link?: PanLink;
 }
 
 interface CrossMatchField {
@@ -61,6 +64,7 @@ export default function PANCard({
   existingVerification,
   onActionComplete,
   autoAccept,
+  link,
 }: PANCardProps) {
   const base = kycBase ?? `/api/admin/kyc/${leadId}`;
   const apiBase = applicant === "co_borrower" ? `${base}/coborrower` : base;
@@ -213,7 +217,7 @@ export default function PANCard({
               PAN Verification
             </h3>
             <p className="text-xs text-gray-500">
-              via Decentro Public Registry
+              {link ? (link === "from_digilocker" ? "via DigiLocker" : "via DigiLocker, on the same link as Aadhaar") : "via Decentro Public Registry"}
             </p>
           </div>
         </div>
@@ -227,7 +231,15 @@ export default function PANCard({
               : existingVerification?.adminAction === "rejected"
                 ? { bg: "bg-red-100 text-red-700", label: "Rejected" }
                 : null;
-          const badge = adminBadge ?? statusConfig[status];
+          const linkBadge =
+            status !== "pending"
+              ? null
+              : link === "waiting"
+                ? { bg: "bg-amber-100 text-amber-700", label: "Awaiting Consent" }
+                : link === "reading"
+                  ? statusConfig.loading
+                  : null;
+          const badge = adminBadge ?? linkBadge ?? statusConfig[status];
           return (
             <span
               className={`px-3 py-1 rounded-full text-xs font-semibold ${badge.bg}`}
@@ -249,6 +261,18 @@ export default function PANCard({
       />
 
       <div className="p-5 space-y-5">
+        {link && link !== "from_digilocker" && status !== "success" && !existingVerification?.adminAction && (
+          <div
+            className={`rounded-lg border p-3 text-sm ${
+              link === "waiting" || link === "reading"
+                ? "border-blue-200 bg-blue-50 text-blue-800"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
+            {PAN_LINK_TEXT[link]}
+          </div>
+        )}
+
         {/* Input: PAN Number Only */}
         <div className="bg-gray-50 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
@@ -305,9 +329,11 @@ export default function PANCard({
         <button
           onClick={handleVerify}
           disabled={!pan.trim() || status === "loading"}
-          className="w-full bg-teal-600 hover:bg-teal-700 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors"
+          className={`w-full py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors ${
+            link ? "border border-gray-300 bg-white hover:bg-gray-50 text-gray-700" : "bg-teal-600 hover:bg-teal-700 text-white"
+          }`}
         >
-          {status === "success" ? "Re-run PAN Verification" : "Run PAN Verification"}
+          {link ? "Check by PAN number instead" : status === "success" ? "Re-run PAN Verification" : "Run PAN Verification"}
         </button>
 
 

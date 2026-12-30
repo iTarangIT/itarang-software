@@ -22,7 +22,7 @@ import { digilockerTransactions, kycVerifications, leads, otherFinancePlans, oth
 import { isOtherFinance } from "@/lib/leads/payment-method";
 import { CHECK_KEYS, planChecks, type CheckKey } from "./rules";
 import { STALE_RUN_MS, type DocCheck } from "./check-rules";
-import { canSendNewPhoto, panPassed, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker } from "./doc-checks";
+import { canSendNewPhoto, panPassed, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker, takePanFromDigilocker } from "./doc-checks";
 import { chargeVerificationOnce, isSubmitted } from "./verification-charge";
 
 const LIVE_DIGI = ["initiated", "link_sent", "link_opened", "consent_given"];
@@ -237,6 +237,38 @@ export async function chargeSucceededChecks(leadId: string): Promise<number> {
   return total;
 }
 
+/** Should a new DigiLocker link ask for the PAN too? Any finance kind, until the PAN is verified. */
+export async function linkAsksForPan(leadId: string): Promise<boolean> {
+  const [[lead], [pan]] = await Promise.all([
+    db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1),
+    db
+      .select({ status: kycVerifications.status, action: kycVerifications.admin_action })
+      .from(kycVerifications)
+      .where(and(eq(kycVerifications.lead_id, leadId), eq(kycVerifications.verification_type, "pan"), eq(kycVerifications.applicant, "primary")))
+      .orderBy(desc(kycVerifications.updated_at))
+      .limit(1),
+  ]);
+  if (isOtherFinance(lead?.pm)) return (await requiredChecksFor(leadId)).includes("pan");
+  return pan?.status !== "success" && pan?.action !== "accepted";
+}
+
+/** The customer allowed DigiLocker and the Aadhaar is in: take the PAN from the same session. Never throws. */
+export async function panAfterDigilocker(leadId: string): Promise<void> {
+  try {
+    const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
+    if (!isOtherFinance(lead?.pm)) {
+      await takePanFromDigilocker(leadId);
+      return;
+    }
+    if ((await requiredChecksFor(leadId)).includes("pan") && (await runPanFromDigilocker(leadId))) {
+      await chargeSucceededChecks(leadId);
+      await retryReportAfterPan(leadId);
+    }
+  } catch (err) {
+    console.error(`[kyc] PAN after DigiLocker for ${leadId} failed:`, err);
+  }
+}
+
 /**
  * Fetch the Aadhaar result if the customer finished DigiLocker. Called by the
  * dealer's link card (every few seconds while open) and by the maintenance
@@ -249,12 +281,7 @@ export async function pollDigilockerResult(leadId: string): Promise<{ status: st
       const { executeDigilockerStatus } = await import("@/lib/kyc/digilocker");
       const r = await executeDigilockerStatus(leadId, live.id);
       const fetched = (r.body?.data as { documentFetched?: boolean } | undefined)?.documentFetched === true;
-      if (fetched && (await requiredChecksFor(leadId)).includes("pan")) {
-        if (await runPanFromDigilocker(leadId)) {
-          await chargeSucceededChecks(leadId);
-          await retryReportAfterPan(leadId);
-        }
-      }
+      if (fetched) await panAfterDigilocker(leadId);
     } catch (err) {
       console.error(`[other-finance] DigiLocker poll for ${leadId} failed:`, err);
     }

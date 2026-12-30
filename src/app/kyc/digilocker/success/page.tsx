@@ -10,7 +10,7 @@ export default function DigiLockerSuccessPage() {
         <h1 className="text-xl font-semibold text-gray-900">Consent Received</h1>
         <p className="text-gray-600 text-sm">
           Thank you! Your DigiLocker consent has been recorded successfully.
-          Your Aadhaar verification is being processed.
+          Your verification is being processed.
         </p>
         <p className="text-gray-400 text-xs">You can close this window now.</p>
       </div>

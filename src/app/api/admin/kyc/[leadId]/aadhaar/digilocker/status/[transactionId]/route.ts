@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { executeDigilockerStatus } from "@/lib/kyc/digilocker";
+import { panAfterDigilocker } from "@/lib/other-finance/auto-verify";
 import { requireAdminAppUserForLead } from "@/lib/kyc/admin-workflow";
 import { recordStaffKycStep } from "@/lib/kyc/kycEventLog";
 
@@ -32,6 +33,7 @@ export async function GET(
         { once: `digilocker:${transactionId}:${state}` },
       );
     }
+    if (state === "document_fetched") await panAfterDigilocker(leadId);
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
     console.error("[DigiLocker Status] Error:", error);

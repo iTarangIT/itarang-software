@@ -18,6 +18,7 @@ import { resolveActor } from "@/lib/nbfc/dual-approval/auth";
 import { hierarchyBlock } from "@/lib/nbfc/approval-hierarchy-http";
 import { getActiveAssignment } from "@/lib/nbfc/vkyc";
 import { executeDigilockerInitiate } from "@/lib/kyc/digilocker";
+import { linkAsksForPan } from "@/lib/other-finance/auto-verify";
 import { publicOrigin, PublicOriginError } from "@/lib/public-origin";
 
 export const runtime = "nodejs";
@@ -88,6 +89,8 @@ export async function POST(
     }
 
     const result = await executeDigilockerInitiate(leadId, {
+      // One link for Aadhaar and PAN.
+      withPan: await linkAsksForPan(leadId),
       callbackBase,
       notificationChannel:
         typeof body.notification_channel === "string"

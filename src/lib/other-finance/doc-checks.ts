@@ -147,7 +147,7 @@ async function close(leadId: string, type: DocCheck, status: "failed" | "awaitin
 }
 
 /** The latest DigiLocker link of the customer, and whether it brings the PAN. */
-export async function panSession(leadId: string): Promise<{ route: PanRoute; txnId: string | null; decentroTxnId: string | null }> {
+export async function panSession(leadId: string): Promise<{ route: PanRoute; txnId: string | null; decentroTxnId: string | null; fetchedAt: Date | null }> {
   const [[txn], [aadhaar]] = await Promise.all([
     db
       .select({ id: digilockerTransactions.id, decentro: digilockerTransactions.decentro_txn_id, status: digilockerTransactions.status, expires_at: digilockerTransactions.expires_at, updated_at: digilockerTransactions.updated_at })
@@ -163,7 +163,7 @@ export async function panSession(leadId: string): Promise<{ route: PanRoute; txn
       .limit(1),
   ]);
   const withPan = (aadhaar?.request as { with_pan?: unknown } | null | undefined)?.with_pan;
-  return { route: panRoute(txn, withPan, new Date()), txnId: txn?.id ?? null, decentroTxnId: txn?.decentro ?? null };
+  return { route: panRoute(txn, withPan, new Date()), txnId: txn?.id ?? null, decentroTxnId: txn?.decentro ?? null, fetchedAt: txn ? new Date(txn.updated_at) : null };
 }
 
 /** Is this PAN waiting for the customer, like Aadhaar? */
@@ -328,6 +328,42 @@ export async function runPanFromDigilocker(leadId: string): Promise<boolean> {
   if (!(await claim(leadId, "pan", row))) return false;
   await runClaimed(leadId, "pan", await typedInputs(leadId));
   return true;
+}
+
+export const NO_DIGILOCKER_PAN = "The customer's DigiLocker gave no PAN card. Check the PAN by its number.";
+
+/**
+ * iTarang Finance files: the PAN from the same DigiLocker link as the Aadhaar.
+ * Unlike runPanFromDigilocker nothing paid runs on its own when DigiLocker has no
+ * PAN — the row says so and the reviewer checks the number. Once per session.
+ */
+export async function takePanFromDigilocker(leadId: string): Promise<boolean> {
+  const row = await rowFor(leadId, "pan");
+  if (row?.status === "success" || row?.admin_action) return false;
+  if (row?.status === "in_progress" && Date.now() - new Date(row.updated_at).getTime() < STALE_RUN_MS) return false;
+  const session = await panSession(leadId);
+  if (session.route !== "ready" || !session.decentroTxnId || !session.fetchedAt) return false;
+  // Answered since the customer allowed it (from DigiLocker, or by the reviewer's own check).
+  const settled = row?.status === "failed" || (row?.api_provider === VIA_DIGILOCKER && row.status === "pending");
+  if (row && settled && new Date(row.updated_at) > session.fetchedAt) return false;
+  if (!(await claim(leadId, "pan", row))) return false;
+  try {
+    const digi = await readDigilockerPan(session.decentroTxnId);
+    if (digi.answer && digi.pan) {
+      const { executePanVerification } = await import("@/lib/kyc/pan-verification");
+      const r = await executePanVerification(leadId, { panNumber: digi.pan, digilocker: digi.answer });
+      if (!("error" in r)) return true;
+    } else if (digi.pan) {
+      await savePan(leadId, digi.pan);
+    }
+  } catch (err) {
+    console.error(`[kyc] PAN from DigiLocker for ${leadId} failed:`, err);
+  }
+  await db
+    .update(kycVerifications)
+    .set({ status: "pending", api_provider: VIA_DIGILOCKER, failed_reason: NO_DIGILOCKER_PAN, updated_at: new Date() })
+    .where(and(primaryRow(leadId, "pan"), eq(kycVerifications.status, "in_progress")));
+  return false;
 }
 
 /**
