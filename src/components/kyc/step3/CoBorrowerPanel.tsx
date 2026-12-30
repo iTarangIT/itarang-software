@@ -33,6 +33,7 @@ export type CoBorrowerVerification = {
   adminAction: string | null;
   adminActionNotes: string | null;
   apiResponse: Record<string, unknown> | null;
+  apiRequest?: Record<string, unknown> | null;
 };
 
 export type CoBorrowerDoc = {
@@ -368,6 +369,7 @@ export default function CoBorrowerPanel({
             // A result that arrives while the page is open must show: the card keeps its first state.
             key={`cb-pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
             link={panLink}
+            phone={coBorrower.phone}
             leadId={leadId}
             leadName={coBorrower.fullName}
             panNumber={coBorrower.panNo || undefined}
@@ -377,6 +379,7 @@ export default function CoBorrowerPanel({
               getVerification("pan")
                 ? {
                     id: getVerification("pan")!.id,
+                    apiRequest: getVerification("pan")!.apiRequest,
                     status: getVerification("pan")!.status,
                     adminAction: getVerification("pan")!.adminAction,
                     adminActionNotes: getVerification("pan")!.adminActionNotes,

@@ -20,6 +20,7 @@ const lib = (rel: string) => readFileSync(join(LIB, rel), "utf8");
 
 const ADMIN_CHECKS = [
     "pan/verify",
+    "pan/digilocker",
     "bank/verify",
     "cibil/score",
     "cibil/report",
@@ -30,6 +31,7 @@ const ADMIN_CHECKS = [
     "ocr",
     "audit",
     "coborrower/pan/verify",
+    "coborrower/pan/digilocker",
     "coborrower/bank/verify",
     "coborrower/cibil/score",
     "coborrower/cibil/report",

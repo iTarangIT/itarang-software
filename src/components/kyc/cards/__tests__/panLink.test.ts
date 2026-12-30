@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coBorrowerLink, panLinkState, panLinkText } from "../panLink";
+import { coBorrowerLink, oldNumberCheckHidden, panLinkState, panLinkText, panShareHref } from "../panLink";
 
 const now = new Date("2026-12-30T10:00:00Z");
 const live = { status: "link_sent", expiresAt: "2026-12-31T10:00:00Z" };
@@ -12,7 +12,7 @@ describe("panLinkState", () => {
   });
   it("says so when the link asks only for the Aadhaar", () => {
     expect(panLinkState(live, undefined, placeholder, now)).toBe("aadhaar_only");
-    expect(panLinkState(live, false, placeholder, now)).toBe("aadhaar_only");
+    expect(panLinkState(live, false, placeholder, now)).toBe("refused");
   });
   it("has nothing to wait for without a live link", () => {
     expect(panLinkState(null, undefined, placeholder, now)).toBe("none");
@@ -49,5 +49,37 @@ describe("coBorrowerLink", () => {
   it("names the right person", () => {
     expect(panLinkText("waiting", "co-borrower")).toContain("Waiting for the co-borrower");
     expect(panLinkText("waiting", "customer")).toContain("Waiting for the customer");
+  });
+});
+
+describe("an old check by PAN number", () => {
+  it("is hidden when the PAN service sent nothing back", () => {
+    expect(oldNumberCheckHidden("aadhaar_only", [{ panValue: null }, { apiValue: null }])).toBe(true);
+  });
+  it("still shows a real mismatch, until the customer is asked through DigiLocker", () => {
+    expect(oldNumberCheckHidden("aadhaar_only", [{ panValue: "OTHER NAME" }])).toBe(false);
+    expect(oldNumberCheckHidden("waiting", [{ panValue: "OTHER NAME" }])).toBe(true);
+  });
+  it("never hides a DigiLocker answer", () => {
+    expect(oldNumberCheckHidden("from_digilocker", [])).toBe(false);
+  });
+});
+
+it("shares the link with the person's own number", () => {
+  const href = panShareHref("90000 00000", "Asha", "https://digi/x?a=1&b=2");
+  expect(href.startsWith("https://wa.me/919000000000?text=")).toBe(true);
+  expect(decodeURIComponent(href)).toContain("https://digi/x?a=1&b=2");
+});
+
+describe("the PAN's own link", () => {
+  const own = (hours: number) => ({ pan_link: { url: "https://crm/kyc/pan/x", sent_at: now.toISOString(), expires_at: new Date(now.getTime() + hours * 3_600_000).toISOString() } });
+  it("waits while it is open, whatever the Aadhaar link does", () => {
+    expect(panLinkState(live, undefined, { status: "failed", apiRequest: own(5) }, now)).toBe("own_waiting");
+  });
+  it("says so when it ran out", () => {
+    expect(panLinkState(null, undefined, { status: "failed", apiRequest: own(-1) }, now)).toBe("own_expired");
+  });
+  it("is over once the PAN is verified", () => {
+    expect(panLinkState(null, undefined, { status: "success", provider: "decentro_digilocker", apiRequest: own(5) }, now)).toBe("from_digilocker");
   });
 });
