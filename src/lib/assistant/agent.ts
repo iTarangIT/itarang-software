@@ -34,6 +34,8 @@ export const AGENT_LIMITS = {
     turnTimeoutMs: 45_000,
     /** One model request (measured max 3.7 s). Gemini sometimes sits on a request for minutes. */
     modelCallTimeoutMs: 10_000,
+    /** No answer by then: the other model is asked too, and the first answer wins. */
+    hedgeAfterMs: 2_500,
     /** Stalled / overloaded model requests tolerated per turn; they do not count as model calls. */
     maxFailedModelCalls: 2,
     userTextMaxChars: 2000,
@@ -88,8 +90,14 @@ export type AgentDeps = {
     clock?: () => number;
     /** Per-request cap; default AGENT_LIMITS.modelCallTimeoutMs. */
     modelCallTimeoutMs?: number;
-    /** Takes over for the rest of the turn when the model stalls or is overloaded. */
+    /** Asked as well when the model is slow, stalls or is overloaded; whoever answers first leads the rest of the turn. */
     backupModel?: ToolCallingModel | null;
+    /** The main model was slow a moment ago: ask the backup first. */
+    backupFirst?: boolean;
+    /** The backup answered while the main model was still silent, or had failed. */
+    onMainModelSlow?: () => void;
+    /** Default AGENT_LIMITS.hedgeAfterMs. */
+    hedgeAfterMs?: number;
 };
 
 class ModelCallTimeout extends Error {}
@@ -124,6 +132,56 @@ async function invokeWithin(model: ToolCallingModel, messages: BaseMessage[], ms
     } finally {
         clearTimeout(timer);
     }
+}
+
+/**
+ * Ask `first`; ask `second` too once `first` has failed or been silent for
+ * `hedgeMs`. The first answer wins and the other is ignored — only a model's
+ * words are raced, never a tool, so nothing can run twice. Rejects when every
+ * model asked has failed — with a stall / overload when there was one, so the
+ * turn is tried again. `isFatal`: an error of `first` that asking `second`
+ * would not cure.
+ */
+function askEither<T>(
+    first: () => Promise<T>,
+    second: () => Promise<T>,
+    hedgeMs: number,
+    isFatal: (err: unknown) => boolean,
+): Promise<{ value: T; by: "first" | "second" }> {
+    return new Promise((resolve, reject) => {
+        let secondAsked = false;
+        let waiting = 1;
+        let stall: unknown = null;
+        const failed = (err: unknown, by: "first" | "second") => {
+            waiting--;
+            if (isTransientModelError(err)) stall = err;
+            if (by === "first" && !secondAsked) {
+                if (isFatal(err)) {
+                    clearTimeout(timer);
+                    return reject(err);
+                }
+                askSecond();
+            }
+            if (waiting === 0) reject(stall ?? err);
+        };
+        const ask = (call: () => Promise<T>, by: "first" | "second") =>
+            call().then(
+                (value) => {
+                    clearTimeout(timer);
+                    resolve({ value, by });
+                },
+                (err: unknown) => failed(err, by),
+            );
+        const askSecond = () => {
+            if (secondAsked) return;
+            secondAsked = true;
+            clearTimeout(timer);
+            waiting++;
+            void ask(second, "second");
+        };
+        const timer = setTimeout(askSecond, hedgeMs);
+        void ask(first, "first");
+    });
 }
 
 /** Cap list results at MAX_TOOL_ROWS and scrub sensitive text (Invariants 5, 8). */
@@ -180,7 +238,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
     let writes = 0;
     let modelCalls = 0;
     let failedCalls = 0;
-    let model = deps.model;
+    const backup = deps.backupModel ?? null;
+    /** The backup leads: it was asked first, or it answered first. */
+    let backupLeads = Boolean(backup && deps.backupFirst);
     let usedBackup = false;
     let stop: Exclude<AgentStop, "done"> = "cap";
     /** Writes the one-per-message limit held back: "Next: …" on the card. */
@@ -201,8 +261,9 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
         let ai: AIMessage;
         // The last call gets no tools: the model has to answer with what it has.
         const noTools = modelCalls === AGENT_LIMITS.maxModelCalls - 1;
-        // A stalled or overloaded model is retried — on the backup model from
-        // then on, when there is one. Any other error fails the turn.
+        // A slow, stalled or overloaded model: the backup is asked as well and
+        // leads from then on if it answers first. Without a backup, a stall is
+        // retried. Any other error fails the turn.
         for (;;) {
             const remaining = deadline - clock();
             if (remaining <= 0) {
@@ -210,21 +271,33 @@ export async function runAgentTurn(input: AgentTurnInput, deps: AgentDeps): Prom
                 break turnLoop;
             }
             try {
-                ai = await invokeWithin(
-                    model,
-                    [new SystemMessage(input.system), ...input.history, ...turn],
-                    Math.min(remaining, callCap),
-                    noTools,
-                );
+                const messages = [new SystemMessage(input.system), ...input.history, ...turn];
+                const ask = (m: ToolCallingModel) => () =>
+                    invokeWithin(m, messages, Math.max(Math.min(deadline - clock(), callCap), 1), noTools);
+                if (!backup) {
+                    ai = await ask(deps.model)();
+                } else {
+                    const [first, second] = backupLeads ? [backup, deps.model] : [deps.model, backup];
+                    const won = await askEither(
+                        ask(first),
+                        ask(second),
+                        deps.hedgeAfterMs ?? AGENT_LIMITS.hedgeAfterMs,
+                        // The main model's 400 is our bug. The backup's own trouble
+                        // (no credit left, a bad key) must not stop the main model.
+                        (err) => !backupLeads && !isTransientModelError(err),
+                    );
+                    ai = won.value;
+                    const byBackup = (won.by === "first") === backupLeads;
+                    if (byBackup && !backupLeads) deps.onMainModelSlow?.();
+                    backupLeads = byBackup;
+                    usedBackup ||= byBackup;
+                }
                 modelCalls++;
                 break;
             } catch (err) {
                 if (!isTransientModelError(err)) throw err;
-                failedCalls++;
-                if (deps.backupModel && !usedBackup) {
-                    model = deps.backupModel;
-                    usedBackup = true;
-                } else if (failedCalls > AGENT_LIMITS.maxFailedModelCalls) {
+                failedCalls += backup ? 2 : 1;
+                if (failedCalls > AGENT_LIMITS.maxFailedModelCalls) {
                     stop = "timeout";
                     break turnLoop;
                 }

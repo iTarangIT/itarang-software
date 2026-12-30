@@ -373,6 +373,46 @@ describe("runAgentTurn", () => {
         expect(backup.invoke).not.toHaveBeenCalled();
     });
 
+    const after = (ms: number, text: string): ToolCallingModel => ({
+        invoke: vi.fn(() => new Promise<AIMessage>((r) => setTimeout(() => r(new AIMessage(text)), ms))),
+    });
+    const ask = (over: Partial<Parameters<typeof runAgentTurn>[1]> & { model: ToolCallingModel }) =>
+        runAgentTurn({ system: "s", history: [], userText: "x" }, { tools: [], ctx: ctx(ISR), logToolCall, hedgeAfterMs: 20, ...over });
+
+    it("a slow main model: the backup is asked early, its answer is used, and the slowness is reported", async () => {
+        const onMainModelSlow = vi.fn();
+        const started = Date.now();
+        const out = await ask({ model: after(3000, "late"), backupModel: after(5, "fast"), onMainModelSlow });
+        expect(out).toMatchObject({ text: "fast", usedBackup: true, modelCalls: 1 });
+        expect(Date.now() - started).toBeLessThan(1500);
+        expect(onMainModelSlow).toHaveBeenCalledTimes(1);
+    });
+
+    it("a main model that answers in time never costs a backup call; one that wins the race stays in charge", async () => {
+        const onMainModelSlow = vi.fn();
+        const idle = after(1, "backup");
+        expect(await ask({ model: after(1, "main"), backupModel: idle, hedgeAfterMs: 500, onMainModelSlow })).toMatchObject({ text: "main", usedBackup: false });
+        expect(idle.invoke).not.toHaveBeenCalled();
+        expect(await ask({ model: after(80, "main"), backupModel: after(2000, "backup"), onMainModelSlow })).toMatchObject({ text: "main", usedBackup: false });
+        expect(onMainModelSlow).not.toHaveBeenCalled();
+    });
+
+    it("backupFirst: the main model is not asked while the backup answers", async () => {
+        const main = after(1, "main");
+        expect(await ask({ model: main, backupModel: after(1, "backup"), hedgeAfterMs: 500, backupFirst: true })).toMatchObject({ text: "backup", usedBackup: true });
+        expect(main.invoke).not.toHaveBeenCalled();
+    });
+
+    it("backupFirst: a backup out of credit hands over to the main model", async () => {
+        const broke: ToolCallingModel = { invoke: vi.fn().mockRejectedValue(Object.assign(new Error("402 no credit"), { status: 402 })) };
+        expect(await ask({ model: after(1, "main"), backupModel: broke, backupFirst: true })).toMatchObject({ text: "main", usedBackup: false });
+    });
+
+    it("both models silent: the turn ends, it does not hang", async () => {
+        const silent = (): ToolCallingModel => ({ invoke: vi.fn(() => new Promise<AIMessage>(() => {})) });
+        expect(await ask({ model: silent(), backupModel: silent(), modelCallTimeoutMs: 40 })).toMatchObject({ text: "", stop: "timeout" });
+    });
+
     it("a model error that is not a stall still fails the turn", async () => {
         const model: ToolCallingModel = { invoke: vi.fn().mockRejectedValue(new Error("400 Bad Request")) };
         await expect(
