@@ -227,8 +227,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         const assetModel = (lead[0].asset_model || '').toLowerCase();
         const isVehicle = vehicleSlugs.some(s => assetModel.startsWith(s));
 
+        // Other/Self Finance: runAutoVerification (below) runs every check and writes
+        // the rows; a placeholder here would undo a result on a second Submit.
+        const { isOtherFinance } = await import('@/lib/leads/payment-method');
+        const isOf = isOtherFinance(lead[0].payment_method);
+
         // ── 1. PAN Verification (auto if pan_number provided) ──────────────
-        if (pan_number) {
+        if (isOf) {
+            // see above
+        } else if (pan_number) {
             try {
                 const panRes = await validateDocument({
                     document_type: 'PAN',
@@ -252,15 +259,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                 });
             }
         } else {
-            // Mark as initiating — dealer must verify manually
-            await upsertVerification(leadId, 'pan', {
-                status: 'initiating',
-                api_provider: 'decentro',
-            });
+            // The PAN comes on the customer's DigiLocker link, with the Aadhaar.
+            // A second Submit must not undo what DigiLocker already gave.
+            const [had] = await db.select({ status: kycVerifications.status, provider: kycVerifications.api_provider })
+                .from(kycVerifications)
+                .where(and(eq(kycVerifications.lead_id, leadId), eq(kycVerifications.verification_type, 'pan'), eq(kycVerifications.applicant, 'primary')))
+                .limit(1);
+            const keep = had?.status === 'in_progress' || (had?.provider === 'decentro_digilocker' && had.status !== 'initiating');
+            if (!keep) {
+                await upsertVerification(leadId, 'pan', {
+                    status: 'initiating',
+                    api_provider: 'decentro',
+                });
+            }
         }
 
         // ── 2. Bank Account Verification (auto if account details provided) ─
-        if (account_number && ifsc) {
+        if (isOf) {
+            // see above
+        } else if (account_number && ifsc) {
             try {
                 const bankRes = await verifyBankAccount({
                     account_number,
@@ -293,13 +310,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         }
 
         // ── 3. Aadhaar — mark for OTP flow (dealer does this separately) ───
-        await upsertVerification(leadId, 'aadhaar', {
+        if (!isOf) await upsertVerification(leadId, 'aadhaar', {
             status: 'initiating',
             api_provider: 'decentro',
         });
 
         // ── 4. Other checks (address, rc) — mark initiating ────────────────
-        const otherTypes = ['address', ...(isVehicle ? ['rc'] : [])];
+        const otherTypes = isOf ? [] : ['address', ...(isVehicle ? ['rc'] : [])];
         for (const type of otherTypes) {
             await upsertVerification(leadId, type, {
                 status: 'initiating',
@@ -399,8 +416,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
         // the dealer sees the link card fill in on the next screen.
         let otherFinanceAuto = false;
         {
-            const { isOtherFinance } = await import('@/lib/leads/payment-method');
-            if (isOtherFinance(lead[0].payment_method)) {
+            if (isOf) {
                 otherFinanceAuto = true;
                 let callbackBase: string | null = null;
                 try {

@@ -6,6 +6,7 @@ import {
   COBORROWER_DIGILOCKER_FAILED_STEP,
   coBorrowerDigilockerFailedKey,
   executeCoBorrowerDigilockerStatus,
+  takeCoBorrowerPanFromDigilocker,
 } from "@/lib/kyc/coborrower-verification";
 
 export async function GET(
@@ -59,6 +60,8 @@ export async function GET(
         coBorrowerDigilockerFailedKey(transactionId, started),
       );
     }
+    // The PAN comes on the same link.
+    if (result.data?.documentFetched) await takeCoBorrowerPanFromDigilocker(leadId);
     return NextResponse.json(result);
   } catch (error) {
     console.error("[Co-Borrower DigiLocker Status] Error:", error);

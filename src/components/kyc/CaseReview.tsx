@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import AadhaarCard from "./cards/AadhaarCard";
 import PANCard from "./cards/PANCard";
+import { panLinkState } from "./cards/panLink";
 import BankCard from "./cards/BankCard";
 import CIBILCard from "./cards/CIBILCard";
 import RCCard from "./cards/RCCard";
@@ -23,6 +24,7 @@ import ResendRequestButton from "./step3/ResendRequestButton";
 import RequestMoreDocsModal from "./step3/RequestMoreDocsModal";
 import NbfcKycVerificationCard from "./NbfcKycVerificationCard";
 import OfferNegotiationsPanel from "./OfferNegotiationsPanel";
+import OtherFinanceTracking from "@/components/other-finance/OtherFinanceTracking";
 import { OPTIONAL_EXTRA_DOCS } from "@/lib/kyc/optional-extra-docs";
 
 interface CrossMatchResult {
@@ -482,7 +484,18 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
   const [data, setData] = useState<CaseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState<"verifications" | "documents" | "nbfc">("verifications");
+  const [activeTab, setActiveTab] = useState<"verifications" | "documents" | "nbfc" | "tracking">("verifications");
+  // Tracking tab: Other/Self Finance leads only, for the roles that API allows.
+  const [isOtherFinanceLead, setIsOtherFinanceLead] = useState(false);
+  useEffect(() => {
+    if (!showLenderTab) return;
+    let alive = true;
+    fetch(`/api/admin/other-finance/by-lead/${encodeURIComponent(leadId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive) setIsOtherFinanceLead(!!j?.data?.other_finance); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [leadId, showLenderTab]);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [pdfViewer, setPdfViewer] = useState<{ url: string; title: string } | null>(null);
   const [decision, setDecision] = useState<"approved" | "rejected" | "">("");
@@ -802,6 +815,23 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
     return () => clearTimeout(t);
   }, [data, fetchData]);
 
+  // The PAN is being read from DigiLocker: look again shortly (stops after 2 minutes).
+  const panPollRef = useRef(0);
+  const coBorrowerCards = data?.coBorrower && !data.coBorrower.gated ? data.coBorrower.verificationCards : [];
+  const panReading = [...(data?.verificationCards ?? []), ...coBorrowerCards].some((v) => v.type === "pan" && v.status === "in_progress");
+  useEffect(() => {
+    if (!panReading) {
+      panPollRef.current = 0;
+      return;
+    }
+    if (panPollRef.current >= 24) return;
+    const t = setTimeout(() => {
+      panPollRef.current += 1;
+      void fetchData();
+    }, 5_000);
+    return () => clearTimeout(t);
+  }, [data, panReading, fetchData]);
+
   // Auto-fetch signed PDF from DigiO whenever we have a pending eSign
   // transaction but no signed URL cached yet. Covers the webhook-didn't-fire
   // case so admins don't need to click "Fetch" manually. Skips terminal
@@ -840,6 +870,8 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
     data?.verificationCards.find((v) => v.type === type) || null;
 
   const latestDigilocker = data?.digilocker?.[0] || null;
+  const panRow = getVerification("pan");
+  const panLink = panLinkState(latestDigilocker, getVerification("aadhaar")?.apiRequest?.with_pan, panRow, new Date());
 
   // Extract OCR data from uploaded documents to auto-fill card inputs
   // Handles both flat and nested Decentro OCR response formats (e.g. data.kycResult.*)
@@ -1631,7 +1663,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
           to 'used'. Until then (no coupon, or coupon merely 'reserved' after
           validate-coupon), the admin sees a placeholder — early review of
           documents the dealer might still be replacing is not allowed. */}
-      {!docsUnlocked ? (
+      {!docsUnlocked ? (<>
         <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center shadow-sm">
           <div className="w-12 h-12 rounded-full bg-amber-50 ring-1 ring-amber-200 mx-auto mb-3 flex items-center justify-center">
             <svg className="w-6 h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1649,9 +1681,11 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
               : "Documents and verification cards will appear here once the dealer uploads documents, validates the coupon, and clicks Submit for Verification."}
           </p>
         </div>
-      ) : (<>
+        {/* No tabs before the submit, but the steps so far are already worth tracking. */}
+        {isOtherFinanceLead && <OtherFinanceTracking leadId={leadId} />}
+      </>) : (<>
       {/* Tab Navigation */}
-      <div className="inline-flex gap-1 bg-gray-100 p-1.5 rounded-2xl border border-gray-200 shadow-sm">
+      <div className="inline-flex max-w-full gap-1 overflow-x-auto whitespace-nowrap bg-gray-100 p-1.5 rounded-2xl border border-gray-200 shadow-sm">
         <button onClick={() => setActiveTab("verifications")}
           className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
             activeTab === "verifications"
@@ -1681,6 +1715,15 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
           }`}>
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
           NBFC Actions
+        </button>}
+        {isOtherFinanceLead && <button onClick={() => setActiveTab("tracking")}
+          className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            activeTab === "tracking"
+              ? "bg-white text-teal-700 shadow-md ring-1 ring-teal-100"
+              : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
+          }`}>
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+          Tracking
         </button>}
       </div>
 
@@ -1715,10 +1758,14 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             } : null}
             autoAccept={cardAutoAcceptFor("aadhaar")}
             onActionComplete={fetchData}
+            onLinkChange={fetchData}
           />
 
           {/* PAN */}
           <PANCard
+            // A result that arrives while the page is open must show: the card keeps its first state.
+            key={`pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
+            link={panLink}
             leadId={leadId}
             leadName={lead.name}
             panNumber={pd?.panNo || ocrPan || undefined}
@@ -1832,6 +1879,9 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
           <OfferNegotiationsPanel leadId={leadId} />
         </>
       )}
+
+      {/* Every step on an Other/Self Finance lead, with date, time and who. */}
+      {activeTab === "tracking" && isOtherFinanceLead && <OtherFinanceTracking leadId={leadId} />}
 
       {/* Step 3 — Panel 3: Co-Borrower KYC Review (BRD §2.9.3) */}
       {activeTab === "verifications" && data.coBorrower && !data.coBorrower.gated && (

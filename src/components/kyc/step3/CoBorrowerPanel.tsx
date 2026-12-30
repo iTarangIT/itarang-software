@@ -7,6 +7,7 @@ import AadhaarCard from "../cards/AadhaarCard";
 import BankCard from "../cards/BankCard";
 import CIBILCard from "../cards/CIBILCard";
 import PANCard from "../cards/PANCard";
+import { coBorrowerLink, panLinkState } from "../cards/panLink";
 import RCCard from "../cards/RCCard";
 import { OPTIONAL_EXTRA_DOCS } from "@/lib/kyc/optional-extra-docs";
 
@@ -25,6 +26,9 @@ export type CoBorrowerVerification = {
   type: string;
   applicant: string;
   status: string;
+  provider?: string | null;
+  failedReason?: string | null;
+  completedAt?: string | null;
   matchScore: string | null;
   adminAction: string | null;
   adminActionNotes: string | null;
@@ -121,6 +125,10 @@ export default function CoBorrowerPanel({
 
   const getVerification = (type: string) =>
     coBorrower.verificationCards.find((v) => v.type === type) || null;
+
+  const panRow = getVerification("pan");
+  const digi = coBorrowerLink(getVerification("aadhaar"));
+  const panLink = panLinkState(digi.link, digi.withPan, panRow, new Date());
 
   const reviewDoc = async (
     doc: CoBorrowerDoc,
@@ -354,8 +362,12 @@ export default function CoBorrowerPanel({
                 : null
             }
             onActionComplete={onRefresh}
+            onLinkChange={onRefresh}
           />
           <PANCard
+            // A result that arrives while the page is open must show: the card keeps its first state.
+            key={`cb-pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
+            link={panLink}
             leadId={leadId}
             leadName={coBorrower.fullName}
             panNumber={coBorrower.panNo || undefined}

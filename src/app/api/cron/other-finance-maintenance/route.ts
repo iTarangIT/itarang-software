@@ -8,7 +8,8 @@
  *   reminders    customer due / overdue reminders (dealers with the switch on), from 09:00 IST
  *   recharge     auto-recharge debit when balance < threshold (once a day per wallet)
  *   statements   previous month's statements on the 1st–3rd
- *   digilocker   fetch Aadhaar results for customers who finished DigiLocker (E-408, ≤ 48 h old)
+ *   digilocker   fetch Aadhaar results for customers who finished DigiLocker (E-408, ≤ 48 h old);
+ *                start PAN / bank / RC / credit checks that were cut off or not answered
  *   receipts     payment receipts that were missed or failed (E-414)
  *
  *   ?task=expire,access   run a subset        ?dry=1  compute without sending
@@ -58,8 +59,8 @@ async function run(req: NextRequest) {
           const { runAutoRecharge } = await import("@/lib/other-finance/auto-recharge");
           results.recharge = await runAutoRecharge(now, dry);
         } else if (t === "digilocker") {
-          const { pollPendingDigilockers } = await import("@/lib/other-finance/auto-verify");
-          results.digilocker = dry ? "dry" : await pollPendingDigilockers();
+          const { pollPendingDigilockers, resumeWaitingFiles } = await import("@/lib/other-finance/auto-verify");
+          results.digilocker = dry ? "dry" : { ...(await pollPendingDigilockers()), ...(await resumeWaitingFiles()) };
         } else if (t === "receipts") {
           const { runReceipts } = await import("@/lib/other-finance/receipts");
           results.receipts = dry ? "dry" : await runReceipts(now);

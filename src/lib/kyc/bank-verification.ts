@@ -3,6 +3,7 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { kycVerifications } from "@/lib/db/schema";
 import { verifyBankAccount } from "@/lib/decentro";
+import { bankAccountIsValid, bankHolderName } from "@/lib/kyc/bank-outcome";
 
 export type BankVerificationInput = {
   accountNumber: string;
@@ -29,7 +30,10 @@ export async function executeBankVerification(
   leadId: string,
   input: BankVerificationInput,
 ): Promise<BankVerificationResult | BankVerificationError> {
-  const { accountNumber, ifsc, name, performNameMatch, validationType } = input;
+  const { accountNumber, ifsc, validationType } = input;
+  const name = bankHolderName(input.name);
+  // Decentro refuses a name match without a name.
+  const performNameMatch = !!input.performNameMatch && !!name;
 
   if (!accountNumber || !ifsc) {
     return {
@@ -42,7 +46,7 @@ export async function executeBankVerification(
   const decentroRes = await verifyBankAccount({
     account_number: accountNumber,
     ifsc: ifsc.toUpperCase().trim(),
-    name,
+    name: name ?? undefined,
     perform_name_match: performNameMatch,
     validation_type: validationType,
   });
@@ -67,10 +71,7 @@ export async function executeBankVerification(
     };
   }
 
-  const success =
-    decentroRes.api_status === "Success" ||
-    decentroRes.responseStatus === "SUCCESS" ||
-    decentroRes.response_key === "success";
+  const success = bankAccountIsValid(decentroRes);
 
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
@@ -108,6 +109,7 @@ export async function executeBankVerification(
       ifsc,
       perform_name_match: performNameMatch,
       validation_type: validationType,
+      name_sent: !!name,
     },
     api_response: decentroRes,
     failed_reason: success

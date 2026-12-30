@@ -777,7 +777,7 @@ async function onPlanSummary(session: SessionRow, event: InboundEvent, dealer: A
   }
   try {
     const { savePlan } = await import("@/lib/other-finance/plan");
-    await savePlan(of.planId!, { battery_serial: of.battSerial!, selling_price: of.price!, down_payment: of.down!, tenure_months: of.tenure!, interest_pct: of.rate! }, dealer.uploaderId);
+    await savePlan(of.planId!, { battery_serial: of.battSerial!, selling_price: of.price!, down_payment: of.down!, tenure_months: of.tenure!, interest_pct: of.rate! }, dealer.uploaderId, "whatsapp");
   } catch (err) {
     const e = err as { message?: string };
     await reply(session, `Could not save the plan: ${e?.message ?? "unknown error"}.`);
@@ -789,7 +789,7 @@ async function onPlanSummary(session: SessionRow, event: InboundEvent, dealer: A
 async function sendOtp(session: SessionRow, dealer: ActiveDealer): Promise<void> {
   const of = await ofCtx(session);
   const { sendPlanOtp } = await import("@/lib/other-finance/plan");
-  const r = await sendPlanOtp(of.planId!);
+  const r = await sendPlanOtp(of.planId!, undefined, { id: dealer.uploaderId, channel: "whatsapp" });
   if (!r.ok) {
     await reply(session, `Could not send the code: ${r.error}`);
     return await showOtherFinanceMenu(session, dealer);
@@ -814,7 +814,7 @@ async function onPlanOtp(session: SessionRow, event: InboundEvent, dealer: Activ
   }
   const of = await ofCtx(session);
   const { confirmPlanOtp } = await import("@/lib/other-finance/plan");
-  const r = await confirmPlanOtp(of.planId!, id, dealer.uploaderId);
+  const r = await confirmPlanOtp(of.planId!, id, dealer.uploaderId, "whatsapp");
   if (!r.ok) {
     const left = (r as { attemptsLeft?: number }).attemptsLeft;
     await reply(session, `${r.error}${left != null ? ` (${left} attempts left)` : ""}`, [{ id: "otp_resend", title: "Resend" }]);

@@ -21,10 +21,11 @@ import { type PlanCondition } from "./decision-rules";
 
 export * from "./plan-rules";
 import { effectivePrices } from "./settings";
+import { logFileStep } from "./tracking";
 import { InsufficientFundsError, assertDealerChargeable, postDealerCharge, walletSummary } from "./wallet";
 
 /** Save (or re-save, before the OTP) the dealer's plan. */
-export async function savePlan(planId: string, input: PlanInput, by: string | null): Promise<{ plan: PlanRow; preview: PlanPreview }> {
+export async function savePlan(planId: string, input: PlanInput, by: string | null, channel: "web" | "whatsapp" = "web"): Promise<{ plan: PlanRow; preview: PlanPreview }> {
   const plan = await requirePlan(planId);
   if (plan.status !== "approved") throw conflict(plan.status === "active" ? "The plan is already active." : "The file is not approved yet.");
   if (plan.otp_verified_at) throw conflict("The customer already confirmed this plan by OTP. Cancel the file to start over.");
@@ -63,6 +64,7 @@ export async function savePlan(planId: string, input: PlanInput, by: string | nu
       ...(by ? {} : {}),
     })
     .where(eq(otherFinancePlans.id, planId));
+  await logFileStep(plan.lead_id, `Instalment plan saved — loan ₹${preview.loan.toLocaleString("en-IN")}, ${preview.schedule.rows.length} instalments from ₹${preview.schedule.emi.toLocaleString("en-IN")}, battery ${serial}`, { id: by, channel });
   return { plan: await requirePlan(planId), preview };
 }
 
@@ -76,21 +78,26 @@ function planComplete(plan: PlanRow): boolean {
   return !!(plan.battery_serial && plan.selling_price && plan.tenure_months && plan.emi && plan.first_due_date && plan.interest_pct != null && plan.down_payment != null);
 }
 
-export async function sendPlanOtp(planId: string, prefer?: otp.OtpChannel) {
+export async function sendPlanOtp(planId: string, prefer?: otp.OtpChannel, by: { id: string | null; channel?: "web" | "whatsapp" } | null = null) {
   const plan = await requirePlan(planId);
   if (plan.status !== "approved") throw conflict("The file is not approved yet.");
   if (!planComplete(plan)) throw conflict("Save the plan first.");
   if (plan.otp_verified_at) throw conflict("The plan is already confirmed.");
-  return otp.sendPlanOtp(plan.lead_id, { prefer });
+  const r = await otp.sendPlanOtp(plan.lead_id, { prefer });
+  await logFileStep(plan.lead_id, r.ok ? `Plan code sent to the customer (${r.channel}${r.sendCount > 1 ? `, sent ${r.sendCount} times` : ""})` : `Plan code could not be sent to the customer — ${r.error}`, by);
+  return r;
 }
 
-export async function confirmPlanOtp(planId: string, code: string, by: string | null) {
+export async function confirmPlanOtp(planId: string, code: string, by: string | null, channel: "web" | "whatsapp" = "web") {
   const plan = await requirePlan(planId);
   if (plan.status !== "approved") throw conflict("The file is not approved yet.");
   if (!planComplete(plan)) throw conflict("Save the plan first.");
   if (plan.otp_verified_at) return { ok: true as const, already: true };
   const r = await otp.verifyPlanOtp(plan.lead_id, code, by);
-  if (!r.ok) return r;
+  if (!r.ok) {
+    await logFileStep(plan.lead_id, `Plan code from the customer not accepted — ${r.error}`, { id: by, channel });
+    return r;
+  }
   await db.update(otherFinancePlans).set({ otp_verified_at: new Date(), updated_at: new Date() }).where(eq(otherFinancePlans.id, planId));
   return { ok: true as const, already: false };
 }

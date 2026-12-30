@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { coBorrowers, kycVerifications } from "@/lib/db/schema";
@@ -11,6 +11,8 @@ import {
   buildDigilockerSmsMessage,
 } from "@/lib/decentro";
 import { sendKycSms } from "@/lib/sms";
+import { coBorrowerPanDue, matchTableDob, VIA_DIGILOCKER } from "@/lib/kyc/pan-digilocker-rules";
+import { STALE_RUN_MS } from "@/lib/other-finance/check-rules";
 import {
   crossMatchAadhaarData,
   type CrossMatchResult,
@@ -178,7 +180,8 @@ export type CbVerifyError = { success: false; status: number; error: string };
 
 export async function executeCoBorrowerPanVerification(
   leadId: string,
-  input: { panNumber: string },
+  /** digilocker: the PAN details already read from DigiLocker; the PAN service is not called then. */
+  input: { panNumber: string; digilocker?: Record<string, unknown> },
 ) {
   if (!input.panNumber) {
     return { success: false, status: 400, error: "PAN number is required" };
@@ -192,10 +195,13 @@ export async function executeCoBorrowerPanVerification(
     };
   }
 
-  const decentroRes = await validateDocument({
-    document_type: "PAN_DETAILED_COMPLETE",
-    id_number: input.panNumber.toUpperCase().trim(),
-  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const decentroRes: any =
+    input.digilocker ??
+    (await validateDocument({
+      document_type: "PAN_DETAILED_COMPLETE",
+      id_number: input.panNumber.toUpperCase().trim(),
+    }));
 
   const kycResult =
     decentroRes.kycResult || decentroRes.data?.kycResult || decentroRes.data || {};
@@ -242,7 +248,7 @@ export async function executeCoBorrowerPanVerification(
   const panGender = (kycResult.gender || "") as string;
   const panFather = (kycResult.fatherName || "") as string;
 
-  const dobMatch = computeMatch(cbDob, panDob, "exact");
+  const dobMatch = computeMatch(cbDob, matchTableDob(panDob), "exact");
   const addressMatch = computeMatch(cbAddress, panAddress);
   const mobileMatch = computeMatch(cbPhone, panMobile, "phone");
   const fatherMatch = computeMatch(cbFatherName, panFather);
@@ -300,11 +306,14 @@ export async function executeCoBorrowerPanVerification(
 
   const crossMatchFields = allCrossMatchFields.filter((f) => f.leadValue || f.panValue);
 
+  const message = overallSuccess ? `PAN verified. Name: ${panName}` : reasons.join(". ");
   const verificationId = await upsertCoBorrowerVerification(leadId, "pan", {
     status: overallSuccess ? "success" : "failed",
-    api_request: { pan_number: input.panNumber },
+    api_provider: input.digilocker ? VIA_DIGILOCKER : "decentro",
+    api_request: { pan_number: input.panNumber, source: input.digilocker ? "digilocker" : "registry" },
     api_response: {
       ...decentroRes,
+      ...(input.digilocker ? { message } : {}),
       data: {
         crossMatchFields,
         pan_name: panName,
@@ -338,9 +347,7 @@ export async function executeCoBorrowerPanVerification(
 
   return {
     success: overallSuccess,
-    message: overallSuccess
-      ? `PAN verified. Name: ${panName}`
-      : reasons.join(". "),
+    message,
     data: {
       verificationId,
       pan_name: panName,
@@ -350,6 +357,88 @@ export async function executeCoBorrowerPanVerification(
       crossMatchFields,
     },
   };
+}
+
+/**
+ * The co-borrower's PAN, from the same DigiLocker link as their Aadhaar. Call it
+ * once the Aadhaar is in. Nothing paid runs when DigiLocker has no PAN: the row
+ * says so and the reviewer checks the number. Never throws.
+ */
+export async function takeCoBorrowerPanFromDigilocker(leadId: string): Promise<boolean> {
+  const latest = async (type: "aadhaar" | "pan") => {
+    const [r] = await db
+      .select({
+        id: kycVerifications.id,
+        status: kycVerifications.status,
+        api_provider: kycVerifications.api_provider,
+        admin_action: kycVerifications.admin_action,
+        updated_at: kycVerifications.updated_at,
+        api_response: kycVerifications.api_response,
+      })
+      .from(kycVerifications)
+      .where(and(eq(kycVerifications.lead_id, leadId), eq(kycVerifications.verification_type, type), eq(kycVerifications.applicant, "co_borrower")))
+      .orderBy(desc(kycVerifications.created_at))
+      .limit(1);
+    return r ?? null;
+  };
+  try {
+    const [aadhaar, pan] = await Promise.all([latest("aadhaar"), latest("pan")]);
+    const session = ((aadhaar?.api_response as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>;
+    const txnId = typeof session.decentro_txn_id === "string" ? session.decentro_txn_id : null;
+    if (!txnId || !coBorrowerPanDue(session, pan, new Date())) return false;
+
+    // Claim the row, so the callback and an open review page never both read it.
+    const now = new Date();
+    const claimed = pan
+      ? await db
+          .update(kycVerifications)
+          .set({ status: "in_progress", failed_reason: null, updated_at: now })
+          .where(
+            and(
+              eq(kycVerifications.id, pan.id),
+              sql`${kycVerifications.status} IS NOT DISTINCT FROM ${pan.status}`,
+              pan.status === "in_progress" ? sql`${kycVerifications.updated_at} < ${new Date(now.getTime() - STALE_RUN_MS).toISOString()}::timestamptz` : undefined,
+            ),
+          )
+          .returning({ id: kycVerifications.id })
+      : await db
+          .insert(kycVerifications)
+          .values({
+            id: `KYCVER-COB-${leadId}-pan`,
+            lead_id: leadId,
+            verification_type: "pan",
+            applicant: "co_borrower",
+            status: "in_progress",
+            api_provider: "decentro",
+            submitted_at: now,
+            created_at: now,
+            updated_at: now,
+          })
+          .onConflictDoNothing({ target: kycVerifications.id })
+          .returning({ id: kycVerifications.id });
+    if (claimed.length === 0) return false;
+
+    try {
+      const { readDigilockerPan } = await import("@/lib/other-finance/doc-checks");
+      const digi = await readDigilockerPan(txnId);
+      if (digi.pan && digi.answer) {
+        const r = await executeCoBorrowerPanVerification(leadId, { panNumber: digi.pan, digilocker: digi.answer });
+        if (!("error" in r)) return true;
+      } else if (digi.pan) {
+        // DigiLocker named the PAN but gave no details: keep the number for the check by number.
+        await db.update(coBorrowers).set({ pan_no: digi.pan, updated_at: new Date() }).where(eq(coBorrowers.lead_id, leadId));
+      }
+    } catch (err) {
+      console.error(`[Co-Borrower PAN] reading DigiLocker for ${leadId} failed:`, err);
+    }
+    await db
+      .update(kycVerifications)
+      .set({ status: "pending", api_provider: VIA_DIGILOCKER, failed_reason: "The co-borrower's DigiLocker gave no PAN card. Check the PAN by its number.", updated_at: new Date() })
+      .where(and(eq(kycVerifications.id, claimed[0].id), eq(kycVerifications.status, "in_progress")));
+  } catch (err) {
+    console.error(`[Co-Borrower PAN] DigiLocker PAN for ${leadId} failed:`, err);
+  }
+  return false;
 }
 
 // -- Bank (penny drop) -------------------------------------------------------
@@ -563,14 +652,36 @@ export async function executeCoBorrowerDigilockerInit(
         "redirect_url is required (caller must resolve it via publicOrigin to ensure a safe public host)",
     };
   }
-  const decentroRes = await digilockerInitiateSession({
+  const session = {
     reference_id,
     redirect_url: input.redirect_url,
-    consent_purpose: "Co-borrower KYC Aadhaar verification",
-    notification_channel: "sms",
+    notification_channel: "sms" as const,
     mobile_number: phone,
     email: input.email,
+  };
+  // One link for Aadhaar and PAN, like the customer's.
+  let withPan = true;
+  let decentroRes = await digilockerInitiateSession({
+    ...session,
+    consent_purpose: "Co-borrower KYC Aadhaar and PAN verification",
+    documents: ["ADHAR", "PANCR"],
   });
+  if (
+    decentroRes?.status !== "SUCCESS" &&
+    decentroRes?.responseStatus !== "SUCCESS" &&
+    decentroRes?.api_status !== "Success"
+  ) {
+    // PAN refused for our account: the co-borrower still gets the Aadhaar link.
+    console.warn(
+      `[Co-Borrower DigiLocker Init] ${leadId}: Aadhaar + PAN session refused (${decentroRes?.responseKey ?? decentroRes?.message ?? "no detail"}), asking for Aadhaar only`,
+    );
+    withPan = false;
+    decentroRes = await digilockerInitiateSession({
+      ...session,
+      reference_id: `${reference_id}-A`,
+      consent_purpose: "Co-borrower KYC Aadhaar verification",
+    });
+  }
 
   // Decentro's /v2/kyc/digilocker/initiate_session returns the auth URL under
   // `data.authorizationUrl` (camelCase) — see how the primary handler extracts
@@ -650,6 +761,8 @@ export async function executeCoBorrowerDigilockerInit(
     digilocker_url,
     reference_id,
     decentro_txn_id: decentroTxnId,
+    // Does this link bring the PAN too?
+    with_pan: withPan,
     sms_attempts: 1,
     sms_delivered_at: now.toISOString(),
     sms_failed_reason: null,
@@ -727,6 +840,41 @@ export function coBorrowerDigilockerFailedKey(verificationId: string, initiatedA
  */
 export function coBorrowerDigilockerRefused(apiData: Record<string, unknown>): boolean {
   return apiData.consent_status === "denied" && typeof apiData.consent_given_at !== "string";
+}
+
+type StoredAadhaar = { aadhaarData: Record<string, string | null>; crossMatchResult: CrossMatchResult | null };
+
+function storedCoBorrowerAadhaar(apiData: Record<string, unknown>): StoredAadhaar | null {
+  const a = apiData.aadhaarData as Record<string, string | null> | null | undefined;
+  if (!a || !(a.name || a.uid)) return null;
+  return { aadhaarData: a, crossMatchResult: (apiData.crossMatchResult as CrossMatchResult | null) ?? null };
+}
+
+function fetchedAnswer(transactionId: string, initiatedAt: string | null, stored: StoredAadhaar) {
+  return {
+    success: true,
+    message: "Co-borrower Aadhaar fetched from DigiLocker.",
+    data: {
+      verificationId: transactionId,
+      transactionId,
+      status: "document_fetched",
+      initiatedAt,
+      documentFetched: true,
+      consentGiven: true,
+      linkOpened: true,
+      ...stored,
+    },
+  };
+}
+
+/** The co-borrower allowed DigiLocker: fetch the Aadhaar, then the PAN. For the callbacks. Never throws. */
+export async function fetchCoBorrowerDigilocker(leadId: string, verificationId: string): Promise<void> {
+  try {
+    const r = await executeCoBorrowerDigilockerStatus(leadId, verificationId);
+    if ("data" in r && r.data?.documentFetched) await takeCoBorrowerPanFromDigilocker(leadId);
+  } catch (err) {
+    console.error(`[Co-Borrower DigiLocker] fetching the result for ${leadId} failed:`, err);
+  }
 }
 
 export async function executeCoBorrowerDigilockerStatus(
@@ -865,6 +1013,10 @@ export async function executeCoBorrowerDigilockerStatus(
     };
   }
 
+  // Already fetched on this session: answer from the row, do not ask DigiLocker again.
+  const stored = storedCoBorrowerAadhaar(apiData);
+  if (stored) return fetchedAnswer(transactionId, initiatedAt, stored);
+
   const reference_id = `CB-STATUS-${cb.id}-${Date.now()}`;
   const decentroRes = await digilockerGetEaadhaar({
     initial_decentro_transaction_id: decentroTxnId,
@@ -987,6 +1139,18 @@ export async function executeCoBorrowerDigilockerStatus(
         pass: f.matchResult === "strong" || f.matchResult === "moderate",
       })),
     } as unknown as CrossMatchResult;
+  }
+
+  // The callback and an open review page may both be asking. If the other one
+  // has the Aadhaar by now, a failed answer here must not wipe it.
+  if (!hasDocument) {
+    const [fresh] = await db
+      .select({ api_response: kycVerifications.api_response })
+      .from(kycVerifications)
+      .where(eq(kycVerifications.id, transactionId))
+      .limit(1);
+    const other = storedCoBorrowerAadhaar(((fresh?.api_response as { data?: Record<string, unknown> } | null)?.data ?? {}) as Record<string, unknown>);
+    if (other) return fetchedAnswer(transactionId, initiatedAt, other);
   }
 
   // Persist normalised data into kyc_verifications.api_response.data so

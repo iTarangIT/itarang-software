@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { recordStaffKycStep } from "@/lib/kyc/kycEventLog";
 import { executeDigilockerInitiate } from "@/lib/kyc/digilocker";
+import { linkAsksForPan } from "@/lib/other-finance/auto-verify";
 import { publicOrigin, PublicOriginError } from "@/lib/public-origin";
 
 export async function POST(
@@ -46,6 +47,8 @@ export async function POST(
     }
 
     const result = await executeDigilockerInitiate(leadId, {
+      // One link for Aadhaar and PAN.
+      withPan: await linkAsksForPan(leadId),
       callbackBase,
       notificationChannel:
         typeof body.notification_channel === "string"

@@ -315,7 +315,8 @@ export async function executeCibilScore(
  */
 export async function executeCibilReport(
   leadId: string,
-  opts: { applicant?: CibilApplicant } = {},
+  /** afterScore: a score was just stored; only a real report may change that row. */
+  opts: { applicant?: CibilApplicant; afterScore?: boolean } = {},
 ): Promise<CibilVerificationResult> {
   const applicant = opts.applicant ?? "primary";
   const logLabel =
@@ -627,14 +628,18 @@ export async function executeCibilReport(
       data: {
         ...existingData,
         summary: overallSuccess ? summary : null,
-        interpretation,
+        interpretation:
+          interpretation ??
+          (opts.afterScore
+            ? ((existingRows[0]?.api_response as { data?: { interpretation?: unknown } } | null)?.data?.interpretation ?? null)
+            : null),
         reportId: decentroRes?.decentroTxnId || responseData.report_id || null,
         generatedAt: now.toISOString(),
         consumerNotFound,
       },
     };
 
-    if (dbStatus === "failed" && keepsStoredResult(existingRows[0], pan)) {
+    if ((dbStatus === "failed" && keepsStoredResult(existingRows[0], pan)) || (opts.afterScore && !overallSuccess)) {
       console.warn(`${logLabel} ${leadId}: failed, earlier result kept`);
     } else if (existingRows.length > 0) {
       await db
@@ -645,7 +650,7 @@ export async function executeCibilReport(
           api_request: apiRequest,
           api_response: apiResponseEnriched,
           failed_reason: failedReason,
-          match_score: score ? String(score) : null,
+          match_score: score ? String(score) : opts.afterScore ? existingRows[0].match_score : null,
           completed_at: now,
           updated_at: now,
         })

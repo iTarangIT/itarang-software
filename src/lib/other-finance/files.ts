@@ -393,7 +393,11 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
       const wasWaiting = plan.status === "waiting_wallet";
       await setPlanStatus(plan.id, "waiting_wallet");
       await patchVerification(plan.id, { credit_report_status: "waiting_wallet" });
-      if (!wasWaiting) void notifyWalletShort(plan, cover.balance, prices.processing_charge);
+      if (!wasWaiting) {
+        void notifyWalletShort(plan, cover.balance, prices.processing_charge);
+        const { logFileStep } = await import("./tracking");
+        await logFileStep(plan.lead_id, `Waiting for the dealer's wallet recharge — balance ₹${cover.balance}, needed ₹${prices.processing_charge}`);
+      }
       const fresh = await requirePlan(plan.id);
       verification = (await getVerification(plan.id))!;
       return { plan: fresh, verification, stage: "waiting_wallet", message: `Wallet ${n(cover.balance)} < ${prices.processing_charge}` };

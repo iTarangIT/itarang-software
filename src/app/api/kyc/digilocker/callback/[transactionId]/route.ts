@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { digilockerTransactions } from "@/lib/db/schema";
+import { digilockerTransactions, leads } from "@/lib/db/schema";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 import { publicOrigin, PublicOriginError } from "@/lib/public-origin";
 
 /**
@@ -48,6 +49,16 @@ export async function GET(
           updated_at: now,
         })
         .where(eq(digilockerTransactions.id, transactionId));
+      // Fetch the Aadhaar and PAN now, not when somebody next opens the file.
+      const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, txn.lead_id)).limit(1);
+      const { panAfterDigilocker, pollDigilockerResult } = await import("@/lib/other-finance/auto-verify");
+      const fetchResult = async () => {
+        if (isOtherFinance(lead?.pm)) return void (await pollDigilockerResult(txn.lead_id));
+        const { executeDigilockerStatus } = await import("@/lib/kyc/digilocker");
+        const r = await executeDigilockerStatus(txn.lead_id, transactionId);
+        if ((r.body?.data as { documentFetched?: boolean } | undefined)?.documentFetched) await panAfterDigilocker(txn.lead_id);
+      };
+      void fetchResult().catch((err) => console.error("[DigiLocker Callback GET] fetching the result failed:", err));
     } else if (status === "FAILURE" || status === "DENIED") {
       await db
         .update(digilockerTransactions)
