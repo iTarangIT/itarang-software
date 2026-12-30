@@ -23,6 +23,8 @@ import { parseWebhook, type InboundMessage, type StatusEvent } from "@/lib/wa-as
 import { applyStatus, insertInbound } from "@/lib/wa-assistant/messages";
 import { routeMessage } from "@/lib/wa-assistant/router";
 import { defaultRouterDeps } from "@/lib/wa-assistant/runtime";
+import { movedNotice } from "@/lib/staff-ai/run";
+import { usesOneNumber } from "@/lib/staff-ai/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,7 +116,13 @@ function processLater(
                 });
             }
         }
-        const deps = defaultRouterDeps(env);
+        const deps = {
+            ...defaultRouterDeps(env),
+            movedReply: async (waPhone: string) => {
+                const notice = movedNotice();
+                return notice && (await usesOneNumber(waPhone)) ? notice : null;
+            },
+        };
         for (const { msg, rowId } of inbound) {
             await routeMessage(msg, rowId, deps);
         }

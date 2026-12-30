@@ -24,6 +24,7 @@ import { resolveWhatsAppDealer } from "@/lib/whatsapp/dealer-identity";
 import { trontekOperatorIds } from "@/lib/whatsapp/operator-admin";
 import { toWaPhone } from "@/lib/whatsapp/operator-identity";
 import { staffOptions } from "@/lib/users/staff-options";
+import { staffAiStatus } from "@/lib/staff-ai/access";
 import { TRONTEK_ROLES } from "@/lib/trontek/accessRules";
 import { inTrontekScope } from "@/lib/trontek/applications";
 import { operatorsInScope, salespersonChats, whatsappConsoleScope } from "@/lib/trontek/whatsappConsole";
@@ -83,6 +84,9 @@ export const GET = withErrorHandler(async () => {
   const trontek = await trontekOperatorIds();
   const chats = scope ? await salespersonChats(operators.map((o) => o.id)) : new Map<string, string>();
 
+  // The AI switch is iTarang's; null until E-415 is applied (the column is hidden).
+  const ai = scope ? null : await staffAiStatus(operators);
+
   return successResponse({
     operators: operators.map((o) => {
       const c = byOperator.get(o.id) ?? {};
@@ -93,6 +97,7 @@ export const GET = withErrorHandler(async () => {
         chatSessionId: chats.get(o.id) ?? null,
         // E-411 — a Trontek salesperson; edited by their Trontek manager.
         trontek: trontek.has(o.id),
+        ai: trontek.has(o.id) ? null : (ai?.get(o.id) ?? null),
         counts: {
           draft: c.draft ?? 0,
           submitted: c.submitted ?? 0,

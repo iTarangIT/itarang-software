@@ -3773,6 +3773,17 @@ export const whatsappOperators = pgTable(
   }),
 );
 
+/** E-415 — AI Assistant on the Onboarding number: on/off per operator number. No row = off. */
+export const whatsappOperatorAi = pgTable("whatsapp_operator_ai", {
+  operator_id: uuid("operator_id")
+    .primaryKey()
+    .notNull()
+    .references(() => whatsappOperators.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").default(false).notNull(),
+  updated_by: uuid("updated_by"),
+  updated_at: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 // ── E-277 dealer sales team on WhatsApp ─────────────────────────────────────
 // Dealer-managed allowlist of salespersons who onboard customers from their own
 // WhatsApp numbers on the dealer's behalf. Mirror image of whatsapp_operators

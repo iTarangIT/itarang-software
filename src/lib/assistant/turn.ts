@@ -21,6 +21,14 @@ import {
 import type { ToolSpec } from "./tools/spec";
 import { pendingMedia, pendingMediaContext, type MediaRow } from "./media";
 
+/**
+ * After the backup had to answer for the main model, it is asked first for this
+ * long: otherwise every message pays the same wait again. Then the main (free)
+ * model gets another chance. Per process, on purpose — a hint, not a state.
+ */
+export const BACKUP_FIRST_MS = 10 * 60_000;
+let backupFirstUntil = 0;
+
 /** A host without E-311 has no attachments — never a failed turn. */
 async function pendingMediaOrNone(userId: string): Promise<MediaRow[]> {
     try {
@@ -81,7 +89,7 @@ export async function agentTurn(
     const model = opts.model
         ? opts.model(tools)
         : createToolCallingModel({ model: cfg.model, apiKey: cfg.apiKey!, tools });
-    // Paid OpenRouter takes over when the free Gemini key stalls (never in tests).
+    // Paid OpenRouter is asked too when the free Gemini key is slow (never in tests).
     const backupModel =
         !opts.model && cfg.openRouterApiKey
             ? createBackupToolCallingModel({ model: cfg.backupModel, apiKey: cfg.openRouterApiKey, tools })
@@ -103,7 +111,17 @@ export async function agentTurn(
             history,
             userText,
         },
-        { model, backupModel, tools, ctx: { user, messageId: opts.messageId, now, writesEnabled }, logToolCall },
+        {
+            model,
+            backupModel,
+            backupFirst: Date.now() < backupFirstUntil,
+            onMainModelSlow: () => {
+                backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
+            },
+            tools,
+            ctx: { user, messageId: opts.messageId, now, writesEnabled },
+            logToolCall,
+        },
     );
     await saveHistory(user.id, toolset, [...history, ...out.turnMessages]);
     return {

@@ -27,6 +27,7 @@ import {
   moveOperatorNumber,
   trontekOperatorIds,
 } from "@/lib/whatsapp/operator-admin";
+import { hasStaffAiTable, setStaffAi } from "@/lib/staff-ai/access";
 import { toWaPhone } from "@/lib/whatsapp/operator-identity";
 
 const WRITE_ROLES = ["admin", "sales_head"];
@@ -47,6 +48,21 @@ export const PATCH = withErrorHandler(
     );
     if (editsDetails && (await trontekOperatorIds()).has(operatorId)) {
       return errorResponse(TRONTEK_REFUSAL, 409);
+    }
+    // AI Assistant on the Onboarding number: this person's switch, sent on its own.
+    if (typeof body?.aiEnabled === "boolean") {
+      if (!(await hasStaffAiTable())) return errorResponse("The AI switch is not set up yet (migration E-415).", 409);
+      if ((await trontekOperatorIds()).has(operatorId)) {
+        return errorResponse("The AI Assistant is for iTarang's ISR and ASM team only.", 409);
+      }
+      const [op] = await db
+        .select({ id: whatsappOperators.id })
+        .from(whatsappOperators)
+        .where(eq(whatsappOperators.id, operatorId))
+        .limit(1);
+      if (!op) return errorResponse("Operator not found", 404);
+      await setStaffAi(operatorId, body.aiEnabled, actor.id);
+      return successResponse({ id: operatorId, aiEnabled: body.aiEnabled });
     }
     const patch: Record<string, unknown> = { updated_at: new Date() };
 

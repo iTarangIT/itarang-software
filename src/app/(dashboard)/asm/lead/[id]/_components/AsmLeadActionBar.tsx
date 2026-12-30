@@ -15,6 +15,7 @@ import { Ban } from "lucide-react";
 import type { LeadDetailBundle } from "@/lib/inside-sales/types";
 import { isOpen, type LeadStatus } from "@/lib/lifecycle/transitions";
 import { CallNowButton } from "@/components/leads/call-now-button";
+import { UnownedMarkLostButton } from "@/app/(dashboard)/inside-sales/lead/[id]/_components/UnownedMarkLostButton";
 import { CorrectLeadGstinButton } from "@/components/leads/CorrectLeadGstinButton";
 import { GSTIN_CORRECTION_MANAGER_ROLES } from "@/lib/leads/correctLeadGstinRules";
 import { LeadMoreMenu, type MoreMenuItem } from "@/app/(dashboard)/inside-sales/lead/[id]/_components/LeadMoreMenu";
@@ -87,6 +88,7 @@ export function AsmLeadActionBar({
                         Reassign within team
                     </button>
                 )}
+                <UnownedMarkLostButton lead={lead} viewerRole={viewerRole} onClick={() => onAction("mark_lost")} compact />
                 {managerCanFixGstin && correctGstin}
             </div>
         );

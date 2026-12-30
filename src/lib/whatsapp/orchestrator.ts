@@ -346,10 +346,20 @@ export async function recordInbound(event: InboundEvent): Promise<boolean> {
 /** Update delivery status from a Meta status webhook (sent/delivered/read/failed). */
 export async function updateDeliveryStatus(event: InboundEvent): Promise<void> {
   if (!event.providerMessageId || !event.deliveryStatus) return;
-  await db
+  const own = await db
     .update(whatsappMessages)
     .set({ delivery_status: event.deliveryStatus })
-    .where(eq(whatsappMessages.provider_message_id, event.providerMessageId));
+    .where(eq(whatsappMessages.provider_message_id, event.providerMessageId))
+    .returning({ id: whatsappMessages.id });
+  // One WhatsApp number: a message the AI Assistant sent from here is in its own log.
+  if (own.length === 0) {
+    try {
+      const { applyAssistantStatus } = await import("@/lib/staff-ai/run");
+      await applyAssistantStatus(event.providerMessageId, event.deliveryStatus);
+    } catch (err) {
+      console.warn("[whatsapp] AI message status not recorded:", err instanceof Error ? err.message : err);
+    }
+  }
   // ID 204: an EMI message to a customer (emi_customer_messages, E-365).
   try {
     const { applyEmiDelivery } = await import("@/lib/emi-messages/store");
@@ -410,6 +420,19 @@ export async function runTurn(event: InboundEvent): Promise<void> {
   //   console.error("[WhatsApp/orchestrator] dealer-fork lookup failed:", err);
   //   // Fall through to onboarding rather than dropping the message.
   // }
+
+  // One WhatsApp number — "LINK 123456" from the CRM's Link WhatsApp page.
+  // BEFORE any session: a staff member's new phone would otherwise open a dealer
+  // application. The code itself decides who is linked (wa-assistant/link.ts).
+  try {
+    const { isLinkText } = await import("@/lib/staff-ai/rules");
+    if (event.type === "text" && isLinkText(event.text)) {
+      const { handleLinkMessage } = await import("@/lib/staff-ai/run");
+      if (await handleLinkMessage(event)) return;
+    }
+  } catch (err) {
+    console.error("[WhatsApp/orchestrator] link message failed:", err);
+  }
 
   // E-214 — internal onboarding operator. Resolved BEFORE the session so an
   // allowlisted number gets a bare `operator_hub` row instead of a dealer draft.

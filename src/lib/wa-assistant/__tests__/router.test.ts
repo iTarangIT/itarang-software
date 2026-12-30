@@ -95,6 +95,19 @@ describe("routeMessage — order and fixed replies", () => {
         expect(f.replies).toEqual([{ to: PHONE, text: "Linked: Rahul Sharma (ASM)", userId: "u-rahul" }]);
     });
 
+    it("the old number says 'We have moved' only to a person who has moved, and runs nothing for them", async () => {
+        const movedReply = vi.fn(async (): Promise<string | null> => "We have moved.");
+        await routeMessage(msg({ text: "show my leads" }), "row1", { ...f.deps, movedReply });
+        expect(f.replies).toEqual([{ to: PHONE, text: "We have moved.", userId: "u-rahul" }]);
+        expect(f.handled[0]).toMatchObject({ rowId: "row1", handling: "moved" });
+        await routeMessage(msg({ type: "interactive", replyId: "ast:c:act-1" }), "row2", { ...f.deps, movedReply });
+        expect(f.deps.confirmAction).not.toHaveBeenCalled();
+        expect(f.deps.runTextTurn).not.toHaveBeenCalled();
+        movedReply.mockResolvedValue(null);
+        await routeMessage(msg({ text: "show my leads" }), "row3", { ...f.deps, movedReply });
+        expect(f.deps.runTextTurn).toHaveBeenCalledTimes(1);
+    });
+
     it("an invalid / locked / ineligible LINK gets its fixed reply", async () => {
         const until = new Date("2026-09-24T10:30:00Z");
         for (const [outcome, expected] of [
