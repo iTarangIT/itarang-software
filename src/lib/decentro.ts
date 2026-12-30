@@ -1054,6 +1054,40 @@ export async function digilockerPanData(decentroTxnId: string, fileUrn: string) 
     return res.json();
 }
 
+/**
+ * PAN alone, through DigiLocker's UIStream (DIGILOCKER_PAN_CERTIFICATE). The
+ * address in data.url works for 15 minutes; the PAN is posted to callback_url.
+ */
+export async function uistreamPanSession(params: { callback_url: string; redirect_url: string; mobile?: string | null; name?: string | null; pan?: string | null }) {
+    const mobile = (params.mobile ?? '').replace(/\D/g, '').slice(-10);
+    const pan = (params.pan ?? '').toUpperCase().trim();
+    const res = await fetch(`${BASE_URL}/v2/kyc/workflows/uistream`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        headers: kycHeaders(),
+        body: JSON.stringify({
+            reference_id: genRefId(),
+            consent: true,
+            purpose: 'PAN verification for battery loan application',
+            callback_url: params.callback_url,
+            redirect_url: params.redirect_url,
+            uistream: 'DIGILOCKER_PAN_CERTIFICATE',
+            additional_data: {
+                ...(mobile.length === 10 ? { mobile } : {}),
+                ...(params.name?.trim() ? { name: params.name.trim() } : {}),
+                ...(/^[A-Z]{5}\d{4}[A-Z]$/.test(pan) ? { pan } : {}),
+            },
+            skip_survey: true,
+            disable_multiple_tabs: false,
+            language: 'en',
+            force_aadhaar: false,
+            force_mobile: false,
+            clear_cookies: false,
+        }),
+    });
+    return res.json();
+}
+
 /** Check status / fetch eAadhaar — calls the eAadhaar endpoint with the transaction ID */
 export async function digilockerCheckStatus(decentroTxnId: string) {
     return digilockerGetEaadhaar({

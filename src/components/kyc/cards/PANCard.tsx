@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { panLinkOf, panStamp } from "@/lib/kyc/pan-link-rules";
 import { verdictSentence } from "./verdictLabel";
 import AutoAcceptTimeline from "./AutoAcceptTimeline";
 import OcrAutofillButton from "./OcrAutofillButton";
-import { panLinkText, type PanLink } from "./panLink";
+import { oldNumberCheckHidden, panLinkText, panShareHref, type PanLink } from "./panLink";
 
 interface PANCardProps {
   leadId: string;
@@ -25,6 +26,8 @@ interface PANCardProps {
     adminActionNotes?: string | null;
     matchScore?: string | null;
     apiResponse?: Record<string, unknown> | null;
+    /** Holds the PAN's own DigiLocker link. */
+    apiRequest?: Record<string, unknown> | null;
   } | null;
   // E-247 — the case-level auto-approval clock, rendered as one row under the
   // card header. Omitted by callers that have no queue row (the NBFC mirror),
@@ -38,6 +41,7 @@ interface PANCardProps {
   onActionComplete?: () => void;
   /** Where the PAN stands on this person's DigiLocker link. */
   link?: PanLink;
+  phone?: string | null;
 }
 
 interface CrossMatchField {
@@ -65,6 +69,7 @@ export default function PANCard({
   onActionComplete,
   autoAccept,
   link,
+  phone,
 }: PANCardProps) {
   const base = kycBase ?? `/api/admin/kyc/${leadId}`;
   const apiBase = applicant === "co_borrower" ? `${base}/coborrower` : base;
@@ -94,11 +99,55 @@ export default function PANCard({
   const [actionLoading, setActionLoading] = useState("");
   const [actionResult, setActionResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  const [ranHere, setRanHere] = useState(false);
+  const [byNumber, setByNumber] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const who = applicant === "co_borrower" ? "co-borrower" : "customer";
+  // An old check by number that failed says nothing while the PAN comes through DigiLocker.
+  const hideOld = status === "failed" && !ranHere && !existingVerification?.adminAction && oldNumberCheckHidden(link, crossMatchFields);
+  const shown: CardStatus = hideOld ? "pending" : status;
+  const numberOpen = !link || byNumber;
+
+  const own = panLinkOf(existingVerification?.apiRequest);
+  const canSend = !!link && !["reading", "from_digilocker"].includes(link) && status !== "success" && !existingVerification?.adminAction;
+
+  const handleSendLink = async () => {
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch(`${apiBase}/pan/digilocker`, { method: "POST" });
+      const data = await res.json();
+      if (data.success) onActionComplete?.();
+      else setError(data.error?.message || "The link could not be sent.");
+    } catch {
+      setError("Network error. Please try again.");
+    }
+    setSending(false);
+  };
+
+  // While the customer has the PAN link, ask now and then whether the PAN has come.
+  const stamp = panStamp(existingVerification?.status, existingVerification?.apiRequest);
+  useEffect(() => {
+    if (link !== "own_waiting") return;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetch(`${apiBase}/pan/digilocker`);
+        const data = res.ok ? await res.json() : null;
+        if (data?.data?.stamp && data.data.stamp !== stamp) onActionComplete?.();
+      } catch {
+        // The next round asks again.
+      }
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [link, stamp, apiBase, onActionComplete]);
+
   const handleVerify = async () => {
     if (!pan.trim()) {
       setError("PAN number is required");
       return;
     }
+    setRanHere(true);
     setStatus("loading");
     setError("");
     setMessage("");
@@ -217,7 +266,7 @@ export default function PANCard({
               PAN Verification
             </h3>
             <p className="text-xs text-gray-500">
-              {link ? (link === "from_digilocker" ? "via DigiLocker" : "via DigiLocker, on the same link as Aadhaar") : "via Decentro Public Registry"}
+              {link ? (link === "from_digilocker" ? "via DigiLocker" : link === "waiting" ? "via DigiLocker, on the same link as Aadhaar" : "via DigiLocker") : "via Decentro Public Registry"}
             </p>
           </div>
         </div>
@@ -232,14 +281,14 @@ export default function PANCard({
                 ? { bg: "bg-red-100 text-red-700", label: "Rejected" }
                 : null;
           const linkBadge =
-            status !== "pending"
+            shown !== "pending"
               ? null
-              : link === "waiting"
+              : link === "waiting" || link === "own_waiting"
                 ? { bg: "bg-amber-100 text-amber-700", label: "Awaiting Consent" }
                 : link === "reading"
                   ? statusConfig.loading
                   : null;
-          const badge = adminBadge ?? linkBadge ?? statusConfig[status];
+          const badge = adminBadge ?? linkBadge ?? statusConfig[shown];
           return (
             <span
               className={`px-3 py-1 rounded-full text-xs font-semibold ${badge.bg}`}
@@ -264,17 +313,68 @@ export default function PANCard({
         {link && link !== "from_digilocker" && status !== "success" && !existingVerification?.adminAction && (
           <div
             className={`rounded-lg border p-3 text-sm ${
-              link === "waiting" || link === "reading"
+              link === "waiting" || link === "own_waiting" || link === "reading"
                 ? "border-blue-200 bg-blue-50 text-blue-800"
                 : "border-amber-200 bg-amber-50 text-amber-800"
             }`}
           >
-            {panLinkText(link, applicant === "co_borrower" ? "co-borrower" : "customer")}
+            {panLinkText(link, who)}
+            {own?.problem && <p className="mt-2 font-medium text-amber-800">Last try: {own.problem}</p>}
+            {link === "own_waiting" && own?.sms && own.sms !== "delivered" && (
+              <p className="mt-2 font-medium text-amber-800">The SMS did not go out. Share the link on WhatsApp.</p>
+            )}
+            {link === "own_waiting" && own && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a
+                  href={panShareHref(phone, leadName, own.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+                >
+                  Share on WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(own.url).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }, () => setError("Could not copy the link."));
+                  }}
+                  className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+                >
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
+        {canSend && (
+          <div>
+            <button
+              onClick={() => void handleSendLink()}
+              disabled={sending || status === "loading"}
+              className={`w-full py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors ${
+                link === "own_waiting" ? "border border-gray-300 bg-white hover:bg-gray-50 text-gray-700" : "bg-teal-600 hover:bg-teal-700 text-white"
+              }`}
+            >
+              {sending ? "Sending..." : link === "own_waiting" ? "Send a new PAN link" : "Verify PAN through DigiLocker"}
+            </button>
+            <p className="mt-1.5 text-xs text-gray-500">
+              Sends the {who} a link by SMS for the PAN only, valid 24 hours. The Aadhaar link is not changed.
+            </p>
+          </div>
+        )}
+
+        {!numberOpen && status !== "loading" && (
+          <button type="button" onClick={() => setByNumber(true)} className="text-sm font-medium text-gray-600 underline hover:text-gray-900">
+            Check by PAN number instead
+          </button>
+        )}
+
         {/* Input: PAN Number Only */}
-        <div className="bg-gray-50 rounded-lg p-4">
+        {numberOpen && <div className="bg-gray-50 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-gray-500 uppercase font-semibold tracking-wide">
               Input Data
@@ -323,18 +423,18 @@ export default function PANCard({
               />
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Run Button — always visible so admin can re-run after a verify/accept/reject */}
-        <button
+        {numberOpen && <button
           onClick={handleVerify}
           disabled={!pan.trim() || status === "loading"}
           className={`w-full py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors ${
             link ? "border border-gray-300 bg-white hover:bg-gray-50 text-gray-700" : "bg-teal-600 hover:bg-teal-700 text-white"
           }`}
         >
-          {link ? "Check by PAN number instead" : status === "success" ? "Re-run PAN Verification" : "Run PAN Verification"}
-        </button>
+          {link ? "Check this PAN number" : status === "success" ? "Re-run PAN Verification" : "Run PAN Verification"}
+        </button>}
 
 
         {/* Loading */}
@@ -346,7 +446,7 @@ export default function PANCard({
         )}
 
         {/* Cross-Match Table (BRD: Field Name | As per Lead | PAN Card | Aadhaar | Match Result) */}
-        {crossMatchFields.length > 0 && (
+        {!hideOld && crossMatchFields.length > 0 && (
           <div>
             <p className="text-xs text-gray-500 uppercase font-semibold tracking-wide mb-3">
               Verification Match Results
@@ -419,7 +519,7 @@ export default function PANCard({
         )}
 
         {/* Result Message */}
-        {message && status !== "pending" && status !== "loading" && (
+        {message && !hideOld && status !== "pending" && status !== "loading" && (
           <div
             className={`rounded-lg p-3 text-sm ${
               status === "success"
@@ -432,7 +532,7 @@ export default function PANCard({
         )}
 
         {/* Retry */}
-        {status === "failed" && crossMatchFields.length === 0 && (
+        {status === "failed" && !hideOld && crossMatchFields.length === 0 && (
           <button
             onClick={() => {
               setStatus("pending");
@@ -493,7 +593,7 @@ export default function PANCard({
           </div>
         )}
 
-        {error && !message && (
+        {error && (!message || hideOld) && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm">
             {error}
           </div>

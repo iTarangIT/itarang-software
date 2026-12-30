@@ -12,6 +12,7 @@
  * Charging and moving the file on stay with the callers (auto-verify.ts).
  */
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { panLinkLive, panLinkOf } from "@/lib/kyc/pan-link-rules";
 import { db } from "@/lib/db";
 import { digilockerTransactions, kycDocuments, kycVerifications, leads, personalDetails } from "@/lib/db/schema";
 import { isPan } from "@/lib/kyc/panMask";
@@ -269,6 +270,8 @@ export async function runDocChecks(leadId: string, required: CheckKey[]): Promis
     const step = nextStep(type, row, now);
     if (step === "done") out.skipped.push({ type, reason: row?.status === "success" ? "already verified" : "already answered" });
     else if (step === "wait") out.skipped.push({ type, reason: "running" });
+    // The customer has a link for the PAN alone: a check by number now would replace it.
+    else if (type === "pan" && panLinkLive(panLinkOf(row?.api_request), now)) out.skipped.push({ type, reason: "waiting for the customer's DigiLocker" });
     else if (type === "pan" && session && panWaits(session.route, row?.api_provider)) {
       await leavePanToDigilocker(leadId, row);
       out.skipped.push({ type, reason: "waiting for the customer's DigiLocker" });

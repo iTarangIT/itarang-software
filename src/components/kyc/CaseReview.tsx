@@ -1766,6 +1766,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             // A result that arrives while the page is open must show: the card keeps its first state.
             key={`pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
             link={panLink}
+            phone={lead.phone}
             leadId={leadId}
             leadName={lead.name}
             panNumber={pd?.panNo || ocrPan || undefined}
@@ -1773,6 +1774,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             ocrData={documents.find((d) => d.docType === "pan_card")?.ocrData || null}
             existingVerification={getVerification("pan") ? {
               id: getVerification("pan")!.id,
+              apiRequest: getVerification("pan")!.apiRequest,
               status: getVerification("pan")!.status,
               adminAction: getVerification("pan")!.adminAction,
               adminActionNotes: getVerification("pan")!.adminActionNotes,

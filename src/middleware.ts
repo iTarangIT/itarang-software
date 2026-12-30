@@ -541,6 +541,8 @@ export async function middleware(request: NextRequest) {
     path.startsWith("/recovery-agent/") ||
     // 23 Nov — the dealer-check email / WhatsApp link; the signed token is the credential.
     path.startsWith("/dealer-check-action/") ||
+    // 30 Dec — the customer's PAN link; the signed, expiring token is the credential.
+    path.startsWith("/kyc/pan/") ||
     // 27 Nov — view-only page of an existing onboarding application. The page
     // itself checks the 15-minute link + this browser's code cookie.
     path.startsWith("/onboarding/existing/");
