@@ -10,11 +10,11 @@ import { confirmPlanOtp, sendPlanOtp } from "@/lib/other-finance/plan";
 export const dynamic = "force-dynamic";
 
 export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { dealerCode } = await dealerCaller();
+  const { dealerCode, user } = await dealerCaller();
   const { id } = await ctx.params;
   assertPlanDealer(await requirePlan(id), dealerCode);
   const { prefer } = z.object({ prefer: z.enum(["whatsapp", "sms", "call"]).optional() }).parse(await readJson(req));
-  const r = await sendPlanOtp(id, prefer);
+  const r = await sendPlanOtp(id, prefer, { id: user.id });
   if (!r.ok) return fail(r.error, r.status ?? 400, "otp_send_failed");
   return ok(r);
 });

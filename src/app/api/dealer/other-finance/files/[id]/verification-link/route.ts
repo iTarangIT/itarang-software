@@ -16,6 +16,8 @@ import { dealerCaller, fail, ofRoute, ok } from "@/lib/other-finance/api";
 import { assertPlanDealer, requirePlan } from "@/lib/other-finance/files";
 import { liveDigilocker, pollDigilockerResult, requiredChecksFor, runAutoVerification } from "@/lib/other-finance/auto-verify";
 
+import { logFileStep } from "@/lib/other-finance/tracking";
+
 export const dynamic = "force-dynamic";
 
 async function view(planId: string, leadId: string, poll: boolean) {
@@ -58,7 +60,7 @@ export const GET = ofRoute(async (_req: Request, ctx: { params: Promise<{ id: st
 });
 
 export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { dealerCode } = await dealerCaller();
+  const { dealerCode, user } = await dealerCaller();
   const { id } = await ctx.params;
   const plan = await requirePlan(id);
   assertPlanDealer(plan, dealerCode);
@@ -67,6 +69,7 @@ export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: st
     const { executeDigilockerResendSms } = await import("@/lib/kyc/digilocker");
     const r = await executeDigilockerResendSms(plan.lead_id);
     if (r.status >= 300) return fail(((r.body?.error as { message?: string }) ?? {}).message ?? "Could not resend the SMS", r.status, "resend_failed");
+    await logFileStep(plan.lead_id, r.body?.success === false ? "Aadhaar link resend: the SMS did not reach the customer" : "Aadhaar link resent to the customer by SMS", { id: user.id });
     return ok(await view(plan.id, plan.lead_id, false));
   }
   if (body.action === "new_link") {
@@ -81,6 +84,7 @@ export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: st
     const r = await runAutoVerification(plan.lead_id, { callbackBase });
     const aadhaarSkip = r.skipped.find((s) => s.type === "aadhaar");
     if (!r.digilocker?.url && aadhaarSkip) return fail(`Could not create the link: ${aadhaarSkip.reason}`, 502, "link_failed");
+    await logFileStep(plan.lead_id, "New Aadhaar link made for the customer", { id: user.id });
     return ok(await view(plan.id, plan.lead_id, false));
   }
   return fail("Unknown action", 400);
