@@ -1,3 +1,4 @@
+import { matchTableDob } from "@/lib/kyc/pan-digilocker-rules";
 import { and, desc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -355,7 +356,7 @@ export async function executePanVerification(
   const leadGender = "";
 
   const panGender = kycResult.gender || "";
-  const panDob = kycResult.dateOfBirth || kycResult.dob || "";
+  const panDob = matchTableDob(String(kycResult.dateOfBirth || kycResult.dob || ""));
   const panAddress =
     kycResult.address?.full ||
     (typeof kycResult.address === "string" ? kycResult.address : "") ||

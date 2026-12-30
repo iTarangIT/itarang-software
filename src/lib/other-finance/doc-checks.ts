@@ -194,7 +194,7 @@ async function leavePanToDigilocker(leadId: string, row: Row | null): Promise<vo
 }
 
 /** Read the PAN card from the customer's DigiLocker. Null = it is not there, or could not be read. */
-async function readDigilockerPan(decentroTxnId: string): Promise<{ pan: string | null; answer: Record<string, unknown> | null }> {
+export async function readDigilockerPan(decentroTxnId: string): Promise<{ pan: string | null; answer: Record<string, unknown> | null }> {
   try {
     const { digilockerIssuedFiles, digilockerPanData } = await import("@/lib/decentro");
     const file = panFileOf(await digilockerIssuedFiles(decentroTxnId));

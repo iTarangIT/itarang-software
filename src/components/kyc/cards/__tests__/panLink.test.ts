@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panLinkState } from "../panLink";
+import { coBorrowerLink, panLinkState, panLinkText } from "../panLink";
 
 const now = new Date("2026-12-30T10:00:00Z");
 const live = { status: "link_sent", expiresAt: "2026-12-31T10:00:00Z" };
@@ -29,5 +29,25 @@ describe("panLinkState", () => {
   });
   it("does not ask again for a PAN already checked by number", () => {
     expect(panLinkState(live, undefined, { status: "success", provider: "decentro" }, now)).toBe("none");
+  });
+});
+
+describe("coBorrowerLink", () => {
+  const data = { digilocker_url: "https://x", initiated_at: "2026-12-30T09:00:00Z", with_pan: true };
+  const state = (status: string, d: object | null) => {
+    const l = coBorrowerLink(d ? { status, apiResponse: { data: d } } : null);
+    return panLinkState(l.link, l.withPan, placeholder, now);
+  };
+  it("follows the co-borrower's own link", () => {
+    expect(state("in_progress", data)).toBe("waiting");
+    expect(state("in_progress", { ...data, with_pan: undefined })).toBe("aadhaar_only");
+    expect(state("in_progress", { ...data, initiated_at: "2026-12-29T09:00:00Z" })).toBe("none");
+    expect(state("in_progress", { ...data, consent_status: "denied" })).toBe("none");
+    expect(state("success", data)).toBe("none");
+    expect(state("initiating", null)).toBe("none");
+  });
+  it("names the right person", () => {
+    expect(panLinkText("waiting", "co-borrower")).toContain("Waiting for the co-borrower");
+    expect(panLinkText("waiting", "customer")).toContain("Waiting for the customer");
   });
 });

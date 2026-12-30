@@ -23,7 +23,29 @@ export function panLinkState(
   return "none";
 }
 
-export const PAN_LINK_TEXT: Record<Exclude<PanLink, "from_digilocker">, string> = {
+/** The co-borrower's link has no transaction row: it lives on their Aadhaar check. */
+export function coBorrowerLink(aadhaar: { status: string; apiResponse?: Record<string, unknown> | null } | null | undefined): {
+  link: { status: string; expiresAt: string | null } | null;
+  withPan: unknown;
+} {
+  const d = (aadhaar?.apiResponse?.data ?? {}) as Record<string, unknown>;
+  if (typeof d.digilocker_url !== "string" || !d.digilocker_url) return { link: null, withPan: undefined };
+  const refused = d.consent_status === "denied" && typeof d.consent_given_at !== "string";
+  const started = typeof d.initiated_at === "string" ? new Date(d.initiated_at).getTime() : NaN;
+  return {
+    link: {
+      status: aadhaar?.status === "success" ? "document_fetched" : refused ? "failed" : "link_sent",
+      expiresAt: Number.isNaN(started) ? null : new Date(started + 24 * 60 * 60_000).toISOString(),
+    },
+    withPan: d.with_pan,
+  };
+}
+
+export function panLinkText(state: Exclude<PanLink, "from_digilocker">, who: "customer" | "co-borrower"): string {
+  return PAN_LINK_TEXT[state].replace(/customer/g, who);
+}
+
+const PAN_LINK_TEXT: Record<Exclude<PanLink, "from_digilocker">, string> = {
   none: "Send the DigiLocker link from the Aadhaar card. The customer gives Aadhaar and PAN on the same link.",
   waiting: "Waiting for the customer. The DigiLocker link on the Aadhaar card asks for the PAN too, and the result comes here on its own.",
   aadhaar_only: "The present DigiLocker link asks only for the Aadhaar. Make a new link on the Aadhaar card to get the PAN too, or check the PAN by its number below.",

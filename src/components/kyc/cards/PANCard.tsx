@@ -4,7 +4,7 @@ import { useState } from "react";
 import { verdictSentence } from "./verdictLabel";
 import AutoAcceptTimeline from "./AutoAcceptTimeline";
 import OcrAutofillButton from "./OcrAutofillButton";
-import { PAN_LINK_TEXT, type PanLink } from "./panLink";
+import { panLinkText, type PanLink } from "./panLink";
 
 interface PANCardProps {
   leadId: string;
@@ -36,7 +36,7 @@ interface PANCardProps {
     automationEnabled: boolean;
   } | null;
   onActionComplete?: () => void;
-  /** Where the PAN stands on the customer's DigiLocker link. Left out for a co-borrower (checked by number). */
+  /** Where the PAN stands on this person's DigiLocker link. */
   link?: PanLink;
 }
 
@@ -269,7 +269,7 @@ export default function PANCard({
                 : "border-amber-200 bg-amber-50 text-amber-800"
             }`}
           >
-            {PAN_LINK_TEXT[link]}
+            {panLinkText(link, applicant === "co_borrower" ? "co-borrower" : "customer")}
           </div>
         )}
 

@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { resolveActor } from "@/lib/nbfc/dual-approval/auth";
 import { getActiveAssignment } from "@/lib/nbfc/vkyc";
-import { executeCoBorrowerDigilockerStatus } from "@/lib/kyc/coborrower-verification";
+import { executeCoBorrowerDigilockerStatus, takeCoBorrowerPanFromDigilocker } from "@/lib/kyc/coborrower-verification";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +57,8 @@ export async function GET(
       );
     }
 
+    // The PAN comes on the same link.
+    if (result.data?.documentFetched) await takeCoBorrowerPanFromDigilocker(leadId);
     return NextResponse.json(result);
   } catch (error) {
     console.error("[NBFC Co-Borrower DigiLocker Status] Error:", error);

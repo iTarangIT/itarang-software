@@ -817,7 +817,8 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
 
   // The PAN is being read from DigiLocker: look again shortly (stops after 2 minutes).
   const panPollRef = useRef(0);
-  const panReading = data?.verificationCards.find((v) => v.type === "pan")?.status === "in_progress";
+  const coBorrowerCards = data?.coBorrower && !data.coBorrower.gated ? data.coBorrower.verificationCards : [];
+  const panReading = [...(data?.verificationCards ?? []), ...coBorrowerCards].some((v) => v.type === "pan" && v.status === "in_progress");
   useEffect(() => {
     if (!panReading) {
       panPollRef.current = 0;
