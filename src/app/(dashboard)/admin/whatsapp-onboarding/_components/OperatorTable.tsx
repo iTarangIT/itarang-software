@@ -108,6 +108,28 @@ export function OperatorTable({
         }
     }
 
+    async function toggleAi(op: OperatorRow) {
+        const next = !op.ai?.enabled;
+        setBusyId(op.id);
+        try {
+            const res = await fetch(`/api/admin/whatsapp-operators/${op.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ aiEnabled: next }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json?.error?.message || "Update failed");
+            toast.success(`AI Assistant ${next ? "on" : "off"} for ${op.displayName}`);
+            onChanged();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Couldn't change the AI Assistant");
+        } finally {
+            setBusyId(null);
+        }
+    }
+
+    const showAi = !trontek && operators.some((o) => o.ai);
+
     if (loading) {
         return (
             <div className="px-4 py-10 flex items-center justify-center text-ink-muted">
@@ -146,6 +168,11 @@ export function OperatorTable({
                         {!trontek && (
                             <th className="px-4 py-2 font-medium" title="Customer KYC lists the dealers this person owns">
                                 Sales person
+                            </th>
+                        )}
+                        {showAi && (
+                            <th className="px-4 py-2 font-medium" title="Use the AI Assistant on the Onboarding number">
+                                AI Assistant
                             </th>
                         )}
                         <th className="px-4 py-2 font-medium">Status</th>
@@ -211,6 +238,33 @@ export function OperatorTable({
                                     </span>
                                 )}
                             </td>
+                            )}
+                            {showAi && (
+                                <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                                    {op.ai ? (
+                                        <>
+                                            {canWrite ? (
+                                                <label className="inline-flex items-center gap-2 text-xs text-ink">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={op.ai.enabled}
+                                                        disabled={busyId === op.id}
+                                                        onChange={() => void toggleAi(op)}
+                                                        aria-label={`AI Assistant for ${op.displayName}`}
+                                                    />
+                                                    {op.ai.enabled ? "On" : "Off"}
+                                                </label>
+                                            ) : (
+                                                <span className="text-xs text-ink">{op.ai.enabled ? "On" : "Off"}</span>
+                                            )}
+                                            <div className="text-xs text-ink-muted">
+                                                {op.ai.linkedTo ? `Linked to ${op.ai.linkedTo}` : "Number not linked"}
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <span className="text-xs text-ink-muted">—</span>
+                                    )}
+                                </td>
                             )}
                             <td className="px-4 py-2.5">
                                 <span

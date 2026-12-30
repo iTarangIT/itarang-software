@@ -86,6 +86,8 @@ export class WaAssistClient {
     }
 
     private async post(path: string, body: Record<string, unknown>): Promise<SendResult> {
+        // A dry run (scripts, WA_DRY_RUN=1) messages nobody, as on the Onboarding side.
+        if (process.env.WA_DRY_RUN === "1") return { ok: true, wamid: `dryrun-${crypto.randomUUID()}` };
         const payload = JSON.stringify({ messaging_product: "whatsapp", ...body });
         let last: SendResult = { ok: false, error: "not attempted" };
         for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {

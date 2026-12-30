@@ -5,7 +5,8 @@
  *
  * The management question is "are employees actually using the WhatsApp
  * assistant, or just opening it?" — answered per employee, per IST day, for
- * BOTH company WhatsApp numbers:
+ * BOTH features, whichever company WhatsApp number carried the message (since
+ * 30 Dec 2026 the AI Assistant can also run on the Onboarding number):
  *
  *   assistant   — the AI Assistant number (assistant_wa_messages, E-309):
  *                 ASMs / ISRs linked by Supabase user id.
@@ -41,8 +42,8 @@
 export type WaChannel = "assistant" | "onboarding";
 export const WA_CHANNELS: WaChannel[] = ["assistant", "onboarding"];
 export const CHANNEL_LABEL: Record<WaChannel, string> = {
-  assistant: "AI Assistant number",
-  onboarding: "Onboarding number",
+  assistant: "AI Assistant",
+  onboarding: "Onboarding",
 };
 
 export type ActorKind = "employee" | "dealer" | "unknown";

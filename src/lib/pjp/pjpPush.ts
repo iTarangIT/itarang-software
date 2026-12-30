@@ -5,7 +5,8 @@
 // approved utility TEMPLATE may be sent: the kind's template from
 // WA_ASSIST_PJP_TEMPLATES, with the same button payloads, so a tap lands in
 // pjpTaps.ts either way. No template configured → skipped and logged; the ASM
-// can always type "PJP". Phone = the ACTIVE assistant binding only — an
+// can always type "PJP". An ASM whose AI is switched on for the Onboarding number
+// (staff-ai) gets it from there, against that number's own 24-hour window. Phone = the ACTIVE assistant binding only — an
 // unlinked number could not tap back into the router.
 
 import { log } from "@/lib/log";
@@ -63,10 +64,15 @@ export async function defaultPushDeps(): Promise<PushDeps | null> {
     }
     const { sendFromAssistant } = await import("@/lib/wa-assistant/runtime");
     const { hasInboundWithin24h } = await import("@/lib/wa-assistant/messages");
+    const { usesOneNumber } = await import("@/lib/staff-ai/access");
+    const { onboardingWindowOpen, sendFromOnboardingNumber } = await import("@/lib/staff-ai/run");
+    const assistantNumberId = env.env.WA_ASSIST_PHONE_NUMBER_ID;
     cached = {
-        within24h: hasInboundWithin24h,
+        within24h: async (waPhone) =>
+            (await usesOneNumber(waPhone)) ? onboardingWindowOpen(waPhone) : hasInboundWithin24h(waPhone, assistantNumberId),
         send: async (waPhone, payload, userId) => {
-            const r = await sendFromAssistant(waPhone, payload, userId);
+            const send = (await usesOneNumber(waPhone)) ? sendFromOnboardingNumber : sendFromAssistant;
+            const r = await send(waPhone, payload, userId);
             return r.ok ? { ok: true } : { ok: false, error: r.error };
         },
         templates: parsePjpTemplates(env.env.WA_ASSIST_PJP_TEMPLATES),

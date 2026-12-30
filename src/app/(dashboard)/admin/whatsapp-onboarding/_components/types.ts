@@ -25,6 +25,8 @@ export type OperatorRow = {
     trontek?: boolean;
     /** Their own chat with the bot. Sent to their Trontek team only. */
     chatSessionId?: string | null;
+    /** AI Assistant on the Onboarding number. Null: Trontek, or not set up (E-415). */
+    ai?: { enabled: boolean; linkedTo: string | null } | null;
     counts: OperatorCounts;
 };
 

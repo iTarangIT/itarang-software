@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 // §8.6). It must not import the dealer bot's code, read or write its tables, or
 // use its env. And the channel-agnostic core must not import the WhatsApp
 // channel (BRD §8.7), so an in-CRM panel can reuse it unchanged.
+//
+// One WhatsApp number (30 Dec 2026): src/lib/staff-ai is the ONE place that may
+// know both sides. The last test names every file allowed to use it.
 
 const ROOT = process.cwd();
 
@@ -69,5 +72,25 @@ describe("INV7_separate_from_dealer_flow", () => {
         for (const f of files("src/lib/assistant")) {
             expect(code(f), relative(ROOT, f)).not.toMatch(/@\/lib\/wa-assistant/);
         }
+    });
+
+    it("the two bots meet only through src/lib/staff-ai, from the planned places", () => {
+        const users: string[] = [];
+        for (const f of [...files("src/lib"), ...files("src/app")]) {
+            const rel = relative(ROOT, f).replace(/\\/g, "/");
+            if (rel.startsWith("src/lib/staff-ai/")) continue;
+            const c = code(f);
+            if (/@\/lib\/staff-ai/.test(c)) users.push(rel);
+            if (rel.startsWith("src/lib/whatsapp/")) expect(c, rel).not.toMatch(/@\/lib\/(wa-assistant|assistant)\//);
+        }
+        expect(users.sort()).toEqual([
+            "src/app/api/admin/whatsapp-operators/[operatorId]/route.ts",
+            "src/app/api/admin/whatsapp-operators/route.ts",
+            "src/app/api/assistant/link/route.ts",
+            "src/app/api/assistant/wa/webhook/route.ts",
+            "src/lib/pjp/pjpPush.ts",
+            "src/lib/whatsapp/operator-orchestrator.ts",
+            "src/lib/whatsapp/orchestrator.ts",
+        ]);
     });
 });
