@@ -22,13 +22,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
     try {
         const { leadId } = await params;
 
-        if (await isDealerKycEditsLocked(leadId)) {
-            return NextResponse.json(
-                { success: false, error: { message: buildDealerEditLockMessage() } },
-                { status: 409 }
-            );
-        }
-
         const formData = await req.formData();
         const file = formData.get('file') as File;
         const verificationType = formData.get('verificationType') as string;
@@ -38,6 +31,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
 
         if (!file || !verificationType) {
             return NextResponse.json({ success: false, error: { message: 'File and verificationType required' } }, { status: 400 });
+        }
+
+        // Other/Self Finance: no iTarang review — a check that could not read the photo
+        // takes a new one after Submit too, and runs again. Everything else stays locked.
+        const { mayReuploadForCheck, rerunWithNewPhoto } = await import('@/lib/other-finance/auto-verify');
+        const ofRerun = docFor === 'customer' && (await mayReuploadForCheck(leadId, verificationType));
+        if (!ofRerun && (await isDealerKycEditsLocked(leadId))) {
+            return NextResponse.json(
+                { success: false, error: { message: buildDealerEditLockMessage() } },
+                { status: 409 }
+            );
         }
 
         // Upload new file
@@ -60,6 +64,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
 
             const { data: urlData } = supabase.storage.from('documents').getPublicUrl(fileName);
             fileUrl = urlData.publicUrl;
+        }
+
+        if (ofRerun) {
+            await rerunWithNewPhoto(leadId, verificationType, { url: fileUrl, name: file.name, size: file.size, by: leadGate.user.id });
+            await recordKycMilestone(writer.actor, `re-uploaded for the ${verificationType} check`, { file_url: fileUrl });
+            return NextResponse.json({ success: true, newStatus: 'in_progress' });
         }
 
         // Update document record

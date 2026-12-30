@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { digilockerTransactions } from "@/lib/db/schema";
+import { digilockerTransactions, leads } from "@/lib/db/schema";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 import { publicOrigin, PublicOriginError } from "@/lib/public-origin";
 
 /**
@@ -48,6 +49,12 @@ export async function GET(
           updated_at: now,
         })
         .where(eq(digilockerTransactions.id, transactionId));
+      // Other/Self Finance: fetch the result now, not at the dealer's next refresh.
+      const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, txn.lead_id)).limit(1);
+      if (isOtherFinance(lead?.pm)) {
+        const { pollDigilockerResult } = await import("@/lib/other-finance/auto-verify");
+        void pollDigilockerResult(txn.lead_id).catch((err) => console.error("[DigiLocker Callback GET] fetching the result failed:", err));
+      }
     } else if (status === "FAILURE" || status === "DENIED") {
       await db
         .update(digilockerTransactions)

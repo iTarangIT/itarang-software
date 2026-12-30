@@ -44,6 +44,9 @@ export type PanVerificationInput = {
   panNumber: string;
   documentType?: PublicRegistryDocType;
   dob?: string;
+  /** The PAN card as DigiLocker gave it; then the PAN service is not asked. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  digilocker?: Record<string, any>;
 };
 
 export type PanVerificationResult = {
@@ -123,10 +126,12 @@ export async function executePanVerification(
     return { success: false, status: 404, error: "Lead not found" };
   }
 
-  const decentroRes = await validateDocument({
-    document_type: documentType,
-    id_number: panNumber.toUpperCase().trim(),
-  });
+  const decentroRes =
+    input.digilocker ??
+    (await validateDocument({
+      document_type: documentType,
+      id_number: panNumber.toUpperCase().trim(),
+    }));
 
   console.log(
     "[Decentro PAN] document_type:",
@@ -179,7 +184,7 @@ export async function executePanVerification(
   }
 
   let matchScore: number | null = null;
-  const leadName = lead.full_name || "";
+  const leadName = lead.full_name || lead.owner_name || "";
   if (panName && leadName) {
     matchScore = nameSimilarity(panName, leadName);
     if (matchScore < 50) {
@@ -445,8 +450,8 @@ export async function executePanVerification(
 
   const verRecord = {
     status: verificationStatus,
-    api_provider: "decentro" as const,
-    api_request: { pan_number: panNumber, document_type: documentType },
+    api_provider: input.digilocker ? "decentro_digilocker" : "decentro",
+    api_request: { pan_number: panNumber, document_type: documentType, source: input.digilocker ? "digilocker" : "registry" },
     api_response: {
       ...decentroRes,
       message,
@@ -485,6 +490,7 @@ export async function executePanVerification(
       and(
         eq(kycVerifications.lead_id, leadId),
         eq(kycVerifications.verification_type, "pan"),
+        eq(kycVerifications.applicant, "primary"), // the co-borrower has their own PAN row
       ),
     )
     .limit(1);
@@ -499,6 +505,7 @@ export async function executePanVerification(
         and(
           eq(kycVerifications.lead_id, leadId),
           eq(kycVerifications.verification_type, "pan"),
+          eq(kycVerifications.applicant, "primary"), // the co-borrower has their own PAN row
         ),
       );
   } else {
@@ -506,6 +513,7 @@ export async function executePanVerification(
       id: verificationId,
       lead_id: leadId,
       verification_type: "pan",
+      applicant: "primary",
       submitted_at: now,
       created_at: now,
       ...verRecord,

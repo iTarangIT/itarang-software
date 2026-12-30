@@ -24,6 +24,9 @@ const MODULE_SECRET_CREDIT = process.env.DECENTRO_MODULE_SECRET_CREDIT;
 const MODULE_SECRET_FORENSICS = process.env.DECENTRO_MODULE_SECRET_FORENSICS;
 const PROVIDER_SECRET = process.env.DECENTRO_PROVIDER_SECRET;
 
+// A call with no answer used to hang for minutes and hold up every check after it.
+const CALL_TIMEOUT_MS = 45_000;
+
 function genRefId(): string {
     const ts = Date.now().toString(36).toUpperCase();
     const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
@@ -110,6 +113,7 @@ export async function validateDocument(params: ValidateDocParams) {
 
     const res = await fetch(`${BASE_URL}/kyc/public_registry/validate`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: kycHeaders(),
         body: JSON.stringify(body),
     });
@@ -199,6 +203,7 @@ export async function verifyBankAccount(params: BankVerifyParams) {
 
     const res = await fetch(`${BASE_URL}/core_banking/money_transfer/validate_account`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: coreBankingHeaders(),
         body: JSON.stringify(body),
     });
@@ -934,6 +939,8 @@ export interface DigilockerInitSessionParams {
     mobile_number?: string;
     email?: string | null;
     notification_channel?: 'sms' | 'whatsapp' | 'email' | 'both';
+    /** DigiLocker document codes the customer is asked to share: ADHAR, PANCR. Unset = Decentro's default. */
+    documents?: string[];
 }
 
 /** Step 1: Initiate DigiLocker session — returns auth URL for customer */
@@ -946,6 +953,7 @@ export async function digilockerInitiateSession(params: DigilockerInitSessionPar
         redirect_to_signup: false,
         abstract_access_token: true,
     };
+    if (params.documents?.length) body.documents_for_consent = params.documents;
 
     // Send notification to customer so they receive the DigiLocker link
     if (params.mobile_number) {
@@ -974,6 +982,7 @@ export async function digilockerInitiateSession(params: DigilockerInitSessionPar
 
     const res = await fetch(`${BASE_URL}/v2/kyc/digilocker/initiate_session`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: kycHeaders(),
         body: JSON.stringify(body),
     });
@@ -1004,8 +1013,43 @@ export async function digilockerGetEaadhaar(params: DigilockerGetEaadhaarParams)
 
     const res = await fetch(`${BASE_URL}/v2/kyc/digilocker/eaadhaar`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: kycHeaders(),
         body: JSON.stringify(body),
+    });
+    return res.json();
+}
+
+/** Documents in the customer's DigiLocker (PAN is doctype PANCR), from the same session as eAadhaar. */
+export async function digilockerIssuedFiles(decentroTxnId: string) {
+    const res = await fetch(`${BASE_URL}/v2/kyc/digilocker/issued_files`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        headers: kycHeaders(),
+        body: JSON.stringify({
+            initial_decentro_transaction_id: decentroTxnId,
+            consent: true,
+            consent_purpose: 'PAN verification for loan application',
+            reference_id: genRefId(),
+        }),
+    });
+    return res.json();
+}
+
+/** The PAN card's details from DigiLocker (issuer: Income Tax Department). Only PAN is supported by this call. */
+export async function digilockerPanData(decentroTxnId: string, fileUrn: string) {
+    const res = await fetch(`${BASE_URL}/v2/kyc/digilocker/file/data`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        headers: kycHeaders(),
+        body: JSON.stringify({
+            // "initiation_", not "initial_" as in the other DigiLocker calls.
+            initiation_decentro_transaction_id: decentroTxnId,
+            file_urn: fileUrn,
+            consent: true,
+            consent_purpose: 'PAN verification for loan application',
+            reference_id: genRefId(),
+        }),
     });
     return res.json();
 }
@@ -1072,6 +1116,7 @@ export async function fetchCibilScore(params: CibilParams) {
 
     const res = await fetch(`${BASE_URL}/v2/bytes/credit-score`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: creditHeaders(),
         body: JSON.stringify(body),
     });
@@ -1121,6 +1166,7 @@ export async function fetchCibilReport(params: CibilParams) {
 
     const res = await fetch(`${BASE_URL}/v2/financial_services/credit_bureau/credit_report/summary`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: creditHeaders(),
         body: JSON.stringify(body),
     });
@@ -1140,6 +1186,7 @@ export async function verifyRcNumber(rc_number: string) {
 
     const res = await fetch(`${BASE_URL}/v2/bytes/converter/rc/chassis`, {
         method: 'POST',
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: kycHeaders(),
         body: JSON.stringify(body),
     });
