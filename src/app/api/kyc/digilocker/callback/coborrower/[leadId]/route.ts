@@ -7,6 +7,7 @@ import { recordSystemKycStepOnce } from "@/lib/kyc/kycEventLog";
 import {
   COBORROWER_DIGILOCKER_FAILED_STEP,
   coBorrowerDigilockerFailedKey,
+  fetchCoBorrowerDigilocker,
 } from "@/lib/kyc/coborrower-verification";
 import { publicOrigin } from "@/lib/public-origin";
 
@@ -93,6 +94,8 @@ export async function GET(
           updated_at: now,
         })
         .where(eq(kycVerifications.id, row.id));
+      // Fetch the Aadhaar and PAN now, not when somebody next opens the file.
+      if (ok) void fetchCoBorrowerDigilocker(leadId, row.id);
       // ID 201: a refusal or provider failure goes on the KYC history once
       // (same key the status route uses, so neither path writes it twice).
       if (!ok) {

@@ -3,11 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireKycReviewerForLead } from "@/lib/kyc/admin-workflow";
 import { recordStaffKycStep } from "@/lib/kyc/kycEventLog";
 import { executeDigilockerInitiate } from "@/lib/kyc/digilocker";
-import { eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { leads } from "@/lib/db/schema";
-import { isOtherFinance } from "@/lib/leads/payment-method";
-import { requiredChecksFor } from "@/lib/other-finance/auto-verify";
+import { linkAsksForPan } from "@/lib/other-finance/auto-verify";
 import { publicOrigin, PublicOriginError } from "@/lib/public-origin";
 
 export async function POST(
@@ -50,12 +46,9 @@ export async function POST(
       throw err;
     }
 
-    // Other/Self Finance: the dealer shares this one link for Aadhaar and PAN.
-    const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
-    const withPan = isOtherFinance(lead?.pm) && (await requiredChecksFor(leadId)).includes("pan");
-
     const result = await executeDigilockerInitiate(leadId, {
-      withPan,
+      // One link for Aadhaar and PAN.
+      withPan: await linkAsksForPan(leadId),
       callbackBase,
       notificationChannel:
         typeof body.notification_channel === "string"

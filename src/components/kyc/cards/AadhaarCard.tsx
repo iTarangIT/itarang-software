@@ -47,6 +47,8 @@ interface AadhaarCardProps {
     automationEnabled: boolean;
   } | null;
   onActionComplete?: () => void;
+  /** A new link was made, or DigiLocker answered: the PAN comes on the same link. */
+  onLinkChange?: () => void;
 }
 
 interface CrossMatchField {
@@ -300,6 +302,7 @@ export default function AadhaarCard({
   existingTransaction,
   existingVerification,
   onActionComplete,
+  onLinkChange,
   autoAccept,
 }: AadhaarCardProps) {
   const base = kycBase ?? `/api/admin/kyc/${leadId}`;
@@ -439,6 +442,7 @@ export default function AadhaarCard({
         setAadhaarData(s.aadhaarData);
         setCrossMatch(s.crossMatchResult);
         if (pollRef.current) clearInterval(pollRef.current);
+        onLinkChange?.();
       } else if (s.consentGiven) {
         setDigiStatus("consent_given");
       } else if (s.linkOpened) {
@@ -468,7 +472,7 @@ export default function AadhaarCard({
     } catch {
       // silent
     }
-  }, [transactionId, leadId]);
+  }, [transactionId, leadId, onLinkChange]);
 
   useEffect(() => {
     const terminal = ["idle", "document_fetched", "expired", "failed"];
@@ -516,6 +520,7 @@ export default function AadhaarCard({
       setSmsStatusMessage(data.data.smsStatusMessage ?? null);
       setDigiStatus("link_sent");
       setCardStatus("awaiting_consent");
+      onLinkChange?.();
     } catch {
       setError("Network error. Please try again.");
       setCardStatus("failed");

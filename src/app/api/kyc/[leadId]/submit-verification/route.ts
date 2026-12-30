@@ -259,11 +259,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                 });
             }
         } else {
-            // Mark as initiating — dealer must verify manually
-            await upsertVerification(leadId, 'pan', {
-                status: 'initiating',
-                api_provider: 'decentro',
-            });
+            // The PAN comes on the customer's DigiLocker link, with the Aadhaar.
+            // A second Submit must not undo what DigiLocker already gave.
+            const [had] = await db.select({ status: kycVerifications.status, provider: kycVerifications.api_provider })
+                .from(kycVerifications)
+                .where(and(eq(kycVerifications.lead_id, leadId), eq(kycVerifications.verification_type, 'pan'), eq(kycVerifications.applicant, 'primary')))
+                .limit(1);
+            const keep = had?.status === 'in_progress' || (had?.provider === 'decentro_digilocker' && had.status !== 'initiating');
+            if (!keep) {
+                await upsertVerification(leadId, 'pan', {
+                    status: 'initiating',
+                    api_provider: 'decentro',
+                });
+            }
         }
 
         // ── 2. Bank Account Verification (auto if account details provided) ─

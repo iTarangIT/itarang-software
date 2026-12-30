@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveActor } from "@/lib/nbfc/dual-approval/auth";
 import { getActiveAssignment } from "@/lib/nbfc/vkyc";
 import { executeDigilockerStatus } from "@/lib/kyc/digilocker";
+import { panAfterDigilocker } from "@/lib/other-finance/auto-verify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export async function GET(
     }
 
     const result = await executeDigilockerStatus(leadId, transactionId);
+    if ((result.body as { data?: { status?: string } } | null)?.data?.status === "document_fetched") await panAfterDigilocker(leadId);
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
     console.error("[NBFC DigiLocker Status] Error:", error);

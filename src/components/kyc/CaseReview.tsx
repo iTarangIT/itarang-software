@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import AadhaarCard from "./cards/AadhaarCard";
 import PANCard from "./cards/PANCard";
+import { panLinkState } from "./cards/panLink";
 import BankCard from "./cards/BankCard";
 import CIBILCard from "./cards/CIBILCard";
 import RCCard from "./cards/RCCard";
@@ -814,6 +815,23 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
     return () => clearTimeout(t);
   }, [data, fetchData]);
 
+  // The PAN is being read from DigiLocker: look again shortly (stops after 2 minutes).
+  const panPollRef = useRef(0);
+  const coBorrowerCards = data?.coBorrower && !data.coBorrower.gated ? data.coBorrower.verificationCards : [];
+  const panReading = [...(data?.verificationCards ?? []), ...coBorrowerCards].some((v) => v.type === "pan" && v.status === "in_progress");
+  useEffect(() => {
+    if (!panReading) {
+      panPollRef.current = 0;
+      return;
+    }
+    if (panPollRef.current >= 24) return;
+    const t = setTimeout(() => {
+      panPollRef.current += 1;
+      void fetchData();
+    }, 5_000);
+    return () => clearTimeout(t);
+  }, [data, panReading, fetchData]);
+
   // Auto-fetch signed PDF from DigiO whenever we have a pending eSign
   // transaction but no signed URL cached yet. Covers the webhook-didn't-fire
   // case so admins don't need to click "Fetch" manually. Skips terminal
@@ -852,6 +870,8 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
     data?.verificationCards.find((v) => v.type === type) || null;
 
   const latestDigilocker = data?.digilocker?.[0] || null;
+  const panRow = getVerification("pan");
+  const panLink = panLinkState(latestDigilocker, getVerification("aadhaar")?.apiRequest?.with_pan, panRow, new Date());
 
   // Extract OCR data from uploaded documents to auto-fill card inputs
   // Handles both flat and nested Decentro OCR response formats (e.g. data.kycResult.*)
@@ -1738,10 +1758,14 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
             } : null}
             autoAccept={cardAutoAcceptFor("aadhaar")}
             onActionComplete={fetchData}
+            onLinkChange={fetchData}
           />
 
           {/* PAN */}
           <PANCard
+            // A result that arrives while the page is open must show: the card keeps its first state.
+            key={`pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
+            link={panLink}
             leadId={leadId}
             leadName={lead.name}
             panNumber={pd?.panNo || ocrPan || undefined}
