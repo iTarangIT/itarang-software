@@ -31,7 +31,7 @@ import { askedDocs, customerDocLabelFor, getCustomerDocConfig } from "@/lib/kyc/
 import { OfError, conflict, notFound } from "./errors";
 import { notifyFileSubmitted, notifyNeedsDecision, notifyWalletShort } from "./notify";
 import { effectivePrices, getDealerConfig, type DealerConfigRow, type EffectivePrices } from "./settings";
-import { planChecks, type CheckKey } from "./rules";
+import { checksAfterSwitchOff, planChecks, type CheckKey } from "./rules";
 import { canCover, getOrCreateDealerWallet, n } from "./wallet";
 
 export type PlanRow = typeof otherFinancePlans.$inferSelect;
@@ -351,6 +351,17 @@ export async function advanceFile(planId: string, opts: { trigger?: "consent" | 
     return finishToDecision(plan, verification, cfg, prices);
   }
 
+  // The pull failed but the score was then pulled by hand on the KYC review page.
+  if (verification.credit_report_status === "failed") {
+    const { fullFileFeeDue, isSubmitted } = await import("./verification-charge");
+    if (isSubmitted(plan) && !fullFileFeeDue(plan, prices)) {
+      const { adoptManualReport } = await import("./credit-report");
+      if (await adoptManualReport(plan, verification, cfg, prices)) {
+        return { plan: await requirePlan(plan.id), verification: await getVerification(plan.id), stage: "report_ran" };
+      }
+    }
+  }
+
   // Gate 3 — manual mode: the Admin button runs the report (doc §3.2).
   if (verification.credit_report_mode === "manual") {
     if (plan.status !== "report_pending") await setPlanStatus(plan.id, "report_pending");
@@ -467,11 +478,46 @@ export async function refreshByLead(leadId: string): Promise<void> {
     if (!plan) return;
     // E-409 — a submitted file without a credit report waits here for its Aadhaar result.
     const waitingForAadhaar = plan.status === "checks_pending" && Array.isArray(plan.required_checks) && !plan.required_checks.includes("credit_report");
-    if (plan.status !== "needs_decision" && !waitingForAadhaar) return;
+    // A failed pull may have been replaced by one run by hand (never pulls again by itself).
+    const reportFailed = plan.status === "report_pending";
+    if (plan.status !== "needs_decision" && !waitingForAadhaar && !reportFailed) return;
     await advanceFile(plan.id, { trigger: "document" });
   } catch (err) {
     console.error("[other-finance] refresh after document failed:", err);
   }
+}
+
+/**
+ * After the Sales Head saved a dealer's checks: files already submitted and still
+ * waiting drop the checks that are now off, and move on when nothing else holds
+ * them. Files already with the dealer are not touched. Returns how many were released.
+ */
+export async function applyChecksToWaitingFiles(dealerCode: string): Promise<{ changed: number; released: number }> {
+  const out = { changed: 0, released: 0 };
+  const { checks } = await effectivePrices(dealerCode);
+  for (const plan of await plansForDealer(dealerCode, PRE_DECISION_STATUSES)) {
+    try {
+      const left = checksAfterSwitchOff(plan, checks);
+      if (!left && plan.status !== "report_pending") continue;
+      if (left) {
+        // No credit report any more: the file no longer waits for the report or its money.
+        const reportDropped = !left.includes("credit_report") && ["report_pending", "waiting_wallet"].includes(plan.status);
+        const updated = await db
+          .update(otherFinancePlans)
+          .set({ required_checks: left, updated_at: new Date(), ...(reportDropped ? { status: "checks_pending" } : {}) })
+          .where(and(eq(otherFinancePlans.id, plan.id), eq(otherFinancePlans.status, plan.status)))
+          .returning({ id: otherFinancePlans.id });
+        if (!updated.length) continue; // moved on in the meantime
+        out.changed += 1;
+      }
+      if (plan.status === "document_requested") continue; // iTarang asked for a document: only the upload moves it
+      const r = await advanceFile(plan.id, { trigger: "poll" });
+      if (r.plan.status === "approved") out.released += 1;
+    } catch (err) {
+      console.error("[other-finance] applying the dealer's checks failed:", plan.id, err);
+    }
+  }
+  return out;
 }
 
 /** After a recharge: every file of the dealer that was waiting on the wallet. */

@@ -69,6 +69,17 @@ export function planChecks(plan: { required_checks?: unknown } | null | undefine
   if (Array.isArray(plan?.required_checks)) return normalizeChecks(plan.required_checks);
   return prices.checks;
 }
+/**
+ * 30 Dec 2026 — the Sales Head switched checks off while a file was waiting: the
+ * file drops them too. Never adds one, so a submitted file is not charged for a
+ * check it did not have at Submit. Null = nothing to change.
+ */
+export function checksAfterSwitchOff(plan: { required_checks?: unknown }, dealerChecks: CheckKey[]): CheckKey[] | null {
+  if (!Array.isArray(plan.required_checks)) return null; // not submitted: follows the dealer's setting anyway
+  const own = normalizeChecks(plan.required_checks);
+  const left = own.filter((k) => dealerChecks.includes(k));
+  return left.length === own.length ? null : left;
+}
 export const isChargeMode = (v: unknown): v is ChargeMode => v === "step" || v === "full_file";
 
 export function normalizeVerificationPrices(raw: unknown, base: VerificationPrices = DEFAULT_VERIFICATION_PRICES): VerificationPrices {
