@@ -97,7 +97,7 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
     setSaving(true);
     const general = Object.fromEntries(Object.entries(tpl).filter(([, v]) => v === "general"));
     const autoChanged = auto.enabled !== autoRecharge.enabled || numOrNull(auto.threshold) !== autoRecharge.threshold || (auto.enabled && autoRecharge.amount !== p.recharge_amount);
-    const r = await api(`/api/admin/other-finance/dealers/${encodeURIComponent(code)}`, {
+    const r = await api<{ files_released?: number }>(`/api/admin/other-finance/dealers/${encodeURIComponent(code)}`, {
       method: "PUT",
       body: JSON.stringify({
         ...sw, ...draft,
@@ -109,7 +109,8 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
     });
     setSaving(false);
     if (!r.ok) return toast.error(r.message);
-    toast.success("Configuration saved. It applies to files not submitted yet.");
+    const released = r.data.files_released ?? 0;
+    toast.success(released ? `Configuration saved. ${released} waiting file${released === 1 ? "" : "s"} released to the dealer.` : "Configuration saved.");
     onSaved();
   };
 
@@ -160,7 +161,7 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
         </ul>
       </Section>
 
-      <Section icon={<CheckSquare className="h-4 w-4" />} title="1. Checks on each file" note="Only these run, and only these are charged. A file keeps the checks it was submitted with.">
+      <Section icon={<CheckSquare className="h-4 w-4" />} title="1. Checks on each file" note="Only these run, and only these are charged. Switch one off and the dealer moves to Step 4 without it, on waiting files too. Switching one on applies to new files.">
         <ul className="divide-y divide-gray-50">
           {CHECK_KEYS.map((k) => (
             <Row key={k} label={CHECK_LABELS[k]} hint={k === "aadhaar" ? "The customer opens the DigiLocker link." : k === "credit_report" ? "Gives the credit score. Without it the dealer gets no score." : "Runs from the number the dealer entered."}>

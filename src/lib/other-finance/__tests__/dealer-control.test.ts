@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_KEYS, DEFAULT_OTHER_FINANCE_PRICES as D, mergePrices, normalizeChecks, planChecks, priceLines, summarize } from "../rules";
+import { CHECK_KEYS, checksAfterSwitchOff, DEFAULT_OTHER_FINANCE_PRICES as D, mergePrices, normalizeChecks, planChecks, priceLines, summarize } from "../rules";
 import { chargeLabel, fileCharge, paymentPlanSentence } from "../payment-structure";
 import { OF_TEMPLATE_BODIES, OF_WA_EVENTS, waEventOn, waTemplateChoice, waTemplateFor } from "../wa-config";
 import { WA_TEMPLATES } from "@/lib/whatsapp/templates";
@@ -21,6 +21,19 @@ describe("required checks", () => {
     expect(planChecks({ required_checks: ["aadhaar"] }, p)).toEqual(["aadhaar"]);
     expect(planChecks({ required_checks: [] }, p)).toEqual([]);
     expect(planChecks({ required_checks: null }, p)).toEqual(["pan"]);
+  });
+});
+
+describe("checks switched off while a file waits", () => {
+  it("drops only what is off, and never adds a check", () => {
+    expect(checksAfterSwitchOff({ required_checks: [...CHECK_KEYS] }, ["aadhaar", "credit_report"])).toEqual(["aadhaar", "credit_report"]);
+    expect(checksAfterSwitchOff({ required_checks: ["aadhaar", "pan"] }, ["pan", "bank"])).toEqual(["pan"]);
+    expect(checksAfterSwitchOff({ required_checks: ["pan"] }, [])).toEqual([]);
+  });
+  it("nothing to change: same checks, more checks, or not submitted", () => {
+    expect(checksAfterSwitchOff({ required_checks: ["pan"] }, ["pan"])).toBeNull();
+    expect(checksAfterSwitchOff({ required_checks: ["pan"] }, [...CHECK_KEYS])).toBeNull();
+    expect(checksAfterSwitchOff({ required_checks: null }, ["pan"])).toBeNull();
   });
 });
 

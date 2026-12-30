@@ -15,7 +15,7 @@ import { chargeLabel } from "@/lib/other-finance/payment-structure";
 import { OF_WA_EVENT_KEYS } from "@/lib/other-finance/wa-config";
 import { EMI_MESSAGE_KINDS } from "@/lib/emi-messages/rules";
 import { getOrCreateDealerWallet, ledger, n, postManualCredit, walletSummary } from "@/lib/other-finance/wallet";
-import { plansForDealer, advanceWaitingFiles } from "@/lib/other-finance/files";
+import { plansForDealer, advanceWaitingFiles, applyChecksToWaitingFiles } from "@/lib/other-finance/files";
 import { fileRows } from "@/lib/other-finance/views";
 import { notifyRechargeReceived } from "@/lib/other-finance/notify";
 
@@ -87,7 +87,9 @@ export const PUT = ofRoute(async (req: Request, ctx: { params: Promise<{ code: s
   await setDealerConfig(code, patch, admin.id);
   if (auto_recharge) await saveAutoRecharge(code, auto_recharge);
   if (patch.enabled) await getOrCreateDealerWallet(code);
-  return ok(await snapshot(code));
+  // A check switched off also stops holding back files already submitted.
+  const waiting = patch.required_checks !== undefined ? await applyChecksToWaitingFiles(code) : { changed: 0, released: 0 };
+  return ok({ ...(await snapshot(code)), files_released: waiting.released });
 });
 
 export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ code: string }> }) => {

@@ -376,7 +376,7 @@ export default function KYCPage() {
     // 10 Dec 2026 — Other/Self Finance: the automatic checks (Aadhaar via
     // DigiLocker, PAN, bank, RC, credit report) are rows of this table, not a
     // card of their own. Fed live by the embedded link block below (polls 10 s).
-    const [ofChecks, setOfChecks] = useState<OfCheck[]>([]);
+    const [ofChecks, setOfChecks] = useState<OfCheck[] | null>(null);
     const customerVerificationRows = useMemo<VerificationRow[]>(() => {
         const additionalRows: VerificationRow[] = additionalDocs.map((d) => ({
             type: `additional:${d.id}`,
@@ -386,7 +386,8 @@ export default function KYCPage() {
             failed_reason: d.rejection_reason || null,
         }));
         let base = verifications;
-        if (ofChecks.length > 0) {
+        // Null = not submitted yet; an empty list = iTarang needs no check on this file.
+        if (ofChecks) {
             const OF_LABEL: Record<string, string> = { aadhaar: 'Aadhaar Verification (DigiLocker)', pan: 'PAN Verification', bank: 'Bank Verification', rc: 'RC Verification', cibil: 'CIBIL Score' };
             const ofRows: VerificationRow[] = ofChecks.map((c) => {
                 const existing = verifications.find((v) => v.type === c.type);

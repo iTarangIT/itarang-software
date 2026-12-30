@@ -7,9 +7,9 @@
  * Charged on SUCCESS only, once per file: a failed / no-history pull costs
  * nothing, and a re-run or an ask-document re-check is free (doc §4.4).
  */
-import { eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
+import { kycVerifications, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { OfError } from "./errors";
 import { planChecks } from "./rules";
 import { fullFileFeeDue } from "./verification-charge";
@@ -130,7 +130,57 @@ export async function runCreditReport(planId: string, args: RunArgs): Promise<Ru
     return { ok: false, error: errorText, code: "provider_failed" };
   }
 
-  // Success → charge once (the first successful pull on this file).
+  const charged = await recordReport(plan, v, cfg, prices, args, { score, verificationId, at: now });
+  return { ok: true, score, verificationId, charged };
+}
+
+/**
+ * The automatic pull failed and somebody then pulled the score by hand on the KYC
+ * review page: use that result instead of leaving the file on "report pending".
+ * Charged like any other successful pull. False = no newer successful result.
+ */
+export async function adoptManualReport(plan: PlanRow, v: VerificationRow, cfg: DealerConfigRow, prices: EffectivePrices): Promise<boolean> {
+  if (v.credit_report_status !== "failed") return false;
+  const [row] = await db
+    .select({ id: kycVerifications.id, status: kycVerifications.status, score: kycVerifications.match_score, at: kycVerifications.completed_at })
+    .from(kycVerifications)
+    .where(and(eq(kycVerifications.lead_id, plan.lead_id), eq(kycVerifications.verification_type, "cibil"), sql`coalesce(${kycVerifications.applicant}, 'primary') = 'primary'`))
+    .orderBy(desc(kycVerifications.updated_at))
+    .limit(1);
+  if (row?.status !== "success" || !row.at) return false;
+  if (v.credit_report_run_at && new Date(row.at) <= new Date(v.credit_report_run_at)) return false;
+  // Claim it, so two callers at once cannot both charge.
+  const claimed = await db
+    .update(otherFinanceVerifications)
+    .set({ credit_report_status: "running", updated_at: new Date() })
+    .where(and(eq(otherFinanceVerifications.plan_id, plan.id), eq(otherFinanceVerifications.credit_report_status, "failed")))
+    .returning({ id: otherFinanceVerifications.plan_id });
+  if (!claimed.length) return false;
+  try {
+    await recordReport(plan, v, cfg, prices, { by: null, byName: "System", mode: "manual" }, { score: Number(row.score) || null, verificationId: row.id, at: new Date(row.at) });
+  } catch (err) {
+    // Hand the claim back, or the file would say "running" for ever.
+    await db
+      .update(otherFinanceVerifications)
+      .set({ credit_report_status: "failed" })
+      .where(and(eq(otherFinanceVerifications.plan_id, plan.id), eq(otherFinanceVerifications.credit_report_status, "running")));
+    throw err;
+  }
+  return true;
+}
+
+/** A successful pull: charge once per file, store the score, release the file. Returns the rupees charged. */
+async function recordReport(
+  plan: PlanRow,
+  v: VerificationRow,
+  cfg: DealerConfigRow,
+  prices: EffectivePrices,
+  args: RunArgs,
+  report: { score: number | null; verificationId: string | null; at: Date },
+): Promise<number> {
+  const { score, verificationId } = report;
+  const planId = plan.id;
+  const now = new Date();
   let charged = 0;
   const coveredByFileFee = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
   if (!coveredByFileFee && !plan.processing_charge_ledger_id && prices.processing_charge > 0) {
@@ -166,7 +216,7 @@ export async function runCreditReport(planId: string, args: RunArgs): Promise<Ru
       credit_score: score,
       credit_verification_id: verificationId,
       credit_report_runs: v.credit_report_runs + 1,
-      credit_report_run_at: now,
+      credit_report_run_at: report.at,
       credit_report_run_by: args.by,
       credit_report_error: null,
       updated_at: now,
@@ -180,7 +230,7 @@ export async function runCreditReport(planId: string, args: RunArgs): Promise<Ru
   if (["checks_pending", "waiting_wallet", "report_pending"].includes(fresh.status)) {
     await finishToDecision(fresh, freshV, cfg, prices);
   }
-  return { ok: true, score, verificationId, charged };
+  return charged;
 }
 
 async function logStep(plan: PlanRow, args: RunArgs, line: string) {
