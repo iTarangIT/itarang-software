@@ -56,6 +56,8 @@ async function waitForRecharge(plan: PlanRow, balance: number, needed: number): 
   if (plan.status !== "waiting_wallet") {
     await db.update(otherFinancePlans).set({ status: "waiting_wallet", updated_at: new Date() }).where(eq(otherFinancePlans.id, plan.id));
     void notifyWalletShort(plan, balance, needed);
+    const { logFileStep } = await import("./tracking");
+    await logFileStep(plan.lead_id, `Waiting for the dealer's wallet recharge — balance ₹${balance}, needed ₹${needed}`);
   }
   return "waiting_wallet";
 }
