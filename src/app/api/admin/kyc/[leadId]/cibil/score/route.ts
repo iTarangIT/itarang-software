@@ -26,6 +26,12 @@ export async function POST(
     // ID 201: the check, who ran it and its outcome in the file's KYC history.
     await recordStaffKycStep(leadId, appUser, "CIBIL score pulled", { result });
 
+    // Other/Self Finance: a file held by a failed automatic pull moves on with this score.
+    if (result.success) {
+      const { refreshByLead } = await import("@/lib/other-finance/files");
+      await refreshByLead(leadId);
+    }
+
     // Coupon / first-API-execution stamp — admin-only, and only once the
     // provider actually ran (helper sets `status` on early-return failures).
     if (result.status === undefined) {

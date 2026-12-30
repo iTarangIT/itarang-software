@@ -48,7 +48,7 @@ function digits(phone: string | null) {
  * for the KYC page's "Verification Status (Customer)" table; the check rows are
  * handed to the page through `onChecks` and shown as table rows there.
  */
-export function VerificationLinkCard({ leadId, planId: planIdProp, compact = false, embedded = false, onChecks }: { leadId?: string; planId?: string; compact?: boolean; embedded?: boolean; onChecks?: (checks: Check[]) => void }) {
+export function VerificationLinkCard({ leadId, planId: planIdProp, compact = false, embedded = false, onChecks }: { leadId?: string; planId?: string; compact?: boolean; embedded?: boolean; onChecks?: (checks: Check[] | null) => void }) {
     const [planId, setPlanId] = useState<string | null>(planIdProp ?? null);
     const [data, setData] = useState<LinkView | null>(null);
     const [err, setErr] = useState<string | null>(null);
@@ -74,7 +74,7 @@ export function VerificationLinkCard({ leadId, planId: planIdProp, compact = fal
     }, [planId]);
 
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => { if (data && onChecks) onChecks(data.submitted ? data.checks : []); }, [data, onChecks]);
+    useEffect(() => { if (data && onChecks) onChecks(data.submitted ? data.checks : null); }, [data, onChecks]);
 
     // Poll while something is still pending.
     useEffect(() => {
