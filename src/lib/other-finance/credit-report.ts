@@ -10,6 +10,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { kycVerifications, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
+import { isTransientAnswer } from "./check-rules";
 import { OfError } from "./errors";
 import { planChecks } from "./rules";
 import { fullFileFeeDue } from "./verification-charge";
@@ -35,6 +36,13 @@ export interface Blocker {
   message: string;
 }
 
+/** "running" left behind by a process that stopped half way (deploy, crash). */
+function staleRun(v: VerificationRow, now: Date): boolean {
+  return now.getTime() - new Date(v.updated_at).getTime() > STALE_REPORT_MS;
+}
+// Longer than two tries of the score plus the report can take.
+export const STALE_REPORT_MS = 5 * 60_000;
+
 /** Why the "Run credit report" button is disabled (empty = may run). Pure once the inputs are loaded. */
 export function creditReportBlockers(
   plan: PlanRow,
@@ -52,7 +60,7 @@ export function creditReportBlockers(
     out.push({ code: "not_required", message: "The credit report is switched off for this dealer (dealer configuration › Checks)." });
   }
   if (!consentDone) out.push({ code: "consent", message: "Customer consent is not complete." });
-  if (v.credit_report_status === "running") out.push({ code: "running", message: "A report is running right now." });
+  if (v.credit_report_status === "running" && !staleRun(v, now)) out.push({ code: "running", message: "A report is running right now." });
   const fullFile = plan.charge_mode === "full_file" || !!plan.full_file_charge_ledger_id;
   if (fullFileFeeDue(plan, prices)) {
     out.push({ code: "wallet", message: "The one-time file fee is taken at KYC Submit — submit the file first." });
@@ -88,17 +96,35 @@ export async function runCreditReport(planId: string, args: RunArgs): Promise<Ru
   }
 
   const now = new Date();
-  await db
+  // Claimed in one step, so two callers at once cannot both pull (and pay the bureau twice).
+  const claimed = await db
     .update(otherFinanceVerifications)
     .set({ credit_report_status: "running", credit_report_error: null, updated_at: now })
-    .where(eq(otherFinanceVerifications.plan_id, planId));
+    .where(
+      and(
+        eq(otherFinanceVerifications.plan_id, planId),
+        sql`(${otherFinanceVerifications.credit_report_status} IS DISTINCT FROM 'running' OR ${otherFinanceVerifications.updated_at} < ${new Date(now.getTime() - STALE_REPORT_MS).toISOString()}::timestamptz)`,
+      ),
+    )
+    .returning({ id: otherFinanceVerifications.plan_id });
+  if (!claimed.length) return { ok: false, error: "A report is running right now.", code: "running" };
 
   let score: number | null = null;
   let verificationId: string | null = null;
   let errorText: string | null = null;
   try {
-    const { executeCibilScore } = await import("@/lib/kyc/cibil-verification");
-    const r = await executeCibilScore(plan.lead_id, { applicant: "primary" });
+    const { executeCibilReport, executeCibilScore } = await import("@/lib/kyc/cibil-verification");
+    let r = await executeCibilScore(plan.lead_id, { applicant: "primary" });
+    // The bureau did not answer (not "no score"): once more straight away.
+    if (!r.success && (r.status === 500 || isTransientAnswer(r.data?.rawResponse))) r = await executeCibilScore(plan.lead_id, { applicant: "primary" });
+    // No score from the quick call: the full report often still has one, or their loans.
+    if (!r.success && r.status !== 400) {
+      const full = await executeCibilReport(plan.lead_id, { applicant: "primary", afterScore: true });
+      if (full.success && !full.data?.consumerNotFound) r = full;
+    } else if (r.success) {
+      // The full report follows on its own; the score is not held up for it.
+      void executeCibilReport(plan.lead_id, { applicant: "primary", afterScore: true }).catch((err) => console.error(`[other-finance] full credit report for ${plan.lead_id} failed:`, err));
+    }
     if (r.success) {
       const d = (r.data ?? {}) as Record<string, unknown>;
       score = typeof d.score === "number" ? d.score : Number(d.score) || null;

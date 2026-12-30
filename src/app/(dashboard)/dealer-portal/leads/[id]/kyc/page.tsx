@@ -45,6 +45,10 @@ type VerificationRow = {
     status: string;
     last_update?: string | null;
     failed_reason?: string | null;
+    /** What the check found (Other/Self Finance): score, account holder, chassis. */
+    result?: string | null;
+    /** False = a new photo cannot help this check. */
+    reuploadable?: boolean;
 };
 
 const DEFAULT_CUSTOMER_VERIFICATIONS: VerificationRow[] = [
@@ -375,7 +379,8 @@ export default function KYCPage() {
     // Action column intentionally stays "—" here.
     // 10 Dec 2026 — Other/Self Finance: the automatic checks (Aadhaar via
     // DigiLocker, PAN, bank, RC, credit report) are rows of this table, not a
-    // card of their own. Fed live by the embedded link block below (polls 10 s).
+    // card of their own. Fed live by the embedded link block below.
+    const [ofRefresh, setOfRefresh] = useState(0);
     const [ofChecks, setOfChecks] = useState<OfCheck[] | null>(null);
     const customerVerificationRows = useMemo<VerificationRow[]>(() => {
         const additionalRows: VerificationRow[] = additionalDocs.map((d) => ({
@@ -388,7 +393,7 @@ export default function KYCPage() {
         let base = verifications;
         // Null = not submitted yet; an empty list = iTarang needs no check on this file.
         if (ofChecks) {
-            const OF_LABEL: Record<string, string> = { aadhaar: 'Aadhaar Verification (DigiLocker)', pan: 'PAN Verification', bank: 'Bank Verification', rc: 'RC Verification', cibil: 'CIBIL Score' };
+            const OF_LABEL: Record<string, string> = { aadhaar: 'Aadhaar Verification (DigiLocker)', pan: 'PAN Verification', bank: 'Bank Verification', rc: 'RC Verification', cibil: 'Credit Score & Report' };
             const ofRows: VerificationRow[] = ofChecks.map((c) => {
                 const existing = verifications.find((v) => v.type === c.type);
                 return {
@@ -396,12 +401,15 @@ export default function KYCPage() {
                     label: OF_LABEL[c.type] ?? existing?.label ?? c.type,
                     status: c.status,
                     last_update: c.at ?? existing?.last_update ?? null,
-                    failed_reason: c.reason ?? existing?.failed_reason ?? null,
+                    failed_reason: c.reason,
+                    result: c.result,
+                    reuploadable: ['pan', 'bank', 'rc'].includes(c.type),
                 };
             });
             const ofTypes = new Set(ofChecks.map((c) => c.type));
-            // E-409 — a check iTarang does not need on this file is not listed at all.
-            base = [...ofRows, ...verifications.filter((v) => !ofTypes.has(v.type) && !(v.type in OF_LABEL))];
+            // E-409 — a check iTarang does not need on this file is not listed at all;
+            // nor is the address row, which nothing checks on these files.
+            base = [...ofRows, ...verifications.filter((v) => !ofTypes.has(v.type) && !(v.type in OF_LABEL) && v.type !== 'address' && v.type !== 'address_proof')];
         }
         return [...base, ...additionalRows];
     }, [verifications, additionalDocs, ofChecks]);
@@ -496,6 +504,7 @@ export default function KYCPage() {
             if (!res.ok || !data?.success) throw new Error(data?.error?.message || 'Re-upload failed');
 
             await loadPageData(true);
+            setOfRefresh((n) => n + 1);
         } catch (err: any) {
             setApiError(err?.message || 'Re-upload failed');
         } finally {
@@ -1291,18 +1300,18 @@ export default function KYCPage() {
                     {/* ─── Verification Status ────────────────────────── */}
                     <SectionCard title="Verification Status (Customer)">
                             {/* Other/Self Finance — the customer's Aadhaar (DigiLocker) link, created on its own at Submit. */}
-                            {lead?.payment_method === 'other_finance' && <VerificationLinkCard leadId={leadId} embedded onChecks={setOfChecks} />}
+                            {lead?.payment_method === 'other_finance' && <VerificationLinkCard leadId={leadId} embedded refreshKey={`${submittedForVerification}-${ofRefresh}`} onChecks={setOfChecks} />}
                             {/* Mobile: each check rendered as a stacked card with all
                                 the same fields as the desktop table (the 5-col table
                                 below overflows on phones, so it's desktop-only). */}
                             <div className="sm:hidden divide-y divide-gray-100">
                                 {customerVerificationRows.map((v, i) => {
                                     const isVerified = v.status === 'success' || v.status === 'verified';
-                                    const canReupload = v.status === 'failed' || v.status === 'awaiting_action';
+                                    const canReupload = v.reuploadable !== false && (v.status === 'failed' || v.status === 'awaiting_action');
                                     return (
                                         <div key={`m-${v.type}-${i}`} className="py-3 space-y-1.5">
                                             <div className="flex items-center justify-between gap-3">
-                                                <span className="text-sm font-bold text-gray-900">{v.label}</span>
+                                                <span className="text-sm font-bold text-gray-900">{v.label}{v.result && <span className="block text-xs font-medium text-gray-500">{v.result}</span>}</span>
                                                 <StatusBadge status={v.status} />
                                             </div>
                                             <div className="flex items-start justify-between gap-3 text-xs">
@@ -1352,7 +1361,7 @@ export default function KYCPage() {
                                     <tbody>
                                         {customerVerificationRows.map((v, i) => (
                                             <tr key={`${v.type}-${i}`} className="border-b border-gray-50 hover:bg-gray-50/50">
-                                                <td className="py-3 px-3 font-medium text-gray-900">{v.label}</td>
+                                                <td className="py-3 px-3 font-medium text-gray-900">{v.label}{v.result && <span className="block text-xs font-normal text-gray-500">{v.result}</span>}</td>
                                                 <td className="py-3 px-3"><StatusBadge status={v.status} /></td>
                                                 <td className="py-3 px-3 text-gray-500 text-xs">
                                                     {v.last_update ? new Date(v.last_update).toLocaleString() : '-'}
@@ -1360,7 +1369,7 @@ export default function KYCPage() {
                                                 <td className="py-3 px-3">
                                                     {v.status === 'success' || v.status === 'verified' ? (
                                                         <span className="text-green-600 font-bold text-xs">Verified</span>
-                                                    ) : (v.status === 'failed' || v.status === 'awaiting_action') ? (
+                                                    ) : v.reuploadable !== false && (v.status === 'failed' || v.status === 'awaiting_action') ? (
                                                         <button
                                                             onClick={() => triggerReupload(v.type)}
                                                             disabled={reuploading && reuploadType === v.type}

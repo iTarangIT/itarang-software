@@ -3,10 +3,11 @@
  * KYC (Kartik review, 10 Dec 2026). The dealer never presses "Run".
  *
  *   - Aadhaar: a DigiLocker link is created and sent to the customer by SMS;
- *     the dealer sees the same link on screen and can share it on WhatsApp or
- *     by email. The result is fetched by polling (dealer screen + cron).
- *   - PAN / Bank / RC: run straight away from the numbers already captured
- *     (skipped, not failed, when a number is missing).
+ *     the dealer sees the same link on screen and can share it on WhatsApp.
+ *     The result is fetched the moment the customer allows it (callback), and
+ *     by polling (dealer screen + cron).
+ *   - PAN: from the same DigiLocker link; by number when DigiLocker has none.
+ *   - Bank / RC: doc-checks.ts, side by side.
  *   - Credit report: the existing advanceFile path.
  *   - Only the checks the Sales Head requires for this dealer run (E-409); the
  *     list is frozen on the file at Submit.
@@ -15,12 +16,14 @@
  * chargeVerificationOnce; a check that already succeeded is never re-run.
  * All best-effort: nothing here throws back into the Submit request.
  */
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { digilockerTransactions, kycVerifications, leads } from "@/lib/db/schema";
+import { digilockerTransactions, kycVerifications, leads, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { isOtherFinance } from "@/lib/leads/payment-method";
 import { CHECK_KEYS, planChecks, type CheckKey } from "./rules";
-import { chargeVerificationOnce } from "./verification-charge";
+import { STALE_RUN_MS, type DocCheck } from "./check-rules";
+import { canSendNewPhoto, panPassed, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker } from "./doc-checks";
+import { chargeVerificationOnce, isSubmitted } from "./verification-charge";
 
 const LIVE_DIGI = ["initiated", "link_sent", "link_opened", "consent_given"];
 
@@ -67,64 +70,65 @@ export async function requiredChecksFor(leadId: string): Promise<CheckKey[]> {
   return plan ? planChecks(plan, await effectivePrices(plan.dealer_code)) : [...CHECK_KEYS];
 }
 
+/** Leads this process is on: the credit report must not start before the PAN is read. */
+const running = new Set<string>();
+
 /** Start every required check that has not succeeded yet. Safe to call again. */
 export async function runAutoVerification(leadId: string, opts: { callbackBase: string | null }): Promise<AutoVerifyResult> {
+  running.add(leadId);
+  try {
+    return await startEverything(leadId, opts);
+  } finally {
+    running.delete(leadId);
+  }
+}
+
+async function startEverything(leadId: string, opts: { callbackBase: string | null }): Promise<AutoVerifyResult> {
   const out: AutoVerifyResult = { ran: [], skipped: [], digilocker: null };
   const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!isOtherFinance(lead?.pm)) return out;
   const [rows, checks] = await Promise.all([primaryRows(leadId), requiredChecksFor(leadId)]);
 
-  // Aadhaar — DigiLocker link to the customer (no second session while one is live).
-  if (!checks.includes("aadhaar")) {
-    out.skipped.push({ type: "aadhaar", reason: "not required for this dealer" });
-  } else if (succeeded(rows, "aadhaar")) {
-    out.skipped.push({ type: "aadhaar", reason: "already verified" });
-  } else {
-    const live = await liveDigilocker(leadId);
-    if (live) {
-      out.digilocker = { url: live.short_url || live.digilocker_url, transactionId: live.id };
-      out.skipped.push({ type: "aadhaar", reason: "link already sent" });
-    } else if (!opts.callbackBase) {
-      out.skipped.push({ type: "aadhaar", reason: "no public callback URL configured" });
+  // The link and the number checks do not wait for each other.
+  const sendLink = async () => {
+    // Aadhaar — DigiLocker link to the customer (no second session while one is live).
+    if (!checks.includes("aadhaar")) {
+      out.skipped.push({ type: "aadhaar", reason: "not required for this dealer" });
+    } else if (succeeded(rows, "aadhaar")) {
+      out.skipped.push({ type: "aadhaar", reason: "already verified" });
     } else {
-      try {
-        const { executeDigilockerInitiate } = await import("@/lib/kyc/digilocker");
-        const r = await executeDigilockerInitiate(leadId, { callbackBase: opts.callbackBase, notificationChannel: "sms", linkValidityHours: 48, stampCoupon: false });
-        if (r.status < 300) {
-          const fresh = await liveDigilocker(leadId);
-          out.digilocker = { url: fresh?.short_url || fresh?.digilocker_url || null, transactionId: fresh?.id ?? null };
-          out.ran.push("aadhaar");
-        } else {
-          const msg = (r.body?.error as { message?: string } | undefined)?.message ?? `HTTP ${r.status}`;
-          out.skipped.push({ type: "aadhaar", reason: msg });
+      const live = await liveDigilocker(leadId);
+      if (live) {
+        out.digilocker = { url: live.short_url || live.digilocker_url, transactionId: live.id };
+        out.skipped.push({ type: "aadhaar", reason: "link already sent" });
+      } else if (!opts.callbackBase) {
+        out.skipped.push({ type: "aadhaar", reason: "no public callback URL configured" });
+      } else {
+        try {
+          const { executeDigilockerInitiate } = await import("@/lib/kyc/digilocker");
+          const r = await executeDigilockerInitiate(leadId, { callbackBase: opts.callbackBase, notificationChannel: "sms", linkValidityHours: 48, stampCoupon: false, withPan: checks.includes("pan") });
+          if (r.status < 300) {
+            const fresh = await liveDigilocker(leadId);
+            out.digilocker = { url: fresh?.short_url || fresh?.digilocker_url || null, transactionId: fresh?.id ?? null };
+            out.ran.push("aadhaar");
+          } else {
+            const msg = (r.body?.error as { message?: string } | undefined)?.message ?? `HTTP ${r.status}`;
+            out.skipped.push({ type: "aadhaar", reason: msg });
+          }
+        } catch (err) {
+          out.skipped.push({ type: "aadhaar", reason: err instanceof Error ? err.message : String(err) });
         }
-      } catch (err) {
-        out.skipped.push({ type: "aadhaar", reason: err instanceof Error ? err.message : String(err) });
       }
     }
-  }
-
-  // PAN / Bank / RC — straight from the captured numbers.
-  const { runNbfcDocVerification } = await import("@/lib/nbfc/run-verification");
-  for (const docKey of ["pan", "bank", "rc"] as const) {
-    if (!checks.includes(docKey)) {
-      out.skipped.push({ type: docKey, reason: "not required for this dealer" });
-      continue;
-    }
-    if (succeeded(rows, docKey)) {
-      out.skipped.push({ type: docKey, reason: "already verified" });
-      continue;
-    }
-    try {
-      const r = await runNbfcDocVerification({ leadId, docKey, docFor: "primary" });
-      if ("status" in r && r.status === 400) {
-        out.skipped.push({ type: docKey, reason: typeof r.error === "string" ? r.error : r.error.message });
-        continue;
-      }
-      out.ran.push(docKey);
-    } catch (err) {
-      out.skipped.push({ type: docKey, reason: err instanceof Error ? err.message : String(err) });
-    }
+  };
+  // PAN comes through the same link, so it follows the link.
+  const runs = await Promise.all([
+    runDocChecks(leadId, checks.filter((c) => c !== "pan")),
+    sendLink().then(() => runDocChecks(leadId, checks.filter((c) => c === "pan"))),
+  ]);
+  for (const r of runs) {
+    out.ran.push(...r.ran);
+    out.skipped.push(...r.skipped);
   }
 
   await chargeSucceededChecks(leadId);
@@ -141,6 +145,82 @@ export async function runAutoVerification(leadId: string, opts: { callbackBase: 
     { ran: out.ran, skipped: out.skipped },
   );
   return out;
+}
+
+/** Files whose checks may still run: submitted, and not finished or turned down. */
+const RESUME_STATUSES = ["checks_pending", "report_pending", "document_requested", "needs_decision", "approved"];
+
+/**
+ * Start whatever is still due on a submitted file: a check cut off by a restart,
+ * one the provider did not answer, one whose number has arrived since. Cheap when
+ * nothing is due — the dealer's screen calls it on every refresh. Never throws.
+ */
+export async function resumeChecks(leadId: string): Promise<void> {
+  if (running.has(leadId)) return;
+  running.add(leadId);
+  try {
+    const [{ getPlanByLead, getVerification }, { effectivePrices }] = await Promise.all([import("./files"), import("./settings")]);
+    const plan = await getPlanByLead(leadId);
+    if (!plan || !isSubmitted(plan) || !RESUME_STATUSES.includes(plan.status)) return;
+    const checks = planChecks(plan, await effectivePrices(plan.dealer_code));
+    const r = await runDocChecks(leadId, checks);
+    if (r.ran.length) {
+      await chargeSucceededChecks(leadId);
+      if (r.ran.includes("pan")) await retryReportAfterPan(leadId);
+      await log(leadId, `Other/Self Finance · Checks run again automatically (${r.ran.join(", ")})`, { ran: r.ran, skipped: r.skipped });
+    }
+    // The credit report never started, or stopped half way, because the process did.
+    const v = plan.status === "checks_pending" && checks.includes("credit_report") ? await getVerification(plan.id) : null;
+    const { STALE_REPORT_MS } = await import("./credit-report");
+    const old = (at: Date | string, ms: number) => Date.now() - new Date(at).getTime() > ms;
+    const reportStuck = !!v && !["done", "failed"].includes(v.credit_report_status ?? "") && old(plan.updated_at, STALE_RUN_MS) && old(v.updated_at, v.credit_report_status === "running" ? STALE_REPORT_MS : STALE_RUN_MS);
+    if (r.ran.length || reportStuck) {
+      const { afterConsentOrSubmit } = await import("./hooks");
+      await afterConsentOrSubmit(leadId, "document");
+    }
+  } catch (err) {
+    console.error(`[other-finance] resuming the checks of ${leadId} failed:`, err);
+  } finally {
+    running.delete(leadId);
+  }
+}
+
+/** A submitted Other/Self Finance file with no good answer yet for this PAN / bank / RC check. */
+export async function mayReuploadForCheck(leadId: string, type: string): Promise<boolean> {
+  const { getPlanByLead } = await import("./files");
+  const plan = await getPlanByLead(leadId);
+  return !!plan && isSubmitted(plan) && RESUME_STATUSES.includes(plan.status) && (await canSendNewPhoto(leadId, type));
+}
+
+/** Resolves once the new photo is on file; reading it and the check go on behind. */
+export async function rerunWithNewPhoto(leadId: string, type: string, file: { url: string; name: string; size: number; by: string }): Promise<void> {
+  const docType = await resetForNewPhoto(leadId, type as DocCheck, file);
+  void readNewPhoto(leadId, type as DocCheck, docType)
+    .then(() => resumeChecks(leadId))
+    .catch((err) => console.error(`[other-finance] ${type} check with a new photo for ${leadId} failed:`, err));
+}
+
+/** Cron task: the same for submitted files nobody has open. */
+export async function resumeWaitingFiles(limit = 50): Promise<{ checked: number }> {
+  const rows = await db
+    .select({ lead_id: otherFinancePlans.lead_id })
+    .from(otherFinancePlans)
+    .where(and(inArray(otherFinancePlans.status, RESUME_STATUSES), isNotNull(otherFinancePlans.required_checks), gte(otherFinancePlans.updated_at, new Date(Date.now() - 7 * 86_400_000))))
+    .orderBy(desc(otherFinancePlans.updated_at))
+    .limit(limit);
+  for (const r of rows) await resumeChecks(r.lead_id);
+  return { checked: rows.length };
+}
+
+/** The credit report needs a PAN: one that failed before the PAN passed gets another go. */
+async function retryReportAfterPan(leadId: string): Promise<void> {
+  if (!(await panPassed(leadId))) return;
+  await db
+    .update(otherFinanceVerifications)
+    .set({ credit_report_status: "not_run", credit_report_error: null, updated_at: new Date() })
+    .where(and(eq(otherFinanceVerifications.lead_id, leadId), eq(otherFinanceVerifications.credit_report_status, "failed"), eq(otherFinanceVerifications.credit_report_mode, "auto")));
+  const { afterConsentOrSubmit } = await import("./hooks");
+  await afterConsentOrSubmit(leadId, "document");
 }
 
 /** Charge every primary check that has succeeded and is not paid yet (idempotent; step mode only). */
@@ -167,7 +247,14 @@ export async function pollDigilockerResult(leadId: string): Promise<{ status: st
   if (live) {
     try {
       const { executeDigilockerStatus } = await import("@/lib/kyc/digilocker");
-      await executeDigilockerStatus(leadId, live.id);
+      const r = await executeDigilockerStatus(leadId, live.id);
+      const fetched = (r.body?.data as { documentFetched?: boolean } | undefined)?.documentFetched === true;
+      if (fetched && (await requiredChecksFor(leadId)).includes("pan")) {
+        if (await runPanFromDigilocker(leadId)) {
+          await chargeSucceededChecks(leadId);
+          await retryReportAfterPan(leadId);
+        }
+      }
     } catch (err) {
       console.error(`[other-finance] DigiLocker poll for ${leadId} failed:`, err);
     }

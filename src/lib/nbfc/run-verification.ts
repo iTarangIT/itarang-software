@@ -225,6 +225,11 @@ async function runPrimaryCibil(leadId: string): Promise<RunOutcome> {
   };
 }
 
+async function customerName(leadId: string): Promise<string | undefined> {
+  const [l] = await db.select({ full: leads.full_name, owner: leads.owner_name }).from(leads).where(eq(leads.id, leadId)).limit(1);
+  return l?.full || l?.owner || undefined;
+}
+
 async function getCoBorrowerRow(leadId: string) {
   const [cb] = await db
     .select()
@@ -300,6 +305,7 @@ export async function runNbfcDocVerification(opts: {
       return executeBankVerification(leadId, {
         accountNumber: pd.bank_account_number,
         ifsc: pd.bank_ifsc,
+        name: await customerName(leadId),
         performNameMatch: true,
         validationType: "pennydrop",
       });

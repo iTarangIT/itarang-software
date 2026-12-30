@@ -87,6 +87,8 @@ export async function executeDigilockerInitiate(
     callbackBase: string;
     notificationChannel?: string;
     linkValidityHours?: number;
+    /** Also ask the customer to share their PAN from the same session. */
+    withPan?: boolean;
     // Stamp the dealer's first-API-execution coupon (BRD §1). Admin-only — the
     // NBFC re-run must NOT consume the coupon, so it leaves this false.
     stampCoupon?: boolean;
@@ -138,10 +140,12 @@ export async function executeDigilockerInitiate(
 
   // Step 1: Initiate DigiLocker session → get auth URL + transaction ID
   // Pass customer phone so Decentro sends the DigiLocker link via SMS
-  const decentroRes = await digilockerInitiateSession({
+  const session = {
     reference_id: referenceId,
     redirect_url: callbackUrl,
-    consent_purpose: "Aadhaar verification for battery loan application",
+    consent_purpose: opts.withPan
+      ? "Aadhaar and PAN verification for battery loan application"
+      : "Aadhaar verification for battery loan application",
     mobile_number: customerPhone,
     email: customerEmail,
     notification_channel: notificationChannel as
@@ -149,7 +153,27 @@ export async function executeDigilockerInitiate(
       | "whatsapp"
       | "email"
       | "both",
-  });
+  };
+  let decentroRes = await digilockerInitiateSession(
+    opts.withPan ? { ...session, documents: ["ADHAR", "PANCR"] } : session,
+  );
+  let panAsked = !!opts.withPan;
+  // PAN refused for our account: the customer still gets the Aadhaar link.
+  if (
+    opts.withPan &&
+    decentroRes?.status !== "SUCCESS" &&
+    decentroRes?.responseStatus !== "SUCCESS"
+  ) {
+    console.warn(
+      `[DigiLocker Initiate] ${leadId}: Aadhaar + PAN session refused (${decentroRes?.responseKey ?? decentroRes?.message ?? "no detail"}), asking for Aadhaar only`,
+    );
+    panAsked = false;
+    decentroRes = await digilockerInitiateSession({
+      ...session,
+      reference_id: `${referenceId}-A`,
+      consent_purpose: "Aadhaar verification for battery loan application",
+    });
+  }
 
   console.log("[DigiLocker Initiate] Response:", JSON.stringify(decentroRes));
 
@@ -253,6 +277,8 @@ export async function executeDigilockerInitiate(
       redirect_url: callbackUrl,
       notification_channel: notificationChannel,
       link_validity_hours: linkValidityHours,
+      // Read by other-finance/doc-checks.ts: does this link bring the PAN too?
+      ...(opts.withPan ? { with_pan: panAsked } : {}),
     },
     api_response: decentroRes,
     updated_at: now,
