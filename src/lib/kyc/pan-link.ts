@@ -66,7 +66,7 @@ const check = (row: PanRow) => row && { status: row.status, adminAction: row.adm
 const settled = (row: PanRow) => !panLinkOpen(check(row));
 
 /** Send the customer (or co-borrower) a link for the PAN alone. */
-export async function sendPanLink(leadId: string, applicant: PanLinkApplicant, origin: string): Promise<{ url: string; sms: PanLinkRecord["sms"] } | Problem> {
+export async function sendPanLink(leadId: string, applicant: PanLinkApplicant, origin: string): Promise<{ url: string; sms: PanLinkRecord["sms"]; expiresAt: Date } | Problem> {
   const [who, row] = await Promise.all([person(leadId, applicant), panRow(leadId, applicant)]);
   if (!who) return { error: applicant === "primary" ? "Lead not found" : "Co-borrower not found", status: 404 };
   if (!panLinkAllowed(check(row))) return { error: "The PAN details are already on this file.", status: 409 };
@@ -88,7 +88,7 @@ export async function sendPanLink(leadId: string, applicant: PanLinkApplicant, o
   // The person may have opened the link while the SMS was going out.
   const newest = panLinkOf((await panRow(leadId, applicant))?.api_request);
   await saveLink(leadId, applicant, { ...(newest?.url === url ? newest : link), sms });
-  return { url, sms };
+  return { url, sms, expiresAt };
 }
 
 export async function panLinkDone(t: PanLinkToken): Promise<boolean> {

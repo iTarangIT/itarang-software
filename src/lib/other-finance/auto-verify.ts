@@ -2,11 +2,12 @@
  * Other/Self Finance — verification runs on its own when the dealer submits
  * KYC (Kartik review, 10 Dec 2026). The dealer never presses "Run".
  *
- *   - Aadhaar: a DigiLocker link is created and sent to the customer by SMS;
- *     the dealer sees the same link on screen and can share it on WhatsApp.
+ *   - Aadhaar: a DigiLocker link is created and sent to the customer by SMS and
+ *     WhatsApp; the dealer sees it on screen, can share it and send a new one.
  *     The result is fetched the moment the customer allows it (callback), and
  *     by polling (dealer screen + cron).
  *   - PAN: from the same DigiLocker link; by number when DigiLocker has none.
+ *     Once the Aadhaar is in, the dealer can send a link for the PAN alone.
  *   - Bank / RC: doc-checks.ts, side by side.
  *   - Credit report: the existing advanceFile path.
  *   - Only the checks the Sales Head requires for this dealer run (E-409); the
@@ -22,8 +23,9 @@ import { digilockerTransactions, kycVerifications, leads, otherFinancePlans, oth
 import { isOtherFinance } from "@/lib/leads/payment-method";
 import { CHECK_KEYS, planChecks, type CheckKey } from "./rules";
 import { STALE_RUN_MS, type DocCheck } from "./check-rules";
-import { canSendNewPhoto, panPassed, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker, takePanFromDigilocker } from "./doc-checks";
+import { canSendNewPhoto, panPassed, panSession, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker, takePanFromDigilocker } from "./doc-checks";
 import { chargeVerificationOnce, isSubmitted } from "./verification-charge";
+import type { LinkDocs } from "./link-rules";
 
 const LIVE_DIGI = ["initiated", "link_sent", "link_opened", "consent_given"];
 
@@ -73,8 +75,12 @@ export async function requiredChecksFor(leadId: string): Promise<CheckKey[]> {
 /** Leads this process is on: the credit report must not start before the PAN is read. */
 const running = new Set<string>();
 
-/** Start every required check that has not succeeded yet. Safe to call again. */
-export async function runAutoVerification(leadId: string, opts: { callbackBase: string | null }): Promise<AutoVerifyResult> {
+/**
+ * Start every required check that has not succeeded yet. Safe to call again.
+ * `newLink`: replace the open DigiLocker link; it closes only once the new one
+ * exists, so the PAN is never without a link and checked by number meanwhile.
+ */
+export async function runAutoVerification(leadId: string, opts: { callbackBase: string | null; newLink?: boolean }): Promise<AutoVerifyResult> {
   running.add(leadId);
   try {
     return await startEverything(leadId, opts);
@@ -83,7 +89,7 @@ export async function runAutoVerification(leadId: string, opts: { callbackBase: 
   }
 }
 
-async function startEverything(leadId: string, opts: { callbackBase: string | null }): Promise<AutoVerifyResult> {
+async function startEverything(leadId: string, opts: { callbackBase: string | null; newLink?: boolean }): Promise<AutoVerifyResult> {
   const out: AutoVerifyResult = { ran: [], skipped: [], digilocker: null };
   const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!isOtherFinance(lead?.pm)) return out;
@@ -98,7 +104,7 @@ async function startEverything(leadId: string, opts: { callbackBase: string | nu
       out.skipped.push({ type: "aadhaar", reason: "already verified" });
     } else {
       const live = await liveDigilocker(leadId);
-      if (live) {
+      if (live && !opts.newLink) {
         out.digilocker = { url: live.short_url || live.digilocker_url, transactionId: live.id };
         out.skipped.push({ type: "aadhaar", reason: "link already sent" });
       } else if (!opts.callbackBase) {
@@ -106,11 +112,14 @@ async function startEverything(leadId: string, opts: { callbackBase: string | nu
       } else {
         try {
           const { executeDigilockerInitiate } = await import("@/lib/kyc/digilocker");
-          const r = await executeDigilockerInitiate(leadId, { callbackBase: opts.callbackBase, notificationChannel: "sms", linkValidityHours: 48, stampCoupon: false, withPan: checks.includes("pan") });
+          const withPan = checks.includes("pan") && !succeeded(rows, "pan");
+          const r = await executeDigilockerInitiate(leadId, { callbackBase: opts.callbackBase, notificationChannel: "sms", linkValidityHours: 48, stampCoupon: false, withPan });
           if (r.status < 300) {
             const fresh = await liveDigilocker(leadId);
+            if (live && fresh && fresh.id !== live.id) await db.update(digilockerTransactions).set({ status: "expired", expires_at: new Date(), updated_at: new Date() }).where(and(eq(digilockerTransactions.id, live.id), inArray(digilockerTransactions.status, LIVE_DIGI)));
             out.digilocker = { url: fresh?.short_url || fresh?.digilocker_url || null, transactionId: fresh?.id ?? null };
             out.ran.push("aadhaar");
+            if (fresh && out.digilocker.url) await tellAboutLink(leadId, { url: out.digilocker.url, docs: (await panSession(leadId)).route === "waiting" ? "Aadhaar and PAN" : "Aadhaar", expiresAt: fresh.expires_at ?? new Date(Date.now() + 48 * 3_600_000), sms: !!fresh.sms_delivered_at });
           } else {
             const msg = (r.body?.error as { message?: string } | undefined)?.message ?? `HTTP ${r.status}`;
             out.skipped.push({ type: "aadhaar", reason: msg });
@@ -145,6 +154,57 @@ async function startEverything(leadId: string, opts: { callbackBase: string | nu
     { ran: out.ran, skipped: out.skipped },
   );
   return out;
+}
+
+/** A link is made (the SMS went with it): WhatsApp to the customer, a bell to the dealer. Never throws. */
+export async function tellAboutLink(leadId: string, link: { url: string; docs: LinkDocs; expiresAt: Date | string; sms: boolean }): Promise<void> {
+  try {
+    const { getPlanByLead } = await import("./files");
+    const plan = await getPlanByLead(leadId);
+    if (!plan) return;
+    const { sendLinkOnWhatsApp } = await import("./verification-link-wa");
+    const whatsapp = await sendLinkOnWhatsApp(plan, { ...link, expiresAt: new Date(link.expiresAt) });
+    const { notifyVerificationLink } = await import("./notify");
+    await notifyVerificationLink(plan, link.docs, { sms: link.sms, whatsapp: whatsapp === "sent" });
+  } catch (err) {
+    console.error(`[other-finance] telling about the link of ${leadId} failed:`, err);
+  }
+}
+
+/** Results already told by this process: the callback, the dealer's screen and the cron can all bring the same one. */
+const told = new Set<string>();
+
+/** The customer finished a link: dealer, Sales Head and CEO hear what it gave. Never throws. */
+async function tellResult(leadId: string, once: string, docs: Array<"aadhaar" | "pan">): Promise<void> {
+  if (told.has(once)) return;
+  told.add(once);
+  try {
+    const { getPlanByLead } = await import("./files");
+    const [plan, rows] = await Promise.all([getPlanByLead(leadId), primaryRows(leadId)]);
+    if (!plan) return;
+    const { notifyVerificationResult } = await import("./notify");
+    const results = docs
+      .filter((d) => rows.some((r) => r.type === d && (r.applicant ?? "primary") === "primary" && ["success", "failed", "awaiting_action"].includes(r.status ?? "")))
+      .map((d) => ({ doc: d === "aadhaar" ? ("Aadhaar" as const) : ("PAN" as const), verified: succeeded(rows, d) }));
+    await notifyVerificationResult(plan, results);
+  } catch (err) {
+    console.error(`[other-finance] telling the result of ${leadId} failed:`, err);
+  }
+}
+
+/** The PAN came on its own link (kyc/pan-link.ts): the same steps as after the shared link. Never throws. */
+export async function afterPanLink(leadId: string, once: string): Promise<void> {
+  try {
+    const [lead] = await db.select({ pm: leads.payment_method }).from(leads).where(eq(leads.id, leadId)).limit(1);
+    if (!isOtherFinance(lead?.pm)) return;
+    await chargeSucceededChecks(leadId);
+    await retryReportAfterPan(leadId);
+    const { refreshByLead } = await import("./files");
+    await refreshByLead(leadId);
+    await tellResult(leadId, once, ["pan"]);
+  } catch (err) {
+    console.error(`[other-finance] after the PAN link of ${leadId} failed:`, err);
+  }
 }
 
 /** Files whose checks may still run: submitted, and not finished or turned down. */
@@ -281,7 +341,10 @@ export async function pollDigilockerResult(leadId: string): Promise<{ status: st
       const { executeDigilockerStatus } = await import("@/lib/kyc/digilocker");
       const r = await executeDigilockerStatus(leadId, live.id);
       const fetched = (r.body?.data as { documentFetched?: boolean } | undefined)?.documentFetched === true;
-      if (fetched) await panAfterDigilocker(leadId);
+      if (fetched) {
+        await panAfterDigilocker(leadId);
+        await tellResult(leadId, live.id, (await requiredChecksFor(leadId)).filter((c): c is "aadhaar" | "pan" => c === "aadhaar" || c === "pan"));
+      }
     } catch (err) {
       console.error(`[other-finance] DigiLocker poll for ${leadId} failed:`, err);
     }

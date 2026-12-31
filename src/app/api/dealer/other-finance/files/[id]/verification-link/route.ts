@@ -3,20 +3,25 @@
  *   The customer's Aadhaar (DigiLocker) link + live status of every check, for
  *   the dealer's link card. Polls DigiLocker on the way (the result updates on
  *   its own once the customer finishes).
- * POST { action: "new_link" } — only when no usable link exists (expired /
- *   failed) and Aadhaar is not verified yet. The dealer can never re-run a
- *   check that already succeeded, and nothing here charges the wallet — a
- *   check is charged once, on success (E-408).
+ * POST — a new link, which goes to the customer by SMS and WhatsApp at once:
+ *   { action: "new_link" }      Aadhaar (and PAN); replaces the open one, until Aadhaar is verified
+ *   { action: "new_pan_link" }  the PAN alone, once Aadhaar needs no link
+ *   How often: link-rules.ts. The dealer can never re-run a check that already
+ *   succeeded, and nothing here charges the wallet — a check is charged once,
+ *   on success (E-408).
  */
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { digilockerTransactions, kycVerifications, leads } from "@/lib/db/schema";
+import { digilockerTransactions, kycVerifications, leads, otherFinanceCustomerMessages } from "@/lib/db/schema";
 import { dealerCaller, fail, ofRoute, ok } from "@/lib/other-finance/api";
 import { isConsentCompleted } from "@/lib/kyc/admin-workflow";
+import { sendPanLink } from "@/lib/kyc/pan-link";
+import { panLinkAllowed, panLinkLive, panLinkOf, panLinkOpen } from "@/lib/kyc/pan-link-rules";
 import { DOC_CHECKS, nextStep, type DocCheck } from "@/lib/other-finance/check-rules";
 import { panSession, panWaits } from "@/lib/other-finance/doc-checks";
 import { assertPlanDealer, getVerification, requirePlan, type PlanRow } from "@/lib/other-finance/files";
-import { liveDigilocker, pollDigilockerResult, requiredChecksFor, resumeChecks, runAutoVerification } from "@/lib/other-finance/auto-verify";
+import { liveDigilocker, pollDigilockerResult, requiredChecksFor, resumeChecks, runAutoVerification, tellAboutLink } from "@/lib/other-finance/auto-verify";
+import { newLinkBlocked } from "@/lib/other-finance/link-rules";
 import { logFileStep } from "@/lib/other-finance/tracking";
 import { isSubmitted } from "@/lib/other-finance/verification-charge";
 
@@ -38,7 +43,7 @@ async function view(plan: PlanRow, poll: boolean) {
   if (poll) void resumeChecks(leadId);
   const answer = kycVerifications.api_response;
   const isDoc = sql`${kycVerifications.verification_type} IN ('pan', 'bank', 'rc')`;
-  const [[lead], live, rows, required, report, consentDone, pan] = await Promise.all([
+  const [[lead], live, rows, required, report, consentDone, pan, [wa]] = await Promise.all([
     db.select({ name: leads.owner_name, phone: leads.phone, contact: leads.owner_contact }).from(leads).where(eq(leads.id, leadId)).limit(1),
     liveDigilocker(leadId),
     db
@@ -64,12 +69,22 @@ async function view(plan: PlanRow, poll: boolean) {
     getVerification(plan.id),
     isConsentCompleted(leadId),
     panSession(leadId),
+    db
+      .select({ status: otherFinanceCustomerMessages.status, at: otherFinanceCustomerMessages.created_at })
+      .from(otherFinanceCustomerMessages)
+      .where(and(eq(otherFinanceCustomerMessages.plan_id, plan.id), eq(otherFinanceCustomerMessages.kind, "verification_link")))
+      .orderBy(desc(otherFinanceCustomerMessages.created_at))
+      .limit(1),
   ]);
   const submitted = isSubmitted(plan) || rows.length > 0 || !!live;
   const open = !["rejected", "cancelled", "closed", "active"].includes(plan.status);
   const now = new Date();
   // E-409 — only the checks this file needs.
   const needed = ["aadhaar", "pan", "bank", "rc", "cibil"].filter((t) => required.some((r) => r === (t === "cibil" ? "credit_report" : t)));
+  const panRow = rows.find((x) => x.type === "pan");
+  const panCheck = panRow && { status: panRow.status, adminAction: panRow.admin_action, apiRequest: panRow.api_request, apiResponse: panRow.api_response };
+  const ownPan = panLinkOpen(panCheck) ? panLinkOf(panRow?.api_request) : null;
+  const ownPanLive = panLinkLive(ownPan, now);
   const checks = needed.map((t) => {
     const r = rows.find((x) => x.type === t);
     let status = r?.status ?? "not_started";
@@ -77,7 +92,8 @@ async function view(plan: PlanRow, poll: boolean) {
     if (submitted && open && (DOC_CHECKS as readonly string[]).includes(t)) {
       const step = nextStep(t as DocCheck, r, now);
       // Like Aadhaar: pending until the customer opens the link.
-      if (t === "pan" && step !== "done" && step !== "wait" && panWaits(pan.route, r?.provider)) [status, reason] = ["initiating", null];
+      if (t === "pan" && ownPanLive && step !== "done") [status, reason] = ["initiating", ownPan?.problem ?? null];
+      else if (t === "pan" && step !== "done" && step !== "wait" && panWaits(pan.route, r?.provider)) [status, reason] = ["initiating", null];
       else if (step === "run" || step === "wait") [status, reason] = ["in_progress", null];
     }
     if (t === "cibil" && status !== "success" && submitted && open) {
@@ -93,12 +109,18 @@ async function view(plan: PlanRow, poll: boolean) {
   const aadhaarNeeded = required.includes("aadhaar");
   // A new link starts the Aadhaar over, so never after it has passed.
   const canReplace = aadhaarNeeded && statusOf("aadhaar") !== "success";
+  const canPanLink = open && submitted && !canReplace && required.includes("pan") && statusOf("pan") !== "in_progress" && panLinkAllowed(panCheck);
+  /** Did the WhatsApp go with the link made at this time? */
+  const onWhatsApp = (sentAt: Date | string | null | undefined) => !!wa && wa.status === "sent" && !!sentAt && new Date(wa.at).getTime() >= new Date(sentAt).getTime();
   return {
     plan_id: plan.id,
     lead_id: leadId,
     submitted,
     customer: { name: lead?.name ?? null, phone: lead?.phone || lead?.contact || null },
-    link: live ? { url: live.short_url || live.digilocker_url, status: live.status, expires_at: live.expires_at, sent_at: live.link_sent_at } : null,
+    link: live ? { url: live.short_url || live.digilocker_url, status: live.status, expires_at: live.expires_at, sent_at: live.link_sent_at, sms: !!live.sms_delivered_at, whatsapp: onWhatsApp(live.link_sent_at) } : null,
+    /** The link for the PAN alone. */
+    pan_own_link: ownPan && ownPanLive ? { url: ownPan.url, expires_at: ownPan.expires_at, sent_at: ownPan.sent_at, sms: ownPan.sms === "delivered", whatsapp: onWhatsApp(ownPan.sent_at), problem: ownPan.problem ?? null } : null,
+    can_pan_link: canPanLink,
     digilocker_status: digi?.status ?? live?.status ?? null,
     aadhaar_needed: aadhaarNeeded,
     aadhaar_verified: statusOf("aadhaar") === "success",
@@ -106,9 +128,27 @@ async function view(plan: PlanRow, poll: boolean) {
     pan_link: required.includes("pan") && statusOf("pan") !== "success" && (pan.route === "waiting" || (pan.route === "old" && canReplace)),
     /** The open link was made before we asked for the PAN: it cannot bring it. */
     pan_needs_new_link: pan.route === "old" && canReplace,
-    can_new_link: aadhaarNeeded && !live && statusOf("aadhaar") !== "success",
+    can_new_link: open && submitted && canReplace,
     checks,
   };
+}
+
+/** Links made for this lead in the last day (each one is a new DigiLocker session). */
+async function linksSent(leadId: string): Promise<Date[]> {
+  const r = await db
+    .select({ at: digilockerTransactions.created_at })
+    .from(digilockerTransactions)
+    .where(and(eq(digilockerTransactions.lead_id, leadId), gte(digilockerTransactions.created_at, new Date(Date.now() - 86_400_000))));
+  return r.map((x) => x.at);
+}
+
+/** The same for PAN-only links, from the log of messages. */
+async function panLinksSent(planId: string): Promise<Date[]> {
+  const r = await db
+    .select({ at: otherFinanceCustomerMessages.created_at })
+    .from(otherFinanceCustomerMessages)
+    .where(and(eq(otherFinanceCustomerMessages.plan_id, planId), eq(otherFinanceCustomerMessages.kind, "verification_link"), eq(otherFinanceCustomerMessages.body, "PAN link"), gte(otherFinanceCustomerMessages.created_at, new Date(Date.now() - 86_400_000))));
+  return r.map((x) => x.at);
 }
 
 export const GET = ofRoute(async (_req: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -125,24 +165,34 @@ export const POST = ofRoute(async (req: Request, ctx: { params: Promise<{ id: st
   const plan = await requirePlan(id);
   assertPlanDealer(plan, dealerCode);
   const body = (await req.json().catch(() => ({}))) as { action?: string };
+  let callbackBase: string | null = null;
+  try {
+    const { publicOrigin } = await import("@/lib/public-origin");
+    callbackBase = publicOrigin({ req: req as never });
+  } catch { callbackBase = null; }
   if (body.action === "new_link") {
     const current = await view(plan, false);
     if (!current.submitted) return fail("Submit the KYC first — the link is created then.", 409, "not_submitted");
-    const replace = current.pan_link && current.pan_needs_new_link;
-    if (!current.can_new_link && !replace) return fail(current.aadhaar_verified ? "Aadhaar is already verified." : "A link is still active — share it on WhatsApp.", 409, "link_live");
-    let callbackBase: string | null = null;
-    try {
-      const { publicOrigin } = await import("@/lib/public-origin");
-      callbackBase = publicOrigin({ req: req as never });
-    } catch { callbackBase = null; }
-    // An open link that cannot bring the PAN makes room for one that can.
-    const old = replace && callbackBase ? await liveDigilocker(plan.lead_id) : null;
-    if (old) await db.update(digilockerTransactions).set({ status: "expired", expires_at: new Date(), updated_at: new Date() }).where(eq(digilockerTransactions.id, old.id));
-    const r = await runAutoVerification(plan.lead_id, { callbackBase });
-    if (old && !r.digilocker?.url) await db.update(digilockerTransactions).set({ status: old.status, expires_at: old.expires_at, updated_at: new Date() }).where(eq(digilockerTransactions.id, old.id));
+    if (!current.can_new_link) return fail(current.aadhaar_verified ? "Aadhaar is already verified." : "This file needs no new Aadhaar link.", 409, "no_link_needed");
+    const open = await liveDigilocker(plan.lead_id);
+    const blocked = newLinkBlocked(await linksSent(plan.lead_id), open, new Date());
+    if (blocked) return fail(blocked, 429, "too_soon");
+    const r = await runAutoVerification(plan.lead_id, { callbackBase, newLink: true });
     const aadhaarSkip = r.skipped.find((s) => s.type === "aadhaar");
     if (!r.digilocker?.url && aadhaarSkip) return fail(`Could not create the link: ${aadhaarSkip.reason}`, 502, "link_failed");
     await logFileStep(plan.lead_id, "New Aadhaar link made for the customer", { id: user.id });
+    return ok(await view(plan, false));
+  }
+  if (body.action === "new_pan_link") {
+    const current = await view(plan, false);
+    if (!current.can_pan_link) return fail("This file needs no PAN link now.", 409, "no_link_needed");
+    if (!callbackBase) return fail("Could not create the link: no public address is set for this server.", 502, "link_failed");
+    const blocked = newLinkBlocked(await panLinksSent(plan.id), null, new Date());
+    if (blocked) return fail(blocked, 429, "too_soon");
+    const r = await sendPanLink(plan.lead_id, "primary", callbackBase);
+    if ("error" in r) return fail(r.error, r.status, "link_failed");
+    await tellAboutLink(plan.lead_id, { url: r.url, docs: "PAN", expiresAt: r.expiresAt, sms: r.sms === "delivered" });
+    await logFileStep(plan.lead_id, "New PAN link made for the customer", { id: user.id });
     return ok(await view(plan, false));
   }
   return fail("Unknown action", 400);

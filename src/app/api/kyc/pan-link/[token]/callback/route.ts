@@ -20,6 +20,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     if (outcome === "saved") {
       const who = link.applicant === "co_borrower" ? " (co-borrower)" : "";
       await recordSystemKycStepOnce(link.leadId, `PAN received from DigiLocker${who}`, `pan-link:${link.applicant}:${link.expiresAt.getTime()}`);
+      // Other/Self Finance: charge the check, move the file on, tell the dealer and iTarang.
+      if (link.applicant === "primary") {
+        const { afterPanLink } = await import("@/lib/other-finance/auto-verify");
+        void afterPanLink(link.leadId, `pan-link:${link.leadId}:${link.expiresAt.getTime()}`);
+      }
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
