@@ -11,6 +11,8 @@
 // A page button can open this tab with a dataset and filters pre-set:
 //   /admin/reports?section=downloads&dataset=visits&from=2026-09-01&person=<id>
 
+import { Circle, CircleCheck } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -111,6 +113,7 @@ export function DataDownloadsView() {
     const { sort: logSort, toggle: toggleLogSort, comparator: logComparator } = useUrlTableSort(LOG_SORT, { prefix: "log_" });
     const logRows = useMemo(() => sortRows(log.data?.downloads ?? [], logComparator), [log.data, logComparator]);
 
+    const phone = useAsmMobile();
     const set = (key: string, value: string) => setValues((prev) => ({ ...prev, [key]: value }));
     // ID 224: the date boxes show the dates the file will cover (this month to today).
     const pick = (id: string) => {
@@ -238,7 +241,20 @@ export function DataDownloadsView() {
 
     return (
         <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {phone && (
+                <div className="m-lst" role="radiogroup" aria-label="Data">
+                    {datasets.map((d) => (
+                        <button key={d.id} type="button" role="radio" aria-checked={d.id === datasetId} onClick={() => pick(d.id)}>
+                            <span className="tx">
+                                {d.label}
+                                <small>{d.description}</small>
+                            </span>
+                            {d.id === datasetId ? <CircleCheck className="h-6 w-6 shrink-0" /> : <Circle className="h-6 w-6 shrink-0 text-gray-400" />}
+                        </button>
+                    ))}
+                </div>
+            )}
+            <div className="m-hide grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
                 {datasets.map((d) => (
                     <button
                         key={d.id}
@@ -257,7 +273,7 @@ export function DataDownloadsView() {
 
             {dataset && (
                 <div className="rounded-xl border border-border bg-surface shadow-card">
-                    <div className="flex flex-wrap items-end gap-3 border-b border-border px-4 py-3">
+                    <div className="m-stack flex flex-wrap items-end gap-3 border-b border-border px-4 py-3">
                         {dataset.dateFields.length > 0 && (
                             <>
                                 {dataset.dateFields.length > 1 && (
@@ -399,7 +415,7 @@ export function DataDownloadsView() {
                         )}
                         {notice && <p className="text-sm text-emerald-700">{notice}</p>}
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="m-stack flex flex-wrap items-center gap-2">
                             {canBackground ? (
                                 <>
                                     <Button type="button" size="sm" disabled={!!busy || needsReason} onClick={() => download("xlsx", true)}>

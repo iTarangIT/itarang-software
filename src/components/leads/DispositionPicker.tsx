@@ -20,6 +20,7 @@
 // Lives under components/leads/ rather than in either route group because it is
 // consumed from both (dashboard)/leads and (dashboard)/inside-sales.
 
+import { TapSelect } from "@/components/asm-mobile/fields";
 import {
     CONNECTED_DISPOSITIONS,
     CONNECT_STATUS,
@@ -85,7 +86,7 @@ export function DispositionPicker({
 
     return (
         <div className={`grid grid-cols-2 gap-3 md:grid-cols-4 ${className}`}>
-            <select
+            <TapSelect
                 id={`${idPrefix}-connect-status`}
                 aria-label="Call outcome"
                 disabled={disabled}
@@ -101,12 +102,12 @@ export function DispositionPicker({
                         {CONNECT_STATUS_LABEL[s]}
                     </option>
                 ))}
-            </select>
+            </TapSelect>
 
             {/* Hidden, not disabled, when the call did not connect: the sheet
                 gives those reasons no bucket at all. */}
             {showBucket && (
-                <select
+                <TapSelect
                     id={`${idPrefix}-bucket`}
                     aria-label="Disposition bucket"
                     disabled={disabled}
@@ -120,10 +121,10 @@ export function DispositionPicker({
                             {b}
                         </option>
                     ))}
-                </select>
+                </TapSelect>
             )}
 
-            <select
+            <TapSelect
                 id={`${idPrefix}-disposition`}
                 aria-label="Disposition"
                 disabled={disabled}
@@ -172,7 +173,7 @@ export function DispositionPicker({
                         ))}
                     </optgroup>
                 )}
-            </select>
+            </TapSelect>
         </div>
     );
 }

@@ -12,6 +12,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { ORDER_CLAIM_WINDOW_DAYS } from "@/lib/dealers/accountHealthRules";
 import type { DealerHealthRow } from "@/lib/dealers/accountHealth";
 import type { OrderClaimRow } from "@/lib/accounts/orderClaims";
@@ -220,6 +221,7 @@ export function OrderClaimsList({
     mine?: boolean;
     title?: string;
 }) {
+    const phone = useAsmMobile();
     const { data, isLoading, error } = useQuery<{ rows: OrderClaimRow[]; available: boolean }>({
         queryKey: ["order-claims", "unconfirmed", mine],
         queryFn: async () => {
@@ -241,6 +243,31 @@ export function OrderClaimsList({
     if (error) return <p className="text-sm text-rose-600">{(error as Error).message}</p>;
     if (!data?.available) return null;
     const rows = data.rows;
+    if (phone) {
+        if (rows.length === 0) return null;
+        return (
+            <section className="grid gap-3">
+                <h2 className="text-base font-semibold text-ink">
+                    {title} · {rows.length}
+                </h2>
+                {rows.map((c) => (
+                    <article key={c.id} className="m-k">
+                        <span className="m-nm">{c.dealer}</span>
+                        <span className="m-mu block">
+                            Order placed {dmy(c.order_date)}
+                            {c.po_number ? ` · PO ${c.po_number}` : ""}
+                            {c.claimed_by_name ? ` · by ${c.claimed_by_name}` : ""}
+                        </span>
+                        {c.note ? <span className="m-mu block">{c.note}</span> : null}
+                        <span className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                            <span className="m-late">{c.days_overdue} days overdue</span>
+                            {canWithdraw ? <WithdrawButton claimId={c.id} /> : null}
+                        </span>
+                    </article>
+                ))}
+            </section>
+        );
+    }
     return (
         <div className="rounded-xl border border-border bg-surface shadow-card">
             <div className="px-4 py-3">

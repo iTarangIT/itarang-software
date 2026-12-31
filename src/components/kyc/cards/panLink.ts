@@ -1,4 +1,4 @@
-import { panLinkLive, panLinkOf } from "@/lib/kyc/pan-link-rules";
+import { panLinkLive, panLinkOf, panLinkOpen } from "@/lib/kyc/pan-link-rules";
 
 /**
  * What the PAN card says about DigiLocker (30 Dec 2026). The PAN comes on its own
@@ -12,13 +12,13 @@ export function panLinkState(
   link: { status: string; expiresAt?: string | null } | null | undefined,
   /** The link asked for the PAN too (true), was refused for it (false), or is an older one (undefined). */
   withPan: unknown,
-  pan: { status: string; provider?: string | null; failedReason?: string | null; apiRequest?: unknown } | null | undefined,
+  pan: { status: string; provider?: string | null; failedReason?: string | null; adminAction?: string | null; apiRequest?: unknown; apiResponse?: unknown } | null | undefined,
   now: Date,
 ): PanLink {
   const viaDigilocker = pan?.provider === "decentro_digilocker";
   if (pan?.status === "in_progress") return "reading";
   if (viaDigilocker && pan?.status === "success") return "from_digilocker";
-  const own = pan?.status === "success" ? null : panLinkOf(pan?.apiRequest);
+  const own = panLinkOpen(pan) ? panLinkOf(pan?.apiRequest) : null;
   if (panLinkLive(own, now)) return "own_waiting";
   const live = !!link && LIVE.includes(link.status) && (!link.expiresAt || new Date(link.expiresAt) > now);
   if (live && pan?.status !== "success") return withPan === true ? "waiting" : withPan === false ? "refused" : "aadhaar_only";

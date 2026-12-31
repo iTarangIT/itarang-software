@@ -3,7 +3,9 @@
 import { isOpen, type LeadStatus, type LostReason } from "@/lib/lifecycle/transitions";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, AlertTriangle } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { BackToPrevious } from "@/components/layout/BackToPrevious";
 import { roleHome } from "@/lib/nav/backTarget";
 import { hasApprovedQuote, type LeadDetailBundle, type LeadDetailCommercials } from "@/lib/inside-sales/types";
@@ -19,6 +21,7 @@ import { ReassignLeadModal, type TeamTarget } from "@/app/(dashboard)/inside-sal
 import { EscalateModal } from "@/app/(dashboard)/inside-sales/_components/modals/EscalateModal";
 import { LogVisitModal } from "@/app/(dashboard)/asm/_components/modals/LogVisitModal";
 import { AsmLeadActionBar } from "./AsmLeadActionBar";
+import { AsmLeadMobile } from "./AsmLeadMobile";
 import { useVisitNotNeeded } from "./useVisitNotNeeded";
 import { LeadNextStepBox } from "@/app/(dashboard)/inside-sales/lead/[id]/_components/LeadNextStepBox";
 import type { VisitNextAction } from "@/lib/asm/types";
@@ -45,6 +48,8 @@ type Props = {
 const REASSIGN_ROLES = ["inside_sales_rep", "asm", "admin", "partner", "sales_head"];
 
 export function AsmLeadDetailView({ leadId, viewerId, viewerRole }: Props) {
+    const phone = useAsmMobile();
+    const router = useRouter();
     const qc = useQueryClient();
     const [activeModal, setActiveModal] = useState<ActiveModal>(null);
     // ID 216: "Revise" on a rejected quote opens Update Commercials prefilled
@@ -133,6 +138,16 @@ export function AsmLeadDetailView({ leadId, viewerId, viewerRole }: Props) {
         [],
     );
 
+    // The phone's cards and quick actions link here with ?do=visit|touchpoint|commercials.
+    // Only the owner has these actions.
+    const asked = useSearchParams().get("do");
+    const loadedOwner = query.data?.data ? query.data.data.lead.current_owner_id : undefined;
+    useEffect(() => {
+        if (!asked || loadedOwner === undefined) return;
+        if (loadedOwner === viewerId && (asked === "visit" || asked === "touchpoint" || asked === "commercials")) setActiveModal(asked);
+        router.replace(window.location.pathname, { scroll: false });
+    }, [asked, loadedOwner, viewerId, router]);
+
     if (query.isLoading) {
         return (
             <div className="px-6 py-10 flex items-center justify-center text-gray-500">
@@ -164,94 +179,48 @@ export function AsmLeadDetailView({ leadId, viewerId, viewerRole }: Props) {
     const isOwner = lead.current_owner_id === viewerId;
     const updatedAt = lead.updated_at;
 
-    return (
-        <div className="flex flex-col h-[calc(100vh-68px)] overflow-y-auto bg-gray-50">
-            <LeadDetailHeader
-                bundle={bundle}
-                viewerId={viewerId}
-                viewerRole={viewerRole}
-                // ID 232: Back → the page this lead was opened from; else own home queue.
-                backHref={roleHome(viewerRole)}
-                onUpdated={invalidate}
-                statusModalActions={["mark_converted", "mark_lost"]}
-                onStatusModal={(a) => {
-                    if (a !== "transfer_asm") setActiveModal(a);
-                }}
-            />
-
-            {/* ID 246: what to do now, by stage — the same actions as the bar below. */}
-            <LeadNextStepBox
-                bundle={bundle}
-                view="asm"
-                isOwner={isOwner}
-                viewerRole={viewerRole}
-                onAction={setActiveModal}
-                onChanged={onActionSuccess}
-                onVisitNotNeeded={visitNotNeeded}
-                savingNotNeeded={savingNotNeeded}
-            />
-
-            {staleInfo && (
-                <div className="px-6 pt-3">
-                    <ConcurrencyBanner
-                        onRefresh={() => {
-                            setStaleInfo(null);
-                            invalidate();
-                        }}
-                        currentOwnerName={staleInfo.currentOwnerName ?? lead.current_owner_name}
-                        currentUpdatedAt={staleInfo.currentUpdatedAt ?? updatedAt}
-                    />
-                </div>
-            )}
-
-            {/* ID 246: the page scrolls as one; each pane keeps its own scroll at
-                about a screen's height, and the action bar stays at the bottom. */}
-            <div className="shrink-0 grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-3 px-4 sm:px-6 py-3 auto-rows-[minmax(520px,calc(100vh-150px))]">
-                {/* leadId now reaches the pane, which it did not before — the
-                    Export-to-Excel href in Touchpoint History was being built
-                    against `undefined` on this view. */}
-                <div className="grid min-h-0 overflow-hidden rounded-xl border border-gray-200 bg-white">
-                    <LeadActivityPanes
-                        leadId={leadId}
-                        bundle={bundle}
-                        canExportHistory={canExportLeadHistory({
-                            role: viewerRole,
-                            userId: viewerId,
-                            currentOwnerId: lead.current_owner_id,
-                        })}
-                    />
-                </div>
-                <div className="grid min-h-0 overflow-hidden rounded-xl border border-gray-200">
-                    <LeadDetailRightPane
-                        bundle={bundle}
-                        viewerId={viewerId}
-                        viewerRole={viewerRole}
-                        focusQuoteId={focusQuoteId}
-                        onReviseQuote={
-                            isOwner
-                                ? (c) => {
-                                      setReviseFrom(c);
-                                      setActiveModal("commercials");
-                                  }
-                                : undefined
-                        }
-                        onUpdateQuote={isOwner ? () => setActiveModal("commercials") : undefined}
-                    />
-                </div>
-            </div>
-
-            <AsmLeadActionBar
-                bundle={bundle}
-                isOwner={isOwner}
-                viewerRole={viewerRole}
-                onAction={setActiveModal}
-                onChanged={onActionSuccess}
-                onVisitNotNeeded={visitNotNeeded}
-                savingNotNeeded={savingNotNeeded}
-                canTeamReassign={!isOwner && canTeamReassign}
-                canOwnerReassign={isOwner && canOwnerReassign}
-            />
-
+    const nextStep = (
+        <LeadNextStepBox
+            bundle={bundle}
+            view="asm"
+            isOwner={isOwner}
+            viewerRole={viewerRole}
+            onAction={setActiveModal}
+            onChanged={onActionSuccess}
+            onVisitNotNeeded={visitNotNeeded}
+            savingNotNeeded={savingNotNeeded}
+        />
+    );
+    const activity = (
+        <LeadActivityPanes
+            leadId={leadId}
+            bundle={bundle}
+            canExportHistory={canExportLeadHistory({
+                role: viewerRole,
+                userId: viewerId,
+                currentOwnerId: lead.current_owner_id,
+            })}
+        />
+    );
+    const details = (
+        <LeadDetailRightPane
+            bundle={bundle}
+            viewerId={viewerId}
+            viewerRole={viewerRole}
+            focusQuoteId={focusQuoteId}
+            onReviseQuote={
+                isOwner
+                    ? (c) => {
+                          setReviseFrom(c);
+                          setActiveModal("commercials");
+                      }
+                    : undefined
+            }
+            onUpdateQuote={isOwner ? () => setActiveModal("commercials") : undefined}
+        />
+    );
+    const dialogs = (
+        <>
             <LogVisitModal
                 open={activeModal === "visit"}
                 onClose={() => setActiveModal(null)}
@@ -328,6 +297,103 @@ export function AsmLeadDetailView({ leadId, viewerId, viewerRole }: Props) {
                 viewerRole={viewerRole}
                 onSuccess={onActionSuccess}
             />
+        </>
+    );
+
+    if (phone) {
+        return (
+            <div>
+                <AsmLeadMobile
+                    bundle={bundle}
+                    viewerRole={viewerRole}
+                    isOwner={isOwner}
+                    canTeamReassign={!isOwner && canTeamReassign}
+                    canOwnerReassign={isOwner && canOwnerReassign}
+                    onAction={setActiveModal}
+                    onChanged={onActionSuccess}
+                    onVisitNotNeeded={visitNotNeeded}
+                    savingNotNeeded={savingNotNeeded}
+                    nextStep={
+                        <>
+                            {staleInfo && (
+                                <ConcurrencyBanner
+                                    onRefresh={() => {
+                                        setStaleInfo(null);
+                                        invalidate();
+                                    }}
+                                    currentOwnerName={staleInfo.currentOwnerName ?? lead.current_owner_name}
+                                    currentUpdatedAt={staleInfo.currentUpdatedAt ?? updatedAt}
+                                />
+                            )}
+                            {nextStep}
+                        </>
+                    }
+                    activity={activity}
+                    details={<div className="m-embed">{details}</div>}
+                />
+                {dialogs}
+            </div>
+        );
+    }
+
+    return (
+        <div className="flex flex-col h-[calc(100vh-68px)] overflow-y-auto bg-gray-50">
+            <LeadDetailHeader
+                bundle={bundle}
+                viewerId={viewerId}
+                viewerRole={viewerRole}
+                // ID 232: Back → the page this lead was opened from; else own home queue.
+                backHref={roleHome(viewerRole)}
+                onUpdated={invalidate}
+                statusModalActions={["mark_converted", "mark_lost"]}
+                onStatusModal={(a) => {
+                    if (a !== "transfer_asm") setActiveModal(a);
+                }}
+            />
+
+            {/* ID 246: what to do now, by stage — the same actions as the bar below. */}
+            {nextStep}
+
+            {staleInfo && (
+                <div className="px-6 pt-3">
+                    <ConcurrencyBanner
+                        onRefresh={() => {
+                            setStaleInfo(null);
+                            invalidate();
+                        }}
+                        currentOwnerName={staleInfo.currentOwnerName ?? lead.current_owner_name}
+                        currentUpdatedAt={staleInfo.currentUpdatedAt ?? updatedAt}
+                    />
+                </div>
+            )}
+
+            {/* ID 246: the page scrolls as one; each pane keeps its own scroll at
+                about a screen's height, and the action bar stays at the bottom. */}
+            <div className="shrink-0 grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-3 px-4 sm:px-6 py-3 auto-rows-[minmax(520px,calc(100vh-150px))]">
+                {/* leadId now reaches the pane, which it did not before — the
+                    Export-to-Excel href in Touchpoint History was being built
+                    against `undefined` on this view. */}
+                <div className="grid min-h-0 overflow-hidden rounded-xl border border-gray-200 bg-white">
+                    {activity}
+                </div>
+                <div className="grid min-h-0 overflow-hidden rounded-xl border border-gray-200">
+                    {details}
+                </div>
+            </div>
+
+            <AsmLeadActionBar
+                bundle={bundle}
+                isOwner={isOwner}
+                viewerRole={viewerRole}
+                onAction={setActiveModal}
+                onChanged={onActionSuccess}
+                onVisitNotNeeded={visitNotNeeded}
+                savingNotNeeded={savingNotNeeded}
+                canTeamReassign={!isOwner && canTeamReassign}
+                canOwnerReassign={isOwner && canOwnerReassign}
+            />
+
+            {dialogs}
         </div>
     );
 }

@@ -69,7 +69,7 @@ function dayLabel(d: string | null | undefined, withWeekday = true): string {
 }
 
 /** "3 days ago", "today", "4 months ago". */
-function ago(iso: string | null | undefined): string {
+export function ago(iso: string | null | undefined): string {
     if (!iso) return "";
     const ms = Date.now() - new Date(iso).getTime();
     if (Number.isNaN(ms)) return "";

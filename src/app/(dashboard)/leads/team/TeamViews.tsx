@@ -14,6 +14,10 @@ import { LEAD_SEGMENTS, storedSegments } from "@/lib/leads/segments";
 import { LEAD_STATUS_LABEL, LEAD_STATUS_OPTIONS } from "@/lib/leads/queueFilters";
 import { VISIT_KIND_LABELS, VISIT_KINDS, addDays, istToday, type VisitKind } from "@/lib/team/teamFilters";
 import type { TeamLeadRow, TeamVisitRow } from "@/lib/team/teamLeads";
+import { TapSelect } from "@/components/asm-mobile/fields";
+import { Chip, DateBlock, Seg } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { BizChips, TeamCards, TeamFilterRow, TeamPagesRow } from "./TeamMobile";
 
 type Person = { id: string; name: string };
 
@@ -84,18 +88,18 @@ function CommonFilters({ q, people }: { q: QueryState; people: Person[] }) {
         <>
             <label className="text-xs text-gray-600">
                 <span className="block">Team member</span>
-                <select className={selectCls} value={q.get("member")} onChange={(e) => q.set({ member: e.target.value })}>
+                <TapSelect className={selectCls} value={q.get("member")} onChange={(e) => q.set({ member: e.target.value })}>
                     <option value="">Everyone</option>
                     {people.map((p) => (
                         <option key={p.id} value={p.id}>
                             {p.name}
                         </option>
                     ))}
-                </select>
+                </TapSelect>
             </label>
             <label className="text-xs text-gray-600">
                 <span className="block">Type of business</span>
-                <select
+                <TapSelect
                     className={selectCls}
                     value={q.get("business_type")}
                     onChange={(e) => q.set({ business_type: e.target.value })}
@@ -107,18 +111,18 @@ function CommonFilters({ q, people }: { q: QueryState; people: Person[] }) {
                         </option>
                     ))}
                     <option value={BUSINESS_TYPE_UNSET}>Not set</option>
-                </select>
+                </TapSelect>
             </label>
             <label className="text-xs text-gray-600">
                 <span className="block">Segment</span>
-                <select className={selectCls} value={q.get("segment")} onChange={(e) => q.set({ segment: e.target.value })}>
+                <TapSelect className={selectCls} value={q.get("segment")} onChange={(e) => q.set({ segment: e.target.value })}>
                     <option value="">All</option>
                     {LEAD_SEGMENTS.map((s) => (
                         <option key={s} value={s}>
                             {s}
                         </option>
                     ))}
-                </select>
+                </TapSelect>
             </label>
             <label className="text-xs text-gray-600">
                 <span className="block">City</span>
@@ -207,26 +211,26 @@ function BizChip({ v, segments }: { v: string | null; segments?: unknown }) {
 
 export function TeamLeadsView({ leadBase }: { leadBase: string }) {
     const q = useQueryState();
+    const phone = useAsmMobile();
     const [search, setSearch] = useState(q.get("q"));
     const query = q.sp.toString();
     const { data, error, loading } = useTeamFetch<{ rows: TeamLeadRow[]; truncated: boolean; people: Person[] }>(
         `/api/team/leads?${query}`,
     );
     const rows = data?.rows ?? [];
-    return (
-        <div className="space-y-4">
-            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3">
+    const fields = (
+        <>
                 <CommonFilters q={q} people={data?.people ?? []} />
                 <label className="text-xs text-gray-600">
                     <span className="block">Status</span>
-                    <select className={selectCls} value={q.get("status")} onChange={(e) => q.set({ status: e.target.value })}>
+                    <TapSelect className={selectCls} value={q.get("status")} onChange={(e) => q.set({ status: e.target.value })}>
                         <option value="">All</option>
                         {LEAD_STATUS_OPTIONS.map((o) => (
                             <option key={o.value} value={o.value}>
                                 {o.label}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </label>
                 <DateRange q={q} from={q.get("from")} to={q.get("to")} label="Latest action between" />
                 <label className="text-xs text-gray-600">
@@ -242,6 +246,43 @@ export function TeamLeadsView({ leadBase }: { leadBase: string }) {
                         onBlur={() => q.set({ q: search.trim() })}
                     />
                 </label>
+        </>
+    );
+    if (phone) {
+        const keys = ["member", "business_type", "segment", "city", "status", "from", "to", "q"];
+        return (
+            <div className="grid gap-3.5">
+                <TeamFilterRow active={keys.filter((k) => q.get(k)).length} onClear={() => q.set(Object.fromEntries(keys.map((k) => [k, ""])))} csvHref={`/api/team/leads?${query ? `${query}&` : ""}format=csv`}>
+                    {fields}
+                </TeamFilterRow>
+                <TeamCards loading={loading} error={error} count={rows.length} truncated={data?.truncated} empty="No leads match these filters.">
+                    {rows.map((r) => (
+                        <Link key={r.id} href={`${leadBase}${r.id}`} className="m-k">
+                            <span className="flex items-start justify-between gap-2">
+                                <span className="m-nm">{r.name}</span>
+                                <Chip tone={r.interest_level === "hot" ? "rose" : r.interest_level === "warm" ? "amber" : "sky"}>{(LEAD_STATUS_LABEL as Record<string, string>)[r.lead_status ?? ""] ?? words(r.lead_status)}</Chip>
+                            </span>
+                            <span className="m-mu block">{[r.owner_name ?? "No owner", r.city, r.interest_level].filter(Boolean).join(" · ")}</span>
+                            <span className="m-cs mt-2">
+                                <BizChips type={r.business_type} segments={r.segments} />
+                            </span>
+                            {r.last_comment ? <span className="mt-2 line-clamp-3 whitespace-pre-wrap">“{r.last_comment}”</span> : null}
+                            <span className="m-mu mt-2 block">
+                                Last action: {words(r.last_action_type)}
+                                {r.last_action_at ? `, ${when(r.last_action_at)}` : ""}
+                                {r.last_action_by ? ` by ${r.last_action_by}` : ""}
+                            </span>
+                            {r.next_follow_up_at ? <span className="m-mu block">Next follow-up {when(r.next_follow_up_at)}</span> : null}
+                        </Link>
+                    ))}
+                </TeamCards>
+            </div>
+        );
+    }
+    return (
+        <div className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3">
+                {fields}
                 <div className="ml-auto">
                     <DownloadLink href={`/api/team/leads?${query ? `${query}&` : ""}format=csv`} />
                 </div>
@@ -318,6 +359,7 @@ export function TeamLeadsView({ leadBase }: { leadBase: string }) {
 
 export function TeamVisitsView({ leadBase }: { leadBase: string }) {
     const q = useQueryState();
+    const phone = useAsmMobile();
     const kind: VisitKind = q.get("kind") === "completed" ? "completed" : "scheduled";
     const today = useMemo(() => istToday(), []);
     const to = q.get("to") || today;
@@ -331,6 +373,46 @@ export function TeamVisitsView({ leadBase }: { leadBase: string }) {
         `/api/team/visits?${query}`,
     );
     const rows = data?.rows ?? [];
+    const fields = (
+        <>
+                <DateRange q={q} from={from} to={to} label={kind === "completed" ? "Visited between" : "Scheduled for between"} />
+                <CommonFilters q={q} people={data?.people ?? []} />
+        </>
+    );
+    if (phone) {
+        const keys = ["member", "business_type", "segment", "city", "from", "to"];
+        return (
+            <div className="grid gap-3.5">
+                <Seg label="Visits" value={kind} options={VISIT_KINDS.map((k) => [k, VISIT_KIND_LABELS[k]] as const)} onChange={(k) => q.set({ kind: k })} />
+                <TeamFilterRow active={keys.filter((k) => q.get(k)).length} onClear={() => q.set(Object.fromEntries(keys.map((k) => [k, ""])))} csvHref={`/api/team/visits?${query}&format=csv`}>
+                    {fields}
+                </TeamFilterRow>
+                <TeamCards loading={loading} error={error} count={rows.length} truncated={data?.truncated} empty={`No ${kind} visits in this range.`}>
+                    {rows.map((r) => {
+                        const done = kind === "completed";
+                        const missed = !done && r.visit_status !== "visited" && !!r.scheduled_date && r.scheduled_date.slice(0, 10) < today;
+                        return (
+                            <Link key={r.visit_id} href={`${leadBase}${r.lead_id}`} className="m-k">
+                                <span className="m-lead">
+                                    <DateBlock iso={done ? r.actual_visit_date : r.scheduled_date} tone={done || r.visit_status === "visited" ? "ok" : missed ? "late" : undefined} />
+                                    <span>
+                                        <span className="m-nm block">{r.lead_name}</span>
+                                        <span className="m-mu block">{[r.rep_name, r.city].filter(Boolean).join(" · ")}</span>
+                                        <span className="m-cs mt-1.5">
+                                            <Chip tone={done ? "em" : missed ? "rose" : "sky"}>{done ? words(r.visit_outcome) : r.visit_status === "visited" ? `done ${dayLabel(r.actual_visit_date)}` : words(r.visit_status)}</Chip>
+                                            {done && r.verified ? <Chip tone="em">Photo + location</Chip> : null}
+                                        </span>
+                                    </span>
+                                </span>
+                                {r.visit_remarks ? <span className="mt-2 line-clamp-3 whitespace-pre-wrap">“{r.visit_remarks}”</span> : null}
+                                {r.next_visit_date ? <span className="m-mu mt-1.5 block">Next visit {dayLabel(r.next_visit_date)}</span> : null}
+                            </Link>
+                        );
+                    })}
+                </TeamCards>
+            </div>
+        );
+    }
     return (
         <div className="space-y-4">
             <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
@@ -348,8 +430,7 @@ export function TeamVisitsView({ leadBase }: { leadBase: string }) {
                 ))}
             </div>
             <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3">
-                <DateRange q={q} from={from} to={to} label={kind === "completed" ? "Visited between" : "Scheduled for between"} />
-                <CommonFilters q={q} people={data?.people ?? []} />
+                {fields}
                 <div className="ml-auto">
                     <DownloadLink href={`/api/team/visits?${query}&format=csv`} />
                 </div>
@@ -416,6 +497,19 @@ export function TeamVisitsView({ leadBase }: { leadBase: string }) {
 
 /** The tabs at the top of the Team pages (PJP tracking added 5 Dec). */
 export function TeamTabs({ active }: { active: "leads" | "visits" | "pjp" | "pjp-summary" }) {
+    const phone = useAsmMobile();
+    if (phone) {
+        return (
+            <TeamPagesRow
+                pages={[
+                    { href: "/leads/team", label: "Leads", on: active === "leads" },
+                    { href: "/leads/team/visits", label: "Visits", on: active === "visits" },
+                    { href: "/leads/team/pjp/summary", label: "PJP", on: active === "pjp-summary" },
+                    { href: "/leads/team/pjp", label: "PJP changes", on: active === "pjp" },
+                ]}
+            />
+        );
+    }
     const tab = (href: string, label: string, on: boolean) => (
         <Link
             href={href}

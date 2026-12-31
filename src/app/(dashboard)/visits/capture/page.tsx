@@ -26,7 +26,7 @@ export default async function VisitCapturePage({
     const next = sp.next && /^\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(sp.next) && !sp.next.startsWith("//") ? sp.next : null;
     const shell = (body: React.ReactNode) => (
         <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
-            <h1 className="text-xl font-semibold text-gray-900">Log a visit</h1>
+            <h1 className="m-hide text-xl font-semibold text-gray-900">Log a visit</h1>
             {body}
         </div>
     );

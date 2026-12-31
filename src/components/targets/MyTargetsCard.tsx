@@ -20,7 +20,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { TargetProgressCells, fmtTargetPer, fmtTargetSum, progressHeaders } from "@/components/targets/TargetProgressCells";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { TargetProgressCells, fmtTarget, fmtTargetPer, fmtTargetSum, progressHeaders } from "@/components/targets/TargetProgressCells";
 import { CORRECTION_REMARK_MIN, displayTargetNote } from "@/lib/targets/rules";
 import type { TargetRow } from "@/lib/targets/service";
 
@@ -228,6 +229,56 @@ function TargetsTable({
     hideToDate?: boolean;
     onSaveActual?: (r: TargetRow, raw: string) => void;
 }) {
+    const phone = useAsmMobile();
+    if (phone) {
+        return (
+            <div className="border-t border-border px-4 pb-4 pt-3">
+                <h4 className="m-h3">{title}</h4>
+                {rows.map((r) => {
+                    const p = r.progress;
+                    const pct = p.pct_of_mtd;
+                    return (
+                        <div key={r.id} className="mt-4">
+                            <div className="flex justify-between gap-2">
+                                <b>
+                                    {r.metric_label}
+                                    {r.status === "pushed" ? " (new)" : r.status === "rejected" ? " (rejected)" : ""}
+                                </b>
+                                <span className="text-right">
+                                    {progress && p.actual != null ? <b>{fmtTarget(r.metric, p.actual, r.unit)}</b> : null}
+                                    <span className="m-mu">
+                                        {progress && p.actual != null ? " of " : ""}
+                                        {fmtTargetPer(r.metric, r.final_target, r.unit, r.kind)}
+                                    </span>
+                                </span>
+                            </div>
+                            {progress ? (
+                                <>
+                                    {pct != null ? (
+                                        <span className="m-pbar" aria-hidden>
+                                            <i style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: p.rag === "red" ? "#e11d48" : p.rag === "amber" ? "#d97706" : "#059669" }} />
+                                        </span>
+                                    ) : null}
+                                    <p className="m-mu">
+                                        {p.actual == null ? `Not measured${p.not_measured_reason ? `: ${p.not_measured_reason}` : ""}` : pct != null ? `${pct}% of ${hideToDate ? "target" : `target to date (${fmtTarget(r.metric, p.mtd_target, r.unit)})`}` : ""}
+                                        {p.required_per_day != null && r.kind !== "per_day" ? ` · ${fmtTarget(r.metric, p.required_per_day, r.unit)} a day still needed` : ""}
+                                    </p>
+                                    {r.is_custom && onSaveActual ? (
+                                        <label className="mt-2 block">
+                                            <span className="m-mu">Your progress</span>
+                                            <input key={`${r.id}:${p.actual}`} type="number" min={0} defaultValue={p.actual ?? ""} placeholder="Enter your progress" onBlur={(e) => onSaveActual(r, e.target.value)} />
+                                        </label>
+                                    ) : null}
+                                </>
+                            ) : null}
+                            <p className="m-mu">{fmtTargetSum(r.metric, r.ceo_target, r.stretch, r.unit, r.set_by)}</p>
+                            {r.stretch_note ? <p className="m-mu">“{displayTargetNote(r.stretch_note)}”</p> : null}
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    }
     return (
         <div className="overflow-x-auto border-t border-border">
             <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{title}</p>

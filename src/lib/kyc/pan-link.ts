@@ -1,18 +1,18 @@
 /** PAN through its own DigiLocker link: send it, start the session, take the answer. Rules: ./pan-link-rules.ts */
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { coBorrowers, kycVerificationMetadata, kycVerifications, leads, personalDetails } from "@/lib/db/schema";
 import { buildDigilockerSmsMessage, uistreamPanSession } from "@/lib/decentro";
 import { sendKycSms } from "@/lib/sms";
-import { MAX_PAN_LINK_OPENS, PAN_LINK_HOURS, panLinkOf, readPanCallback, type PanLinkRecord } from "./pan-link-rules";
+import { MAX_PAN_LINK_OPENS, PAN_LINK_HOURS, panLinkAllowed, panLinkOf, panLinkOpen, readPanCallback, type PanLinkRecord } from "./pan-link-rules";
 import { mintPanLinkToken, type PanLinkApplicant, type PanLinkToken } from "./pan-link-token";
 
 type Problem = { error: string; status: number };
 
 async function panRow(leadId: string, applicant: PanLinkApplicant) {
   const [r] = await db
-    .select({ id: kycVerifications.id, status: kycVerifications.status, admin_action: kycVerifications.admin_action, api_request: kycVerifications.api_request })
+    .select({ id: kycVerifications.id, status: kycVerifications.status, admin_action: kycVerifications.admin_action, api_request: kycVerifications.api_request, api_response: kycVerifications.api_response })
     .from(kycVerifications)
     .where(and(eq(kycVerifications.lead_id, leadId), eq(kycVerifications.verification_type, "pan"), eq(kycVerifications.applicant, applicant)))
     .orderBy(desc(kycVerifications.created_at))
@@ -39,7 +39,7 @@ async function saveLink(leadId: string, applicant: PanLinkApplicant, link: PanLi
     await db
       .update(kycVerifications)
       .set({ api_request: { ...((row.api_request as Record<string, unknown> | null) ?? {}), pan_link: link } })
-      .where(and(eq(kycVerifications.id, row.id), sql`${kycVerifications.status} IS DISTINCT FROM 'success'`));
+      .where(and(eq(kycVerifications.id, row.id), or(sql`${kycVerifications.status} IS DISTINCT FROM 'success'`, isNotNull(kycVerifications.admin_action))));
     return;
   }
   const now = new Date();
@@ -60,19 +60,21 @@ async function saveLink(leadId: string, applicant: PanLinkApplicant, link: PanLi
     .onConflictDoNothing({ target: kycVerifications.id });
 }
 
-const settled = (row: { status: string | null; admin_action: string | null } | null) => row?.status === "success" || !!row?.admin_action;
+type PanRow = Awaited<ReturnType<typeof panRow>>;
+const check = (row: PanRow) => row && { status: row.status, adminAction: row.admin_action, apiRequest: row.api_request, apiResponse: row.api_response };
+const settled = (row: PanRow) => !panLinkOpen(check(row));
 
 /** Send the customer (or co-borrower) a link for the PAN alone. */
 export async function sendPanLink(leadId: string, applicant: PanLinkApplicant, origin: string): Promise<{ url: string; sms: PanLinkRecord["sms"] } | Problem> {
   const [who, row] = await Promise.all([person(leadId, applicant), panRow(leadId, applicant)]);
   if (!who) return { error: applicant === "primary" ? "Lead not found" : "Co-borrower not found", status: 404 };
-  if (settled(row)) return { error: "The PAN check on this file is already decided.", status: 409 };
+  if (!panLinkAllowed(check(row))) return { error: "The PAN details are already on this file.", status: 409 };
   if (!who.phone) return { error: "A phone number is needed to send the link.", status: 400 };
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + PAN_LINK_HOURS * 60 * 60_000);
   const url = `${origin}/kyc/pan/${mintPanLinkToken("open", { leadId, applicant, expiresAt })}`;
-  const link: PanLinkRecord = { url, expires_at: expiresAt.toISOString(), sent_at: now.toISOString() };
+  const link: PanLinkRecord = { url, expires_at: expiresAt.toISOString(), sent_at: now.toISOString(), ...(row?.admin_action ? { after_decision: true } : {}) };
   await saveLink(leadId, applicant, link);
   const res = await sendKycSms({
     mobile_number: who.phone,
@@ -155,5 +157,7 @@ export async function receivePanCallback(t: PanLinkToken, body: unknown): Promis
       ? await (await import("./pan-verification")).executePanVerification(t.leadId, input)
       : await (await import("./coborrower-verification")).executeCoBorrowerPanVerification(t.leadId, input);
   if ("error" in result) throw new Error(`PAN from DigiLocker not saved: ${String(result.error)}`);
+  // The PAN's details are new; the reviewer's decision is still theirs to change.
+  if (row?.admin_action) await db.update(kycVerifications).set({ status: row.status }).where(and(eq(kycVerifications.id, row.id), eq(kycVerifications.admin_action, row.admin_action)));
   return "saved";
 }

@@ -31,7 +31,7 @@ export default async function PjpPage({ searchParams }: { searchParams: Promise<
     const viewing = people.find((p) => p.id === ownerId);
     return (
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-4 max-w-[1600px]">
-            <header className="flex items-start justify-between gap-4">
+            <header className="m-hide flex items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">PJP · week plan</h1>
                     <p className="mt-1 text-sm text-gray-600">

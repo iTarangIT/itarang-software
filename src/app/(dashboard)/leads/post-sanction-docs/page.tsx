@@ -19,7 +19,7 @@ export default async function PostSanctionDocsPage({
   const { lead } = await searchParams;
   return (
     <div className="px-4 sm:px-6 md:px-8 py-6 space-y-5 max-w-[1100px]">
-      <header>
+      <header className="m-hide">
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Post-sanction documents</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Sanctioned files: upload the battery installation photos and the invoice.{" "}

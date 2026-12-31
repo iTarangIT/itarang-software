@@ -14,6 +14,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { QuickDates, TapSelect } from "@/components/asm-mobile/fields";
+import { MFooter, MTop } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { Label } from "@/components/ui/label";
 import { useVisitForm, VisitFields, type VisitLeadState } from "@/app/(dashboard)/asm/_components/VisitFields";
 import { VerifiedVisitCapture, type CapturedVisit } from "@/components/visits/VerifiedVisitCapture";
@@ -25,6 +28,22 @@ import {
     dealerVisitProblem,
     type DealerVisitOutcome,
 } from "@/lib/visits/dealerVisitOutcomes";
+
+/** On the phone: the dealer's name in the top bar, and Save under the thumb. */
+function PhoneFrame({ name, backHref, saving, disabled, onSave, children }: { name: string; backHref: string; saving: boolean; disabled?: boolean; onSave: () => void; children: React.ReactNode }) {
+    return (
+        <div className="m-form">
+            <MTop title="Log visit" sub={`${name} · today`} back={backHref} />
+            <div className="space-y-5">{children}</div>
+            <MFooter>
+                <button type="button" className="m-b pr fw" disabled={disabled || saving} onClick={onSave}>
+                    {saving && <Loader2 className="animate-spin" />}
+                    Save visit
+                </button>
+            </MFooter>
+        </div>
+    );
+}
 
 export function LeadVisitCapture({
     leadId,
@@ -39,6 +58,18 @@ export function LeadVisitCapture({
 }) {
     const router = useRouter();
     const form = useVisitForm(true, lead);
+    const phone = useAsmMobile();
+    const saveVisit = async () => {
+        const ok = await form.submit(leadId);
+        if (ok) router.push(backHref);
+    };
+    if (phone) {
+        return (
+            <PhoneFrame name={name} backHref={backHref} saving={form.submitting} onSave={() => void saveVisit()}>
+                <VisitFields form={form} leadId={leadId} />
+            </PhoneFrame>
+        );
+    }
     return (
         <div className="space-y-4">
             <p className="text-sm text-gray-600">
@@ -52,10 +83,7 @@ export function LeadVisitCapture({
                 <Button
                     type="button"
                     disabled={form.submitting}
-                    onClick={async () => {
-                        const ok = await form.submit(leadId);
-                        if (ok) router.push(backHref);
-                    }}
+                    onClick={saveVisit}
                 >
                     {form.submitting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                     Save visit
@@ -87,6 +115,7 @@ export function AccountVisitCapture({
     todayIst?: string;
 }) {
     const router = useRouter();
+    const phone = useAsmMobile();
     const [capture, setCapture] = useState<CapturedVisit | null>(null);
     const [outcome, setOutcome] = useState<VisitOutcome>("productive");
     const [dealerOutcome, setDealerOutcome] = useState<DealerVisitOutcome | "">("");
@@ -140,11 +169,8 @@ export function AccountVisitCapture({
 
     const amountMatters = dealerOutcome !== "" && AMOUNT_OUTCOMES.includes(dealerOutcome);
 
-    return (
-        <div className="space-y-4">
-            <p className="text-sm text-gray-600">
-                Visit to <span className="font-medium text-gray-900">{name}</span> — today
-            </p>
+    const fields = (
+        <>
             <div className="rounded-md border border-gray-200 p-3">
                 <Label>
                     Shop photo and live location <span className="text-rose-600">*</span>
@@ -186,7 +212,7 @@ export function AccountVisitCapture({
             ) : (
                 <div>
                     <Label>Outcome</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                         value={outcome}
                         onChange={(e) => setOutcome(e.target.value as VisitOutcome)}
@@ -196,7 +222,7 @@ export function AccountVisitCapture({
                                 {VISIT_OUTCOME_LABELS[o]}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
             )}
 
@@ -230,6 +256,7 @@ export function AccountVisitCapture({
                         <Label>
                             Next visit date {!noFollowUp && <span className="text-rose-600">*</span>}
                         </Label>
+                        {!noFollowUp && <QuickDates value={nextDate} onPick={setNextDate} />}
                         <input
                             type="date"
                             className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm disabled:bg-gray-50"
@@ -252,6 +279,22 @@ export function AccountVisitCapture({
                     </div>
                 </div>
             )}
+        </>
+    );
+    if (phone) {
+        return (
+            <PhoneFrame name={name} backHref={backHref} saving={saving} disabled={!capture} onSave={() => void save()}>
+                {fields}
+            </PhoneFrame>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            <p className="text-sm text-gray-600">
+                Visit to <span className="font-medium text-gray-900">{name}</span> — today
+            </p>
+            {fields}
 
             <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => router.push(backHref)} disabled={saving}>

@@ -18,7 +18,7 @@ export default async function PjpTrackingPage() {
     return (
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-5 max-w-[1400px]">
             <header className="space-y-3">
-                <div>
+                <div className="m-hide">
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">PJP tracking</h1>
                     <p className="mt-1 text-sm text-gray-500">
                         Who changed what on the dealer plan, and when. Pick a date range and a dealer to see one day&apos;s story, or download the CSV.

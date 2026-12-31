@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { X, Search, Clock, Hash } from 'lucide-react';
 import { useDebounce } from '@/lib/useDebounce';
 
-type SearchItem = {
+export type SearchItem = {
     id: string;
     label: string;
     subLabel?: string;
     href: string;
 };
 
-type SearchResponse = {
+export type SearchResponse = {
     success: boolean;
     data: {
         leads: SearchItem[];
@@ -27,7 +27,7 @@ type SearchResponse = {
 
 const RECENTS_KEY = 'itarang_global_search_recents_v1';
 
-function loadRecents(): string[] {
+export function loadRecents(): string[] {
     if (typeof window === 'undefined') return [];
     try {
         const raw = window.localStorage.getItem(RECENTS_KEY);
@@ -38,7 +38,7 @@ function loadRecents(): string[] {
     }
 }
 
-function saveRecent(query: string) {
+export function saveRecent(query: string) {
     if (typeof window === 'undefined') return;
     const q = query.trim();
     if (!q) return;

@@ -204,7 +204,13 @@ export default function LoginPage() {
     };
 
     return (
-        <div className="flex min-h-screen bg-white">
+        <div className="flex min-h-screen bg-white max-md:flex-col max-md:bg-[#cfe8f7]">
+            {/* Phones: the picture on top, the form as a sheet under it. */}
+            <div className="relative h-[38dvh] min-h-[220px] shrink-0 overflow-hidden bg-gradient-to-b from-[#f1f8fd] to-[#cfe8f7] md:hidden">
+                <div className="absolute -bottom-1 left-1/2 aspect-[1000/1147] w-[84%] max-w-[420px] -translate-x-1/2 [clip-path:inset(18%_0_0_0)] [mask-image:linear-gradient(90deg,transparent,#000_9%,#000_91%,transparent)]">
+                    <Image src="/rickshaw-login.webp" alt="" fill sizes="84vw" className="object-cover object-bottom" priority />
+                </div>
+            </div>
             {/* Left Side - Image & Slogan */}
             <div className="hidden lg:flex lg:w-1/2 relative bg-[#F0F8FF] items-center justify-center overflow-hidden">
                 <div className="absolute top-12 left-0 right-0 z-10 text-center px-8">
@@ -227,11 +233,11 @@ export default function LoginPage() {
             </div>
 
             {/* Right Side - Login Form */}
-            <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 sm:px-12 lg:px-24 xl:px-32 bg-white">
+            <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 sm:px-12 lg:px-24 xl:px-32 bg-white max-md:relative max-md:-mt-6 max-md:flex-1 max-md:justify-start max-md:rounded-t-[28px] max-md:px-6 max-md:pt-7 max-md:pb-8">
                 <div className="w-full max-w-sm mx-auto">
                     {/* Brand Logo */}
-                    <div className="mb-10">
-                        <div className="flex items-center gap-3 mb-6">
+                    <div className="mb-10 max-md:mb-6">
+                        <div className="flex items-center gap-3 mb-6 max-md:mb-3">
                             <Image
                                 src="/logo-full.png"
                                 alt="iTarang Logo"
@@ -240,7 +246,7 @@ export default function LoginPage() {
                                 className="h-12 w-auto object-contain"
                             />
                         </div>
-                        <h1 className="text-3xl font-bold text-gray-900 mb-2">Welcome to iTarang</h1>
+                        <h1 className="text-3xl font-bold text-gray-900 mb-2 max-md:text-2xl max-md:mb-1">Welcome to iTarang</h1>
                         <p className="text-sm font-medium text-gray-500 uppercase tracking-wide">EVERY THING EV!</p>
                     </div>
 
@@ -258,7 +264,7 @@ export default function LoginPage() {
                                     value={email}
                                     onChange={e => { setEmail(e.target.value); if (errors.email) setErrors(prev => ({ ...prev, email: undefined })); }}
                                     disabled={loading}
-                                    className={`w-full px-4 py-3 bg-white border rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
+                                    className={`w-full px-4 py-3 max-md:py-3.5 max-md:text-base bg-white border rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
                                         errors.email ? 'border-red-400' : 'border-gray-200'
                                     }`}
                                     placeholder="name@company.com"
@@ -297,7 +303,7 @@ export default function LoginPage() {
                                     value={password}
                                     onChange={e => { setPassword(e.target.value); if (errors.password) setErrors(prev => ({ ...prev, password: undefined })); }}
                                     disabled={loading}
-                                    className={`w-full px-4 py-3 pr-20 bg-white border rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
+                                    className={`w-full px-4 py-3 pr-20 max-md:py-3.5 max-md:text-base bg-white border rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed ${
                                         errors.password ? 'border-red-400' : 'border-gray-200'
                                     }`}
                                     placeholder="••••••••"
@@ -321,7 +327,7 @@ export default function LoginPage() {
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#005596] hover:bg-[#00447a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="w-full flex justify-center items-center gap-2 py-3 max-md:py-4 max-md:text-base px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#005596] hover:bg-[#00447a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {loading ? (
                                     <>

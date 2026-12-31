@@ -41,7 +41,7 @@ interface Party {
   actor?: string | null;
 }
 
-interface NoteAction {
+export interface NoteAction {
   label: string;
   endpoint: string;
   method?: "POST" | "PATCH" | "PUT";
@@ -52,7 +52,7 @@ interface NoteAction {
   successLabel?: string;
 }
 
-interface Note {
+export interface Note {
   id: string;
   type: string;
   title: string;
@@ -83,7 +83,7 @@ const DOT_CLASS: Record<string, string> = {
   Info: "bg-blue-500",
 };
 
-function timeAgo(iso: string): string {
+export function timeAgo(iso: string): string {
   const secs = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (secs < 60) return "just now";
   const mins = Math.floor(secs / 60);
@@ -94,7 +94,7 @@ function timeAgo(iso: string): string {
 }
 
 /** "Bajaj Finance → iTarang Admin · Field Investigation", when we know it. */
-function provenance(n: Note): string | null {
+export function provenance(n: Note): string | null {
   const from = n.from?.label;
   const to = n.to?.label;
   if (!from && !to) return n.stage ?? null;

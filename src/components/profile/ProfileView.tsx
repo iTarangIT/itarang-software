@@ -13,6 +13,10 @@
 // invents a field — anything the session doesn't know renders as "Not set"
 // rather than a plausible-looking placeholder.
 
+import { Lock, LogOut } from 'lucide-react';
+import { KV } from '@/components/asm-mobile/kit';
+import { signOut } from '@/components/asm-mobile/MobileMenu';
+import { useAsmMobile } from '@/components/asm-mobile/useAsmMobile';
 import { useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle,
@@ -273,6 +277,7 @@ function Chip({ children }: { children: React.ReactNode }) {
 export default function ProfileView() {
     const { user, loading } = useAuth();
     const openChangePassword = useUIStore((s) => s.openChangePassword);
+    const phone = useAsmMobile();
 
     const [details, setDetails] = useState<Details | null>(null);
     const [detailsLoading, setDetailsLoading] = useState(true);
@@ -348,6 +353,37 @@ export default function ProfileView() {
         details?.kind === 'nbfc'
             ? details.nbfc.nbfcRoleLabel || details.nbfc.nbfcRole || formatRole(user.role)
             : formatRole(user.role);
+
+    if (phone) {
+        return (
+            <div>
+                <div className="text-center">
+                    <span className="m-av mx-auto !h-[88px] !w-[88px] !text-3xl">{initialsOf(user.name, user.email)}</span>
+                    <h2 className="m-h3 mt-2.5 !text-2xl">{displayName}</h2>
+                    <p className="m-mu">{roleLabel}</p>
+                </div>
+                {user.must_change_password ? <p className="m-note amber">A password change is required on this account.</p> : null}
+                <div className="m-k">
+                    <h3 className="m-h3 mb-3">Account</h3>
+                    <KV
+                        rows={[
+                            ["Email", user.email],
+                            ["Phone", user.phone],
+                            ["Access level", formatRole(user.role)],
+                            ["Member since", formatDate(user.created_at)],
+                            ["Last updated", formatDate(user.updated_at)],
+                        ]}
+                    />
+                </div>
+                <button type="button" className="m-b fw" onClick={openChangePassword}>
+                    <Lock /> Change password
+                </button>
+                <button type="button" className="m-b rose fw" onClick={signOut}>
+                    <LogOut /> Log out
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className="pb-12">

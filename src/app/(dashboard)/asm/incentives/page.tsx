@@ -28,7 +28,7 @@ export default async function MyIncentivesPage() {
   if (!mine) {
     return (
       <main className="mx-auto max-w-3xl p-6">
-        <h1 className="text-2xl font-bold text-slate-900">My incentives</h1>
+        <h1 className="m-hide text-2xl font-bold text-slate-900">My incentives</h1>
         <p className="mt-4 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
           Incentives here are for Trontek sales executives. Your login is not one.
         </p>
@@ -48,7 +48,7 @@ export default async function MyIncentivesPage() {
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
-      <header className="flex items-start justify-between gap-4">
+      <header className="m-hide flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">My incentives</h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -85,7 +85,7 @@ export default async function MyIncentivesPage() {
         <section>
           <h2 className="text-lg font-semibold text-slate-900">For my monthly targets</h2>
           {AUTO_INCENTIVES && <p className="text-sm text-slate-500">Given in addition to the amounts above.</p>}
-          <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          <ul className="m-rewards mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
             {targetRewards.map((r) => (
               <li key={r.month} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
                 <div>

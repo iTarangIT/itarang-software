@@ -1,6 +1,8 @@
 "use client";
 
-import { MapPin, MoreHorizontal } from "lucide-react";
+import { CircleCheck, CircleX, MapPin, MoreHorizontal } from "lucide-react";
+import { CallIcon, Chip } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { ACHIEVED_LABEL, PURPOSE_LABEL, STATUS_LABEL, VISIT_KIND_LABEL, isPurpose, shortDate, type StopStatus } from "@/lib/pjp/pjpRules";
 import { STATUS_CLASS, type EnrichedStop, type StopRow } from "./pjpClient";
 
@@ -33,6 +35,49 @@ export function StopCard({
     const acts = stop.activities ?? [];
     const report = stop.visit_report ?? null;
     const comment = report?.summary || stop.visit_remarks || null;
+    const phone = useAsmMobile();
+    if (phone) {
+        return (
+            <article className="m-k">
+                <button type="button" className="block w-full text-left" onClick={() => onMore(stop)}>
+                    <span className="flex justify-between gap-2">
+                        <span className="m-nm">{stop.dealer_name ?? "Dealer"}</span>
+                        {visited ? (
+                            <CircleCheck className="h-5 w-5 shrink-0 text-emerald-700" aria-hidden />
+                        ) : status === "not_visited" ? (
+                            <CircleX className="h-5 w-5 shrink-0 text-rose-700" aria-hidden />
+                        ) : (
+                            <MoreHorizontal className="h-5 w-5 shrink-0 text-gray-500" aria-hidden />
+                        )}
+                    </span>
+                    <span className="m-cs mt-2">
+                        <Chip tone="sky">{isPurpose(stop.purpose) ? PURPOSE_LABEL[stop.purpose] : stop.purpose}</Chip>
+                        {kind ? <Chip tone={kind === "new" ? "teal" : "gray"}>{kind === "new" ? "New" : "Repeat"}</Chip> : null}
+                        {status !== "planned" ? <Chip tone={status === "verified" ? "em" : status === "not_visited" ? "rose" : status === "partial" ? "amber" : "vio"}>{STATUS_LABEL[status] ?? status}</Chip> : null}
+                        {visited && outcome?.done ? <Chip tone={outcome.done === "yes" ? "em" : outcome.done === "partial" ? "amber" : "rose"}>{outcome.question}: {ACHIEVED_LABEL[outcome.done]}</Chip> : null}
+                    </span>
+                    {stop.remark ? <span className="m-mu mt-2 block">{stop.remark}</span> : null}
+                    {stop.skip_reason && status !== "planned" ? <span className="m-mu mt-1 block">{stop.skip_reason}</span> : null}
+                    {prev && !visited ? (
+                        <span className="m-mu mt-1 block">
+                            Last visit {shortDate(prev.date)}
+                            {prev.remarks ? ` · “${prev.remarks.length > 70 ? `${prev.remarks.slice(0, 70)}…` : prev.remarks}”` : ""}
+                        </span>
+                    ) : null}
+                    {comment ? <span className="mt-2 block">“{comment.length > 110 ? `${comment.slice(0, 110)}…` : comment}”</span> : null}
+                    {canEdit && visited && !report ? <span className="mt-2 block text-sm font-semibold text-[#a04b04]">Visit report pending. Tap to add it.</span> : null}
+                </button>
+                {checkin ? (
+                    <div className="m-bs">
+                        <button type="button" className="m-b pr s" onClick={() => onCheckin(stop)}>
+                            <MapPin /> Check in
+                        </button>
+                        {stop.dealer_lead_id ? <CallIcon small leadId={stop.dealer_lead_id} name={stop.dealer_name ?? "this lead"} /> : null}
+                    </div>
+                ) : null}
+            </article>
+        );
+    }
     return (
         <div className="rounded-lg border border-gray-200 bg-white p-2.5 shadow-sm">
             <div className="flex items-start justify-between gap-2">

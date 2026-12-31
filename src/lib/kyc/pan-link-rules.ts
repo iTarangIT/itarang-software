@@ -23,6 +23,8 @@ export interface PanLinkRecord {
   txn?: string | null;
   /** Why the last try gave no PAN. The link can still be used again. */
   problem?: string | null;
+  /** Sent on purpose for a check that was already accepted or rejected. */
+  after_decision?: boolean;
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
@@ -32,6 +34,22 @@ const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 export function panLinkOf(apiRequest: unknown): PanLinkRecord | null {
   const l = obj(obj(apiRequest).pan_link);
   return typeof l.url === "string" && typeof l.expires_at === "string" ? (l as unknown as PanLinkRecord) : null;
+}
+
+type PanCheck = { status?: string | null; adminAction?: string | null; apiRequest?: unknown; apiResponse?: unknown } | null | undefined;
+
+/**
+ * May a reviewer ask for the PAN through DigiLocker? Until its details are in.
+ * Accept sets status "success" by itself, so a decision alone is no PAN.
+ */
+export function panLinkAllowed(pan: PanCheck): boolean {
+  if (pan?.adminAction) return !text(obj(obj(pan.apiResponse).data).pan_name);
+  return pan?.status !== "success";
+}
+
+/** Does the customer's link still count? After a decision, only one sent for the decided check. */
+export function panLinkOpen(pan: PanCheck): boolean {
+  return panLinkAllowed(pan) && (!pan?.adminAction || panLinkOf(pan.apiRequest)?.after_decision === true);
 }
 
 export const panLinkLive = (l: PanLinkRecord | null, now: Date): boolean => !!l && new Date(l.expires_at) > now;

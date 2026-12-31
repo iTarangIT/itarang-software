@@ -51,8 +51,12 @@ export async function passwordChangedAt(userId: string): Promise<Date | null> {
  * Run on every dashboard page (the layout): a deactivated user is sent to the
  * login page, a forced or expired password to /change-password. Users with no
  * session or no users row are left to the page's own auth.
+ *
+ * Returns the user's role (null when unknown) so the layout can pick the phone
+ * layout for an ASM. It decides looks only; every page and API gates itself.
  */
-export async function enforceAccountGate(): Promise<void> {
+export async function enforceAccountGate(): Promise<string | null> {
+    let role: string | null = null;
     let gate: ReturnType<typeof decideAccountGate> = null;
     try {
         const { createClient } = await import("@/lib/supabase/server");
@@ -60,14 +64,15 @@ export async function enforceAccountGate(): Promise<void> {
         const {
             data: { user },
         } = await supabase.auth.getUser();
-        if (!user) return;
-        const [u] = rowsOf<{ id: string; is_active: boolean | null; must_change_password: boolean | null }>(
+        if (!user) return null;
+        const [u] = rowsOf<{ id: string; role: string | null; is_active: boolean | null; must_change_password: boolean | null }>(
             await db.execute(sql`
-                SELECT id::text AS id, is_active, must_change_password FROM users
+                SELECT id::text AS id, role::text AS role, is_active, must_change_password FROM users
                  WHERE id::text = ${user.id} OR (${user.email ?? null}::text IS NOT NULL AND lower(email) = lower(${user.email ?? ""}))
                  ORDER BY (id::text = ${user.id}) DESC LIMIT 1`),
         );
-        if (!u) return;
+        if (!u) return null;
+        role = u.role;
         gate = decideAccountGate({
             isActive: u.is_active,
             mustChangePassword: u.must_change_password,
@@ -78,7 +83,8 @@ export async function enforceAccountGate(): Promise<void> {
     } catch (e) {
         // Never lock everyone out because the check itself failed.
         console.warn("[accountGate] check skipped:", e instanceof Error ? e.message : e);
-        return;
+        return role;
     }
     if (gate) redirect(gateRedirect(gate));
+    return role;
 }

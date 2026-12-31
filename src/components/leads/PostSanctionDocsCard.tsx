@@ -6,6 +6,8 @@
 // (read-only). The API decides who may upload / remove; this card only
 // renders what it is told. Renders nothing when the viewer has no access.
 
+import { Camera } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 
@@ -66,6 +68,7 @@ export default function PostSanctionDocsCard({
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const phone = useAsmMobile();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -208,7 +211,23 @@ export default function PostSanctionDocsCard({
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             />
           )}
-          <div className="flex items-center gap-3">
+          <div className="m-stack flex items-center gap-3">
+            {phone && docType === "installation_photo" && (
+              <label className={busy ? "m-b pr opacity-50" : "m-b pr"}>
+                <Camera /> Take photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={busy}
+                  className="sr-only"
+                  onChange={(e) => {
+                    void upload(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
             <input
               ref={fileRef}
               type="file"
