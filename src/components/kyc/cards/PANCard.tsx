@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { panLinkOf, panStamp } from "@/lib/kyc/pan-link-rules";
+import { panLinkAllowed, panLinkOf, panStamp } from "@/lib/kyc/pan-link-rules";
 import { verdictSentence } from "./verdictLabel";
 import AutoAcceptTimeline from "./AutoAcceptTimeline";
 import OcrAutofillButton from "./OcrAutofillButton";
@@ -105,12 +105,14 @@ export default function PANCard({
   const [copied, setCopied] = useState(false);
   const who = applicant === "co_borrower" ? "co-borrower" : "customer";
   // An old check by number that failed says nothing while the PAN comes through DigiLocker.
-  const hideOld = status === "failed" && !ranHere && !existingVerification?.adminAction && oldNumberCheckHidden(link, crossMatchFields);
+  // The PAN's details are not in yet, even if the check was accepted or rejected without them.
+  const wanted = panLinkAllowed(existingVerification) && !(ranHere && status === "success");
+  const hideOld = (status === "failed" || wanted) && status !== "loading" && !ranHere && oldNumberCheckHidden(link, crossMatchFields);
   const shown: CardStatus = hideOld ? "pending" : status;
   const numberOpen = !link || byNumber;
 
   const own = panLinkOf(existingVerification?.apiRequest);
-  const canSend = !!link && !["reading", "from_digilocker"].includes(link) && status !== "success" && !existingVerification?.adminAction;
+  const canSend = !!link && !["reading", "from_digilocker"].includes(link) && wanted;
 
   const handleSendLink = async () => {
     setSending(true);
@@ -310,7 +312,7 @@ export default function PANCard({
       />
 
       <div className="p-5 space-y-5">
-        {link && link !== "from_digilocker" && status !== "success" && !existingVerification?.adminAction && (
+        {link && link !== "from_digilocker" && wanted && (
           <div
             className={`rounded-lg border p-3 text-sm ${
               link === "waiting" || link === "own_waiting" || link === "reading"
@@ -363,6 +365,7 @@ export default function PANCard({
             </button>
             <p className="mt-1.5 text-xs text-gray-500">
               Sends the {who} a link by SMS for the PAN only, valid 24 hours. The Aadhaar link is not changed.
+              {existingVerification?.adminAction && " The decision on this PAN stays until you change it."}
             </p>
           </div>
         )}
@@ -522,7 +525,7 @@ export default function PANCard({
         {message && !hideOld && status !== "pending" && status !== "loading" && (
           <div
             className={`rounded-lg p-3 text-sm ${
-              status === "success"
+              status === "success" && (!existingVerification?.adminAction || message.startsWith("PAN verified"))
                 ? "bg-green-50 text-green-700 border border-green-200"
                 : "bg-red-50 text-red-700 border border-red-200"
             }`}

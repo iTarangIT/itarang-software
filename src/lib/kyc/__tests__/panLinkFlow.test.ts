@@ -96,3 +96,26 @@ describe("PAN link", () => {
     expect(link()!.problem).toContain("in time");
   });
 });
+
+describe("a check accepted before any PAN details came", () => {
+  beforeEach(() => { h.row = { id: "V1", status: "success", admin_action: "accepted", api_request: {}, api_response: { data: { pan_name: "" } } }; });
+
+  it("can still be asked for through DigiLocker, and keeps the decision", async () => {
+    expect(await sendPanLink("LEAD-1", "primary", "https://crm.example")).toMatchObject({ sms: "skipped" });
+    expect(link()).toMatchObject({ after_decision: true });
+    expect(await receivePanCallback(t, answer)).toBe("saved");
+    expect(h.primary).toHaveBeenCalledTimes(1);
+    expect(h.saved.at(-1)).toEqual({ status: "success" });
+  });
+
+  it("is not changed by a link sent before the decision", async () => {
+    h.row!.api_request = { pan_link: { url: "u", expires_at: t.expiresAt.toISOString() } };
+    expect(await receivePanCallback(t, answer)).toBe("ignored");
+    expect(await startPanSession(t, "TOKEN", "https://crm.example")).toMatchObject({ status: 409 });
+  });
+
+  it("is not asked for again once the details are in", async () => {
+    h.row!.api_response = { data: { pan_name: "ASHA DEVI" } };
+    expect(await sendPanLink("LEAD-1", "primary", "https://crm.example")).toMatchObject({ status: 409 });
+  });
+});
