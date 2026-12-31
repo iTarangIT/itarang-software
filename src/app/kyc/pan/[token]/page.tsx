@@ -25,9 +25,16 @@ export default async function PanLinkPage({ params, searchParams }: { params: Pr
         : ["Share your PAN card", "For your battery purchase, iTarang needs your PAN card from DigiLocker. Log in with your Aadhaar number and OTP, then tap Allow."];
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-8 text-center shadow-md">
-        <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
-        <p className="text-sm text-gray-600">{body}</p>
+      <div className={`w-full max-w-md space-y-4 rounded-xl p-8 text-center shadow-md ${done ? "bg-green-700" : "bg-white"}`}>
+        {done && (
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white">
+            <svg aria-hidden="true" className="h-8 w-8 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+        )}
+        <h1 className={`text-xl font-semibold ${done ? "text-white" : "text-gray-900"}`}>{title}</h1>
+        <p className={`text-sm ${done ? "text-white" : "text-gray-600"}`}>{body}</p>
         {link && !done && <ContinueButton token={token} again={!!back} />}
       </div>
     </main>

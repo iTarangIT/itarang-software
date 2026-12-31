@@ -8,7 +8,8 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { digilockerTransactions, kycDocuments, kycVerifications } from "@/lib/db/schema";
+import { digilockerTransactions, kycDocuments, kycVerifications, personalDetails } from "@/lib/db/schema";
+import { withPhotoFather } from "@/lib/kyc/pan-father";
 
 type KycRow = typeof kycVerifications.$inferSelect;
 type Aadhaar = typeof digilockerTransactions.$inferSelect;
@@ -52,7 +53,7 @@ export interface DealerVerificationView {
 }
 
 export async function dealerVerificationView(leadId: string): Promise<DealerVerificationView> {
-  const [rows, docs, txns] = await Promise.all([
+  const [rows, docs, txns, [pd]] = await Promise.all([
     db.select().from(kycVerifications).where(eq(kycVerifications.lead_id, leadId)),
     db
       .select()
@@ -64,10 +65,15 @@ export async function dealerVerificationView(leadId: string): Promise<DealerVeri
       .where(eq(digilockerTransactions.lead_id, leadId))
       .orderBy(desc(digilockerTransactions.created_at))
       .limit(1),
+    db.select({ father: personalDetails.father_husband_name }).from(personalDetails).where(eq(personalDetails.lead_id, leadId)).limit(1),
   ]);
 
-  const clean = rows.map((r) => ({ ...r, api_response: maskAadhaarDeep(r.api_response) })) as KycRow[];
   const isCo = (v: KycRow) => v.applicant === "co_borrower" || v.verification_for === "co_borrower";
+  // The father's name from the PAN card photo, as on iTarang's review page.
+  const photos = [...docs].sort((a, b) => new Date(a.uploaded_at ?? 0).getTime() - new Date(b.uploaded_at ?? 0).getTime()).map((d) => ({ type: d.doc_type, ocr: d.ocr_data }));
+  const answer = (r: KycRow) =>
+    r.verification_type === "pan" && !isCo(r) ? withPhotoFather(r.api_response, (r.api_request as { pan_number?: unknown } | null)?.pan_number, photos, pd?.father ?? null) : r.api_response;
+  const clean = rows.map((r) => ({ ...r, api_response: maskAadhaarDeep(answer(r)) })) as KycRow[];
 
   let aadhaar: DealerVerificationView["aadhaar"] = null;
   let hasAadhaarPdf = false;

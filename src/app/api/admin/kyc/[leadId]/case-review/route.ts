@@ -35,6 +35,7 @@ import { fullIdsForLead } from "@/lib/auth/requireLeadAccess";
 import { signFileLinksDeep } from "@/lib/storage/fileAccess";
 import { maskAadhaarDeep } from "@/lib/kyc/aadhaarMask";
 import { maskPanDeep } from "@/lib/kyc/panMask";
+import { withPhotoFather } from "@/lib/kyc/pan-father";
 
 function formatDob(dob: Date | string | null | undefined): string | null {
   if (!dob) return null;
@@ -195,6 +196,14 @@ export async function GET(
       coBorrowerRequestRows[0] ||
       null;
 
+    // DigiLocker gives no father's name for a PAN: show the one on the PAN card photo.
+    const panAnswer = (v: typeof verifications[number]) => {
+      const panNumber = (v.api_request as { pan_number?: unknown } | null)?.pan_number;
+      return v.applicant === "co_borrower"
+        ? withPhotoFather(v.api_response, panNumber, coBorrowerDocRows.map((d) => ({ type: d.document_type, ocr: d.ocr_data })), coBorrower?.father_or_husband_name ?? null)
+        : withPhotoFather(v.api_response, panNumber, documents.filter((d) => (d.doc_for ?? "customer") === "customer").map((d) => ({ type: d.doc_type, ocr: d.ocr_data })), personal?.father_husband_name || lead.father_or_husband_name);
+    };
+
     const mapVerification = (v: typeof verifications[number]) => ({
       id: v.id,
       type: v.verification_type,
@@ -216,7 +225,9 @@ export async function GET(
       apiResponse:
         v.verification_type === "active_video_kyc"
           ? livenessPicturesViaServer(v.api_response, leadId, v.id)
-          : v.api_response,
+          : v.verification_type === "pan"
+            ? panAnswer(v)
+            : v.api_response,
     });
 
     // Split verifications by applicant. Rows without an applicant column

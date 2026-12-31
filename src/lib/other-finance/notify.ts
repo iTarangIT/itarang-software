@@ -109,6 +109,38 @@ export async function notifyFileSubmitted(plan: PlanLike, opts: { mode: "auto" |
   });
 }
 
+/** The customer's Aadhaar / PAN link went out: the dealer has it on the file, to share again or replace. */
+export async function notifyVerificationLink(plan: PlanLike, docs: string, sent: { sms: boolean; whatsapp: boolean }) {
+  const { customer } = await leadBits(plan.lead_id);
+  const how = [sent.sms ? "SMS" : null, sent.whatsapp ? "WhatsApp" : null].filter(Boolean).join(" and ");
+  await bell({
+    type: "other_finance.verify_link",
+    title: `${docs} link ${how ? "sent" : "ready"} · ${customer}`,
+    message: how
+      ? `${customer} got the ${docs} link by ${how}. Open the file to share it again or send a new one.`
+      : `The ${docs} link for ${customer} could not be sent automatically. Open the file and share it on WhatsApp.`,
+    leadId: plan.lead_id,
+    dealerHref: dealerHref(plan.id),
+    email: false,
+  });
+}
+
+/** What the customer's DigiLocker gave: to the dealer, the Sales Head and the CEO. */
+export async function notifyVerificationResult(plan: PlanLike, results: Array<{ doc: "Aadhaar" | "PAN"; verified: boolean }>) {
+  if (!results.length) return;
+  const { customer } = await leadBits(plan.lead_id);
+  await bell({
+    type: "other_finance.verify_result",
+    title: `${results.map((r) => `${r.doc} ${r.verified ? "verified" : "not verified"}`).join(", ")} · ${customer}`,
+    message: results.every((r) => r.verified) ? `${customer} finished DigiLocker. The details are on file ${plan.file_no}.` : `${customer}'s DigiLocker answer needs a look. The reason is on file ${plan.file_no}.`,
+    leadId: plan.lead_id,
+    dealerHref: dealerHref(plan.id),
+    admins: true,
+    adminHref: adminHref(plan.lead_id),
+    email: false,
+  });
+}
+
 /** Wallet too low for the processing charge — the file waits (doc §10 b). */
 export async function notifyWalletShort(plan: PlanLike, balance: number, needed: number) {
   const { customer } = await leadBits(plan.lead_id);
