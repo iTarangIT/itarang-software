@@ -7,6 +7,10 @@
 html.asm-m, .asm-m body { background: #f4f7fa; -webkit-text-size-adjust: 100%; }
 html.asm-m { scroll-padding: 120px 0 110px; }
 
+/* A one-column grid keeps to the screen: without this, one wide child (a table)
+ * stretches every card beside it. In the base layer so grid-cols-* still wins. */
+@layer base { .asm-m .grid { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---- shell ---- */
 .m-shell { min-height: 100dvh; background: var(--m-bg); color: var(--m-ink); font-size: 15px; line-height: 1.42; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
 .m-top h1 { color: inherit; }
@@ -23,6 +27,7 @@ html.asm-m { scroll-padding: 120px 0 110px; }
 /* A page's own outer box: one padding for all, whatever it uses on the desktop. */
 .m-main > div:not(.m-raw) { padding: 16px !important; margin: 0 !important; max-width: none !important; }
 .m-main > div > * + * { margin-top: 14px; }
+.m-main > div > .m-hide:first-child + * { margin-top: 0; }
 
 .m-tabs { position: fixed; inset: auto 0 0; z-index: 35; display: grid; grid-template-columns: repeat(5, 1fr); background: #fff; border-top: 1px solid #dbe2e8; padding: 7px 6px calc(8px + env(safe-area-inset-bottom)); }
 .m-tabs > * { display: grid; justify-items: center; align-content: start; gap: 2px; min-height: 48px; padding: 4px 0; font-size: 12.5px; font-weight: 600; color: #5a6877; }
