@@ -69,7 +69,7 @@ export const PUBLIC_API_RULES: readonly PublicApiRule[] = [
 
   // ── links sent to people who have no login: the token in the path is the credential
   { pattern: /^\/api\/public\//, why: "public by design — auction window, quotation link, document-upload link" },
-  { pattern: /^\/api\/kyc\/pan-link\/[^/]+\/(start|callback)$/, why: "PAN through DigiLocker — signed, expiring token; the customer's link and Decentro's answer address are signed as different kinds" },
+  { pattern: /^\/api\/kyc\/pan-link\/[^/]+\/(start|callback|return)$/, why: "PAN through DigiLocker — signed, expiring token; the customer's link and Decentro's answer address are signed as different kinds" },
   { pattern: /^\/api\/coborrowerconsent\//, why: "co-borrower consent link — token" },
   { pattern: /^\/api\/nbfc\/fi\/field-form\//, why: "field-investigation agent form — token" },
   { pattern: /^\/api\/nbfc\/recovery\/agent-form\//, why: "recovery agent form — token" },

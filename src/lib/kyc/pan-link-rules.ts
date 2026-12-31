@@ -1,8 +1,8 @@
 /**
- * PAN through its own DigiLocker link (30 Dec 2026): Decentro's UIStream
- * DIGILOCKER_PAN_CERTIFICATE. Pure rules, also used in the browser.
+ * PAN through its own DigiLocker link (30 Dec 2026). Pure rules, also used in
+ * the browser.
  *
- * A UIStream address works for 15 minutes only, so the customer gets OUR link
+ * Decentro's DigiLocker address is for one use, so the customer gets OUR link
  * (valid 24 hours) and a fresh Decentro session starts when they open it.
  */
 import { panDetailsOf } from "@/lib/other-finance/check-rules";
