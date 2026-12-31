@@ -154,3 +154,91 @@ Sales Head's reason (or "the lender needs one for this loan") / the document nam
    `PROD_ENV_FILE_B64`), or the next release switches them off again.
 3. Restart the app. A sandbox number with different names can use
    `WA_COBORROWER_REQUEST_TEMPLATE` / `WA_DOCS_REQUEST_TEMPLATE` instead.
+
+## The customer's Aadhaar and PAN links (`aadhaar_link`, `pan_link`, Other/Self Finance)
+
+Sent to the **customer** when the dealer submits the KYC, and each time the dealer sends
+a new link. Until a template is approved its link goes out inside `lead_action`.
+
+- A link that asks for Aadhaar **and** PAN (the usual one) goes in `aadhaar_link`: it works
+  once, so it is sent in one message only. `pan_link` is for a link that asks for the PAN alone.
+- Names `itarang_aadhaar_link` and `itarang_pan_link`, category **Utility**, languages
+  **English (`en`)** and **Hindi (`hi`)**. No header, footer `iTarang`, no buttons.
+- {{1}} customer name, {{2}} link, {{3}} valid until.
+- No "OTP" or "verification" in the text: Meta may file that under Authentication.
+- After **both** languages of a template are approved add its key to `WA_TEMPLATES_APPROVED`
+  (both places, see above).
+
+### itarang_aadhaar_link, English
+
+```
+Hello {{1}},
+
+For your battery purchase, please share your Aadhaar with iTarang through DigiLocker, the Government of India app.
+
+What to do:
+1. Open this link: {{2}}
+2. Enter your Aadhaar number and log in to DigiLocker.
+3. Keep Aadhaar selected. If PAN card is also shown, keep it selected too.
+4. Tap Allow.
+
+That is all. You do not need to send any photo.
+
+The link works until {{3}}. If it does not open, ask your dealer for a new link.
+```
+
+### itarang_aadhaar_link, Hindi
+
+```
+नमस्ते {{1}},
+
+आपकी बैटरी खरीद के लिए, कृपया भारत सरकार के DigiLocker से अपना आधार iTarang के साथ शेयर करें।
+
+क्या करना है:
+1. यह लिंक खोलें: {{2}}
+2. अपना आधार नंबर डालकर DigiLocker में लॉगिन करें।
+3. आधार को चुना हुआ रहने दें। अगर पैन कार्ड भी दिखे, तो उसे भी चुना हुआ रहने दें।
+4. Allow दबाएं।
+
+बस इतना ही। कोई फोटो भेजने की जरूरत नहीं है।
+
+यह लिंक {{3}} तक चलेगा। अगर लिंक न खुले, तो अपने डीलर से नया लिंक मांगें।
+```
+
+### itarang_pan_link, English
+
+```
+Hello {{1}},
+
+For your battery purchase, please share your PAN card with iTarang through DigiLocker, the Government of India app.
+
+What to do:
+1. Open this link: {{2}}
+2. Press Continue.
+3. Enter your Aadhaar number and log in to DigiLocker.
+4. Keep PAN card selected and tap Allow.
+
+That is all. You do not need to send any photo.
+
+The link works until {{3}}. If it does not open, ask your dealer for a new link.
+```
+
+### itarang_pan_link, Hindi
+
+```
+नमस्ते {{1}},
+
+आपकी बैटरी खरीद के लिए, कृपया भारत सरकार के DigiLocker से अपना पैन कार्ड iTarang के साथ शेयर करें।
+
+क्या करना है:
+1. यह लिंक खोलें: {{2}}
+2. Continue दबाएं।
+3. अपना आधार नंबर डालकर DigiLocker में लॉगिन करें।
+4. पैन कार्ड को चुना हुआ रहने दें और Allow दबाएं।
+
+बस इतना ही। कोई फोटो भेजने की जरूरत नहीं है।
+
+यह लिंक {{3}} तक चलेगा। अगर लिंक न खुले, तो अपने डीलर से नया लिंक मांगें।
+```
+
+Sample values: `Ramesh Kumar` · `https://crm.itarang.com/kyc/pan/sample` · `2 Jan, 3:00 pm`

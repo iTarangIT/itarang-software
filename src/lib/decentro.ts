@@ -1043,8 +1043,8 @@ export async function digilockerPanData(decentroTxnId: string, fileUrn: string) 
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         headers: kycHeaders(),
         body: JSON.stringify({
-            // "initiation_", not "initial_" as in the other DigiLocker calls.
-            initiation_decentro_transaction_id: decentroTxnId,
+            // Decentro refuses "initiation_…" here (error_empty_transaction_id, 31 Dec 2026).
+            initial_decentro_transaction_id: decentroTxnId,
             file_urn: fileUrn,
             consent: true,
             consent_purpose: 'PAN verification for loan application',

@@ -44,6 +44,8 @@ export type WaTemplateKey =
   | "callback_missed"
   | "fi_visit_link"
   | "vkyc_link"
+  | "aadhaar_link"
+  | "pan_link"
   | "of_score_ready"
   | "of_wallet_low"
   | "of_collections_due"
@@ -202,6 +204,30 @@ export const WA_TEMPLATES: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["customerName", "link", "expiresAt"],
     envOverride: "WA_VKYC_TEMPLATE",
     envLangOverride: "WA_VKYC_TEMPLATE_LANG",
+  },
+  /**
+   * 31 Dec 2026 (user) — Other/Self Finance: the DigiLocker links to the CUSTOMER
+   * (lib/other-finance/verification-link-wa), one template for the Aadhaar and one
+   * for the PAN. A link that asks for both goes in `aadhaar_link`, whose text
+   * covers the PAN too: the link works once, so it must not go out in two messages.
+   * Bodies: docs/whatsapp-templates.md, in English AND Hindi (list a key as approved
+   * only when both are). Until then the link goes in lead_action.
+   */
+  aadhaar_link: {
+    name: "itarang_aadhaar_link",
+    lang: "en",
+    langs: ["en", "hi"],
+    params: ["customerName", "link", "expiresAt"],
+    envOverride: "WA_AADHAAR_LINK_TEMPLATE",
+    envLangOverride: "WA_AADHAAR_LINK_TEMPLATE_LANG",
+  },
+  pan_link: {
+    name: "itarang_pan_link",
+    lang: "en",
+    langs: ["en", "hi"],
+    params: ["customerName", "link", "expiresAt"],
+    envOverride: "WA_PAN_LINK_TEMPLATE",
+    envLangOverride: "WA_PAN_LINK_TEMPLATE_LANG",
   },
   /**
    * E-409 — Other/Self Finance alerts to the dealer. Body texts to register:
