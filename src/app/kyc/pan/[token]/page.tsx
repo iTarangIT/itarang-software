@@ -16,6 +16,10 @@ export default async function PanLinkPage({ params, searchParams }: { params: Pr
     ? ["This link has expired", "Please ask iTarang or your dealer for a new link."]
     : done
       ? ["PAN received", "Thank you. You can close this page."]
+      : back === "nopan"
+        ? ["No PAN card in your DigiLocker", "Open the DigiLocker app or website, search for \"PAN Verification Record\" from the Income Tax Department and add it. Then try again below."]
+        : back === "retry"
+          ? ["We did not get your PAN", "Please try again below: log in to DigiLocker and tap Allow. If it still does not work, tell iTarang or your dealer."]
       : back
         ? ["Thank you", "If you shared your PAN, you can close this page. We are reading it now. If you did not finish, try again below."]
         : ["Share your PAN card", "For your battery purchase, iTarang needs your PAN card from DigiLocker. Log in with your Aadhaar number and OTP, then tap Allow."];
