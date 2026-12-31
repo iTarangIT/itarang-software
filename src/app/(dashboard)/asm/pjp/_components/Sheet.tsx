@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { MSheet } from "@/components/asm-mobile/kit";
 
 /** Bottom sheet on the phone (< 640 px), centred dialog on the desktop. */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
@@ -13,7 +15,15 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [open, onClose]);
+    const phone = useAsmMobile();
     if (!open) return null;
+    if (phone) {
+        return (
+            <MSheet onClose={onClose} title={title}>
+                {children}
+            </MSheet>
+        );
+    }
     return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center sm:justify-center">
             <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden />

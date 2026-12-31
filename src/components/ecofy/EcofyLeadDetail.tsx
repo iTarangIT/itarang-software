@@ -11,7 +11,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowLeft, ExternalLink, Phone, RefreshCw } from "lucide-react";
+import { FilterChip, IconButton, MTop, WhatsAppIcon } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { formatIst, inr, StageBadge, TemperatureBadge } from "./badges";
 import { useLeadData, useRefreshLead, type EcofyCase } from "./client";
 import { CurrentStepCard } from "./CurrentStepCard";
@@ -63,6 +65,8 @@ export function EcofyLeadDetail(props: EcofyLeadDetailProps) {
     const [tab, setTab] = useState<Tab>(() => initialEcofyTab(searchParams?.get("tab")));
     const tabs = TABS;
     const c = caseQ.data;
+    const phone = useAsmMobile();
+    const mobile = c?.customer?.mobile ?? null;
 
     const onDone = () => {
         refreshLead();
@@ -73,11 +77,45 @@ export function EcofyLeadDetail(props: EcofyLeadDetailProps) {
 
     return (
         <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-6 sm:px-6 md:px-8">
-            <Link href={props.backHref} className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
+            {phone ? (
+                <>
+                    <MTop
+                        title={c?.customer?.fullName ?? local.customerName ?? "Unnamed customer"}
+                        sub={[c?.caseNo ?? local.caseNo, c?.customer?.city].filter(Boolean).join(" · ") || undefined}
+                        back={props.backHref}
+                        right={<IconButton icon={RefreshCw} label="Refresh" onClick={onDone} />}
+                    />
+                    <div className="m-cs items-center">
+                        <TemperatureBadge value={c?.temperature ?? local.temperature} />
+                        <StageBadge value={c?.stage ?? local.stage} subStatus={c?.subStatus} />
+                    </div>
+                    {local.nextFollowUpAt || local.nextAppointmentAt ? (
+                        <p className="font-semibold">
+                            {[local.nextAppointmentAt ? `Meeting ${formatIst(local.nextAppointmentAt)}` : null, local.nextFollowUpAt ? `Follow-up ${formatIst(local.nextFollowUpAt)}` : null].filter(Boolean).join(" · ")}
+                        </p>
+                    ) : null}
+                    {mobile || props.ecofyUrl ? (
+                        <div className="m-bs">
+                            {mobile ? (
+                                <a href={`tel:${mobile}`} className="m-b pr">
+                                    <Phone /> Call
+                                </a>
+                            ) : null}
+                            <WhatsAppIcon phone={mobile} />
+                            {props.ecofyUrl ? (
+                                <a href={props.ecofyUrl} target="_blank" rel="noopener noreferrer" className="m-b">
+                                    Open in Ecofy
+                                </a>
+                            ) : null}
+                        </div>
+                    ) : null}
+                </>
+            ) : null}
+            <Link href={props.backHref} className="m-hide inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
                 <ArrowLeft className="h-4 w-4" /> Ecofy leads
             </Link>
 
-            <header className="flex flex-wrap items-start justify-between gap-3">
+            <header className="m-hide flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
                         {c?.customer?.fullName ?? local.customerName ?? "Unnamed customer"}
@@ -156,7 +194,16 @@ export function EcofyLeadDetail(props: EcofyLeadDetailProps) {
             {c && tabProps && (
                 <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
                     <div className="min-w-0 space-y-4">
-                        <nav className="flex flex-wrap gap-1" aria-label="History">
+                        {phone ? (
+                            <div className="m-hs" role="group" aria-label="History">
+                                {tabs.map((t) => (
+                                    <FilterChip key={t} on={tab === t} onClick={() => setTab(t)}>
+                                        {t}
+                                    </FilterChip>
+                                ))}
+                            </div>
+                        ) : null}
+                        <nav className="m-hide flex flex-wrap gap-1" aria-label="History">
                             {tabs.map((t) => (
                                 <button
                                     key={t}

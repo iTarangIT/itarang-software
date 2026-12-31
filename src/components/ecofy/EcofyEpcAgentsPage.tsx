@@ -5,7 +5,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Phone, Plus, Search } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Chip as MChip, IconButton, MSheet, MTop, WhatsAppIcon } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { ecofyGet, type EpcPartner } from "./client";
 import { EpcPartnerForm } from "./EpcPartnerPicker";
 import { Btn, Chip, Empty, ErrorNote, Loading } from "./ui";
@@ -16,6 +19,7 @@ export function EcofyEpcAgentsPage({ backHref }: { backHref?: { href: string; la
         queryKey: ["ecofy-epc-partners"],
         queryFn: () => ecofyGet<EpcPartner[]>("/api/ecofy/epc-partners"),
     });
+    const phone = useAsmMobile();
     const [adding, setAdding] = useState(false);
     const [flash, setFlash] = useState<string | null>(null);
     const [search, setSearch] = useState("");
@@ -27,6 +31,51 @@ export function EcofyEpcAgentsPage({ backHref }: { backHref?: { href: string; la
             (p.contactName ?? "").toLowerCase().includes(needle) ||
             (p.pincodes ?? []).some((pc) => pc.includes(needle)),
     );
+
+    if (phone) {
+        return (
+            <div>
+                <MTop title="EPC agents" sub={q.data ? `${rows.length} installer${rows.length === 1 ? "" : "s"}` : undefined} back="/asm/menu" right={<IconButton icon={Plus} label="New EPC agent" onClick={() => setAdding(true)} />} />
+                <div className="m-srch">
+                    <Search />
+                    <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Shop, agent or pincode" aria-label="Search EPC agents" />
+                </div>
+                {flash ? <p className="m-note em">{flash}</p> : null}
+                {q.isLoading ? <Loading /> : q.error ? <ErrorNote error={q.error} /> : null}
+                {q.data && rows.length === 0 ? <p className="m-empty">{needle ? "No EPC agent matches." : "No EPC agents yet. Add the first one."}</p> : null}
+                {rows.map((p) => (
+                    <article key={p.id} className="m-k">
+                        <div className="flex items-start justify-between gap-2">
+                            <p className="m-nm">{p.name}</p>
+                            <MChip tone={p.active ? "em" : "gray"}>{p.active ? "Active" : "Inactive"}</MChip>
+                        </div>
+                        <p className="m-mu">
+                            {[p.contactName, (p.pincodes ?? []).slice(0, 6).join(", ")].filter(Boolean).join(" · ")}
+                            {(p.pincodes ?? []).length > 6 ? ` +${(p.pincodes ?? []).length - 6}` : ""}
+                        </p>
+                        {p.mobile ? (
+                            <div className="m-bs">
+                                <a href={`tel:${p.mobile}`} className="m-b s">
+                                    <Phone /> {p.mobile}
+                                </a>
+                                <WhatsAppIcon small phone={p.mobile} />
+                            </div>
+                        ) : null}
+                    </article>
+                ))}
+                <MSheet open={adding} onClose={() => setAdding(false)} title="New EPC agent" closeOnBackdrop={false}>
+                    <EpcPartnerForm
+                        onCancel={() => setAdding(false)}
+                        onCreated={(p) => {
+                            setAdding(false);
+                            setFlash(`${p.name} added.`);
+                            void qc.invalidateQueries({ queryKey: ["ecofy-epc-partners"] });
+                        }}
+                    />
+                </MSheet>
+            </div>
+        );
+    }
 
     return (
         <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-6 md:px-8">

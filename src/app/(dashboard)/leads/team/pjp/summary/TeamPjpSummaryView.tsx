@@ -21,6 +21,9 @@ import {
     type StopStatus,
 } from "@/lib/pjp/pjpRules";
 import type { EnrichedDay, EnrichedStop, TeamWeekRow } from "@/lib/pjp/pjpReview";
+import { Chip, FilterChip } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { TeamCards } from "../../TeamMobile";
 import { Shell, selectCls, td, th, useQueryState, useTeamFetch } from "../../TeamViews";
 
 type Resp = { week_start: string; today: string; rows: TeamWeekRow[]; review_enabled: boolean; all: boolean; me: string };
@@ -48,6 +51,7 @@ async function post(path: string, json: unknown): Promise<void> {
 }
 
 export function TeamPjpSummaryView({ me }: { me: string }) {
+    const phone = useAsmMobile();
     const q = useQueryState();
     const today = istToday();
     const week = q.get("week") || weekOf(today).start;
@@ -61,6 +65,37 @@ export function TeamPjpSummaryView({ me }: { me: string }) {
 
     const waiting = rows.filter((r) => r.plan?.review_status === "submitted").length;
     const notSubmitted = rows.filter((r) => !r.plan || r.plan.review_status === "not_submitted").length;
+
+    if (phone) {
+        const thisWeek = weekOf(today).start;
+        return (
+            <div className="grid gap-3.5">
+                <div>
+                    <h2 className="m-h3">{weekLabel(week)}</h2>
+                    {data ? (
+                        <p className="m-mu">
+                            {waiting} waiting for review · {notSubmitted} not submitted
+                        </p>
+                    ) : null}
+                </div>
+                <div className="m-hs">
+                    <FilterChip onClick={() => q.set({ week: addDays(week, -7) })}>
+                        <ChevronLeft className="h-4 w-4" /> Last week
+                    </FilterChip>
+                    {week !== thisWeek ? <FilterChip onClick={() => q.set({ week: "" })}>This week</FilterChip> : null}
+                    <FilterChip onClick={() => q.set({ week: addDays(week, 7) })}>
+                        Next week <ChevronRight className="h-4 w-4" />
+                    </FilterChip>
+                    {member ? <FilterChip onClick={() => q.set({ member: "" })}>All ASMs</FilterChip> : null}
+                </div>
+                <TeamCards loading={loading} error={error} count={rows.length} empty="No ASM in your team scope.">
+                    {rows.map((r) => (
+                        <SummaryRow key={r.owner.id} r={r} me={me} today={data?.today ?? today} open={open === r.owner.id} onToggle={() => setOpen(open === r.owner.id ? null : r.owner.id)} onChanged={refresh} reviewEnabled={data?.review_enabled ?? false} />
+                    ))}
+                </TeamCards>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-4">
@@ -139,6 +174,7 @@ export function TeamPjpSummaryView({ me }: { me: string }) {
 
 function SummaryRow({ r, me, today, open, onToggle, onChanged, reviewEnabled }: { r: TeamWeekRow; me: string; today: string; open: boolean; onToggle: () => void; onChanged: () => void; reviewEnabled: boolean }) {
     const [busy, setBusy] = useState(false);
+    const phone = useAsmMobile();
     const [sendBack, setSendBack] = useState(false);
     const [note, setNote] = useState("");
     const w = r.week;
@@ -169,6 +205,80 @@ function SummaryRow({ r, me, today, open, onToggle, onChanged, reviewEnabled }: 
         } finally {
             setBusy(false);
         }
+    }
+
+    if (phone) {
+        const pct = t && t.target_week > 0 ? Math.min(100, (t.planned / t.target_week) * 100) : 0;
+        return (
+            <article className="m-k">
+                <div className="flex items-start justify-between gap-2">
+                    <Link href={`/asm/pjp?week=${w?.week_start ?? ""}${r.owner.id !== me ? `&owner=${encodeURIComponent(r.owner.id)}` : ""}`} className="m-nm">
+                        {r.owner.name}
+                    </Link>
+                    <Chip tone={review === "approved" ? "em" : review === "submitted" ? "sky" : review === "changes_requested" ? "rose" : "gray"}>{r.plan ? REVIEW_LABEL[review] ?? review : "No plan"}</Chip>
+                </div>
+                {t ? (
+                    <>
+                        <span className="m-pbar" aria-hidden>
+                            <i style={{ width: `${pct}%`, background: t.planned < t.target_week ? "#d97706" : "#059669" }} />
+                        </span>
+                        <p>
+                            <b>
+                                {t.planned} of {t.target_week} planned
+                            </b>
+                            {s ? <span className="m-mu"> · {s.verified} verified, {s.not_visited} not visited</span> : null}
+                        </p>
+                    </>
+                ) : null}
+                {shortDays > 0 ? (
+                    <p className="m-late text-sm">
+                        {shortDays} day{shortDays === 1 ? "" : "s"} below target
+                    </p>
+                ) : null}
+                {w ? (
+                    <p className="m-mu">
+                        New {w.new_repeat.new}, repeat {w.new_repeat.repeat}
+                        {visited.length ? ` · outcomes: ${outcomes.yes} done, ${outcomes.partial} partly, ${outcomes.no} not done, ${outcomes.none} no report` : ""}
+                    </p>
+                ) : null}
+                {r.upcoming.map((u) => (
+                    <p key={u.week_start} className="m-mu">
+                        {weekLabel(u.week_start)}: {u.stops ? `${u.stops} stops, ${u.days} days` : "nothing yet"}
+                    </p>
+                ))}
+                {r.plan?.review_note ? <p className="mt-1.5">“{r.plan.review_note}”</p> : null}
+                {reviewEnabled && r.can_review && review === "submitted" ? (
+                    <div className="m-bs">
+                        <button type="button" className="m-b pr s" disabled={busy} onClick={() => decide("approved")}>
+                            Approve
+                        </button>
+                        <button type="button" className="m-b rose s" disabled={busy} onClick={() => setSendBack((v) => !v)}>
+                            Send back
+                        </button>
+                    </div>
+                ) : null}
+                {sendBack ? (
+                    <div className="mt-3 grid gap-2">
+                        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="What should change?" aria-label="What should change?" />
+                        <button type="button" className="m-b red" disabled={busy || !note.trim()} onClick={() => decide("changes_requested")}>
+                            Send
+                        </button>
+                    </div>
+                ) : null}
+                {w ? (
+                    <button type="button" className="m-tx" aria-expanded={open} onClick={onToggle}>
+                        {open ? "Hide days" : "Show days"}
+                    </button>
+                ) : null}
+                {open && w ? (
+                    <div className="grid gap-3">
+                        {w.days.map((d) => (
+                            <DayCard key={d.date} d={d} target={w.targets.target_per_day} today={today} />
+                        ))}
+                    </div>
+                ) : null}
+            </article>
+        );
     }
 
     return (

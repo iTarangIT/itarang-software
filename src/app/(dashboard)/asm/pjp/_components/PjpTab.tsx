@@ -23,6 +23,8 @@ import {
     type PjpPurpose,
 } from "@/lib/pjp/pjpRules";
 import { ApiError, api, type EnrichedDay, type EnrichedStop, type StopRow, type Suggestion, type WeekDay, type WeekResponse } from "./pjpClient";
+import { Chip, FilterChip, IconButton, Loading, MTop } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { StopCard } from "./StopCard";
 import { AddStopSheet, type Prefill } from "./AddStopSheet";
 import { StopActionsSheet } from "./StopActionsSheet";
@@ -59,6 +61,7 @@ export function PjpTab({
     /** The member picker: the viewer + the ASMs with a plan in their team scope. */
     people: Array<{ id: string; name: string }>;
 }) {
+    const phone = useAsmMobile();
     const router = useRouter();
     const sp = useSearchParams();
     const qc = useQueryClient();
@@ -85,6 +88,14 @@ export function PjpTab({
         router.replace("/asm/pjp");
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [addLead]);
+
+    // The phone's "Add a PJP stop" quick action: /asm/pjp?add=1.
+    const addNow = sp.get("add") === "1";
+    useEffect(() => {
+        if (!addNow) return;
+        if (canEdit) setSheet({ kind: "add", date: todayIst });
+        router.replace("/asm/pjp");
+    }, [addNow, canEdit, todayIst, router]);
 
     function goWeek(start: string) {
         setWeekStart(start);
@@ -136,6 +147,152 @@ export function PjpTab({
     const lockText = (lock: WeekDay["lock"]) => (lock === "today" ? LOCK_MESSAGE : lock === "past" ? PAST_MESSAGE : null);
     // 5 Dec: a stop can be added to today (a closed shop → another one); only a past day refuses.
     const addDisabledReason = selected ? (selected.lock === "past" ? lockText(selected.lock) : selected.off ? "Day is Off – unmark it first." : null) : null;
+
+    const sheets = (
+        <>
+            <AddStopSheet
+                open={sheet?.kind === "add"}
+                onClose={() => setSheet(null)}
+                days={days}
+                suggestions={data?.suggestions ?? []}
+                initialDate={sheet?.kind === "add" ? (sheet.date ?? (selected?.lock === "open" ? selected.date : null)) : null}
+                prefill={sheet?.kind === "add" ? (sheet.prefill ?? null) : null}
+                onSaved={refresh}
+            />
+            {sheet?.kind === "actions" ? (
+                <StopActionsSheet
+                    stop={sheet.stop}
+                    lock={days.find((d) => d.date === sheet.stop.planned_date)?.lock ?? "open"}
+                    days={days}
+                    canEdit={canEdit}
+                    reportEnabled={data?.review_enabled ?? false}
+                    onClose={() => setSheet(null)}
+                    onChanged={refresh}
+                />
+            ) : null}
+            <HistoryDrawer open={sheet?.kind === "history"} onClose={() => setSheet(null)} weekStart={weekStart} owner={viewingOther ? owner : null} />
+            <Sheet open={sheet?.kind === "off"} onClose={() => setSheet(null)} title={sheet?.kind === "off" ? `Mark ${dayName(sheet.date)} off` : ""}>
+                <div className="space-y-2">
+                    {OFF_REASONS.map((r) => (
+                        <button
+                            key={r}
+                            type="button"
+                            onClick={() => sheet?.kind === "off" && setOff(sheet.date, r)}
+                            className="flex min-h-[44px] w-full items-center rounded-md border border-gray-200 px-3 text-left text-sm font-medium text-gray-800 hover:bg-gray-50"
+                        >
+                            {OFF_REASON_LABEL[r]}
+                        </button>
+                    ))}
+                </div>
+            </Sheet>
+        </>
+    );
+
+    if (phone) {
+        const thisWeek = weekOf(todayIst).start;
+        const live = selected?.stops.filter((s) => s.plan_status !== "rescheduled").length ?? 0;
+        return (
+            <div className="grid gap-3.5">
+                <MTop
+                    title={weekLabel(weekStart)}
+                    sub={data ? `${data.targets.planned} of ${data.targets.target_week} planned${summary ? ` · ${summary.verified} verified` : ""}` : undefined}
+                    right={
+                        <>
+                            <IconButton icon={History} label="Plan history" onClick={() => setSheet({ kind: "history" })} />
+                            {canEdit ? <IconButton icon={Plus} label="Add stop" onClick={() => setSheet({ kind: "add", date: addDisabledReason ? null : selected?.date })} /> : null}
+                        </>
+                    }
+                >
+                    {days.length > 0 ? (
+                        <div className="m-strip" role="group" aria-label="Day">
+                            {days.map((d) => {
+                                const n = d.stops.filter((s) => s.plan_status !== "rescheduled").length;
+                                const on = d.date === selected?.date;
+                                return (
+                                    <button key={d.date} type="button" className={on ? "on" : ""} aria-pressed={on} aria-label={`${dayName(d.date)} ${Number(d.date.slice(8))}, ${d.off ? "off" : `${n} stops`}`} onClick={() => setDay(d.date)}>
+                                        {dayName(d.date).slice(0, 3)}
+                                        <b>{Number(d.date.slice(8))}</b>
+                                        {d.off ? (
+                                            "Off"
+                                        ) : (
+                                            <u className={target > 0 && n < target ? "lo" : ""}>
+                                                <i style={{ width: `${target > 0 ? Math.min(100, (n / target) * 100) : n ? 100 : 0}%` }} />
+                                            </u>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    ) : null}
+                </MTop>
+                <div className="m-hs">
+                    <FilterChip onClick={() => goWeek(addDays(weekStart, -7))} aria-label="Previous week">
+                        <ChevronLeft className="h-4 w-4" /> Last week
+                    </FilterChip>
+                    {thisWeek !== weekStart ? <FilterChip onClick={() => goWeek(thisWeek)}>This week</FilterChip> : null}
+                    <FilterChip onClick={() => goWeek(addDays(weekStart, 7))} aria-label="Next week">
+                        Next week <ChevronRight className="h-4 w-4" />
+                    </FilterChip>
+                </div>
+                {people.length > 1 || viewingOther ? (
+                    <select value={owner} onChange={(e) => goOwner(e.target.value)} aria-label="Whose plan">
+                        {people.map((p) => (
+                            <option key={p.id} value={p.id}>
+                                {p.id === me ? `${p.name} (me)` : p.name}
+                            </option>
+                        ))}
+                    </select>
+                ) : null}
+                {q.isLoading ? <Loading /> : null}
+                {canEdit ? <TransferRequestsNote onAdd={(p) => setSheet({ kind: "add", prefill: p })} /> : null}
+                {data && canEdit && data.suggestions.length > 0 ? <SuggestionsCard rows={data.suggestions} onAdd={(s) => setSheet({ kind: "add", prefill: s })} /> : null}
+                {data && !canEdit && empty ? <p className="m-empty">No plan for this week yet.</p> : null}
+                {data && selected ? (
+                    <>
+                        <div className="m-row">
+                            <h2 className="m-h3">
+                                {selected.off ? "Day off" : selected.lock === "today" ? "Today" : `${dayName(selected.date)} ${Number(selected.date.slice(8))}`}{" "}
+                                {selected.off ? null : <span className="m-mu font-medium">{target > 0 ? `${live} of ${target} stops` : `${live} stops`}</span>}
+                            </h2>
+                            {selected.lock === "today" && canEdit ? (
+                                <Chip tone="amber">
+                                    <Lock className="h-3 w-3" /> Can&apos;t move stops
+                                </Chip>
+                            ) : selected.lock === "past" ? (
+                                <Chip tone="em">Done</Chip>
+                            ) : null}
+                        </div>
+                        {selected.off ? (
+                            <div className="m-k text-center">
+                                <p className="py-4 text-base">{OFF_REASON_LABEL[selected.off.reason as OffReason] ?? selected.off.reason}</p>
+                                {canEdit && selected.lock === "open" ? (
+                                    <button type="button" className="m-tx" onClick={() => void setOff(selected.date, null)}>
+                                        Make it a working day
+                                    </button>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        {selected.stops.map((s) => (
+                            <StopCard key={s.id} stop={s} lock={selected.lock} canEdit={canEdit} onCheckin={checkin} onMore={(x) => setSheet({ kind: "actions", stop: x })} />
+                        ))}
+                        {!selected.off && selected.stops.length === 0 ? <p className="m-empty !py-6">{selected.lock === "past" ? "Nothing was planned." : "No stops yet."}</p> : null}
+                        {canEdit && !addDisabledReason ? (
+                            <button type="button" className="m-b fw" onClick={() => setSheet({ kind: "add", date: selected.date })}>
+                                <Plus /> Add stop
+                            </button>
+                        ) : null}
+                        {canEdit && !selected.off && selected.lock === "open" && !selected.stops.some((s) => s.plan_status === "planned") ? (
+                            <button type="button" className="m-tx" onClick={() => setSheet({ kind: "off", date: selected.date })}>
+                                Mark this day off
+                            </button>
+                        ) : null}
+                    </>
+                ) : null}
+                {data ? <ReviewBar data={data} weekStart={weekStart} todayIst={todayIst} canEdit={canEdit} onChanged={refresh} /> : null}
+                {sheets}
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-4 pb-24 sm:pb-0">
@@ -290,42 +447,7 @@ export function PjpTab({
                 </div>
             ) : null}
 
-            {/* Sheets */}
-            <AddStopSheet
-                open={sheet?.kind === "add"}
-                onClose={() => setSheet(null)}
-                days={days}
-                suggestions={data?.suggestions ?? []}
-                initialDate={sheet?.kind === "add" ? (sheet.date ?? (selected?.lock === "open" ? selected.date : null)) : null}
-                prefill={sheet?.kind === "add" ? (sheet.prefill ?? null) : null}
-                onSaved={refresh}
-            />
-            {sheet?.kind === "actions" ? (
-                <StopActionsSheet
-                    stop={sheet.stop}
-                    lock={days.find((d) => d.date === sheet.stop.planned_date)?.lock ?? "open"}
-                    days={days}
-                    canEdit={canEdit}
-                    reportEnabled={data?.review_enabled ?? false}
-                    onClose={() => setSheet(null)}
-                    onChanged={refresh}
-                />
-            ) : null}
-            <HistoryDrawer open={sheet?.kind === "history"} onClose={() => setSheet(null)} weekStart={weekStart} owner={viewingOther ? owner : null} />
-            <Sheet open={sheet?.kind === "off"} onClose={() => setSheet(null)} title={sheet?.kind === "off" ? `Mark ${dayName(sheet.date)} off` : ""}>
-                <div className="space-y-2">
-                    {OFF_REASONS.map((r) => (
-                        <button
-                            key={r}
-                            type="button"
-                            onClick={() => sheet?.kind === "off" && setOff(sheet.date, r)}
-                            className="flex min-h-[44px] w-full items-center rounded-md border border-gray-200 px-3 text-left text-sm font-medium text-gray-800 hover:bg-gray-50"
-                        >
-                            {OFF_REASON_LABEL[r]}
-                        </button>
-                    ))}
-                </div>
-            </Sheet>
+            {sheets}
         </div>
     );
 }
@@ -582,6 +704,7 @@ const REVIEW_CLASS: Record<string, string> = {
  */
 function ReviewBar({ data, weekStart, todayIst, canEdit, onChanged }: { data: WeekResponse; weekStart: string; todayIst: string; canEdit: boolean; onChanged: () => void }) {
     const [busy, setBusy] = useState(false);
+    const phone = useAsmMobile();
     const [sendBack, setSendBack] = useState(false);
     const [note, setNote] = useState("");
     const t = data.targets;
@@ -618,6 +741,48 @@ function ReviewBar({ data, weekStart, todayIst, canEdit, onChanged }: { data: We
         } finally {
             setBusy(false);
         }
+    }
+
+    if (phone) {
+        const canSend = canEdit && review !== "approved" && review !== "submitted";
+        return (
+            <section className="m-k">
+                <div className="m-row">
+                    <h2 className="m-h3">{canSend && data.review_enabled ? "Send the week for review" : "This week"}</h2>
+                    {data.review_enabled && plan ? <Chip tone={review === "approved" ? "em" : review === "submitted" ? "sky" : review === "changes_requested" ? "rose" : "gray"}>{REVIEW_LABEL[review] ?? review}</Chip> : null}
+                </div>
+                <p className="m-mu mt-1">
+                    {shortDays > 0 ? `${shortDays} day${shortDays === 1 ? " is" : "s are"} below ${t.target_per_day} stops. ` : ""}New {nr.new}, repeat {nr.repeat}.
+                </p>
+                {plan?.review_note && (review === "changes_requested" || review === "approved") ? <p className="mt-2">“{plan.review_note}”</p> : null}
+                {data.review_enabled && plan && canSend ? (
+                    <>
+                        {submit.ok ? null : <p className="m-mu mt-2">{submit.reason}</p>}
+                        <button type="button" className="m-b pr fw mt-3" disabled={busy || !submit.ok} onClick={doSubmit}>
+                            <Send /> {review === "changes_requested" ? "Submit again" : "Submit week"}
+                        </button>
+                    </>
+                ) : null}
+                {data.can_review && review === "submitted" ? (
+                    <div className="m-bs">
+                        <button type="button" className="m-b pr" disabled={busy} onClick={() => decide("approved")}>
+                            Approve
+                        </button>
+                        <button type="button" className="m-b rose" disabled={busy} onClick={() => setSendBack((v) => !v)}>
+                            Send back
+                        </button>
+                    </div>
+                ) : null}
+                {sendBack ? (
+                    <div className="mt-3 grid gap-2">
+                        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="What should change? (required)" aria-label="What should change?" />
+                        <button type="button" className="m-b red" disabled={busy || note.trim().length === 0} onClick={() => decide("changes_requested")}>
+                            Send
+                        </button>
+                    </div>
+                ) : null}
+            </section>
+        );
     }
 
     return (

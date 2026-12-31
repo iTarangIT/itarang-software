@@ -247,7 +247,7 @@ export function EcofyCalculator({
         setF((x) => ({ ...x, [k]: e.target.value }));
 
     return (
-        <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+        <div className="m-calc grid gap-5 lg:grid-cols-[1.2fr_1fr]">
             <div className="space-y-3">
                 <div className="flex flex-wrap gap-1">
                     {inputs.map((m) => (
@@ -259,7 +259,7 @@ export function EcofyCalculator({
 
                 {method === "APPLIANCES" && (
                     <div className="rounded-lg border border-gray-200">
-                        <div className="grid grid-cols-[1.6fr_.8fr_.8fr_.9fr_34px] gap-2 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                        <div className="m-applh grid grid-cols-[1.6fr_.8fr_.8fr_.9fr_34px] gap-2 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                             <span>Appliance</span>
                             <span>Watts</span>
                             <span>Qty</span>
@@ -272,7 +272,7 @@ export function EcofyCalculator({
                         {lines.map((l, i) => (
                             <div
                                 key={i}
-                                className="grid grid-cols-[1.6fr_.8fr_.8fr_.9fr_34px] items-center gap-2 border-t border-gray-100 px-3 py-1.5 text-sm"
+                                className="m-appl grid grid-cols-[1.6fr_.8fr_.8fr_.9fr_34px] items-center gap-2 border-t border-gray-100 px-3 py-1.5 text-sm"
                             >
                                 <span className="text-gray-900">
                                     {l.applianceName}
@@ -284,6 +284,7 @@ export function EcofyCalculator({
                                     className={inputCls}
                                     type="number"
                                     min={1}
+                                    aria-label={`${l.applianceName}, watts each`}
                                     value={l.watts}
                                     onChange={(e) =>
                                         updateLines((x) => x.map((y, j) => (j === i ? { ...y, watts: Number(e.target.value) } : y)))
@@ -293,6 +294,7 @@ export function EcofyCalculator({
                                     className={inputCls}
                                     type="number"
                                     min={1}
+                                    aria-label={`${l.applianceName}, how many`}
                                     value={l.quantity}
                                     onChange={(e) =>
                                         updateLines((x) => x.map((y, j) => (j === i ? { ...y, quantity: Number(e.target.value) } : y)))

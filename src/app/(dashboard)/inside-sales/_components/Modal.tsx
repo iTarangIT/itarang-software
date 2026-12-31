@@ -8,6 +8,8 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import { createPortal } from "react-dom";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { MSheet } from "@/components/asm-mobile/kit";
 
 type Props = {
     open: boolean;
@@ -37,8 +39,9 @@ export function Modal({
     footer,
     closeOnBackdrop = true,
 }: Props) {
+    const phone = useAsmMobile();
     useEffect(() => {
-        if (!open) return;
+        if (!open || phone) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape") onClose();
         };
@@ -48,10 +51,18 @@ export function Modal({
             document.body.style.overflow = "";
             window.removeEventListener("keydown", onKey);
         };
-    }, [open, onClose]);
+    }, [open, onClose, phone]);
 
     if (!open) return null;
     if (typeof window === "undefined") return null;
+    // An ASM on a phone: the same form as a sheet from the bottom.
+    if (phone) {
+        return (
+            <MSheet onClose={onClose} title={title} sub={subtitle} full={width !== "sm"} footer={footer} closeOnBackdrop={closeOnBackdrop}>
+                {children}
+            </MSheet>
+        );
+    }
 
     return createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

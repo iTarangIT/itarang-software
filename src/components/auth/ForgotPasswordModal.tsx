@@ -86,7 +86,7 @@ export default function ForgotPasswordModal({ open, email, onClose }: Props) {
     const isSending = phase === 'sending';
 
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 max-md:items-end max-md:p-0">
             <div
                 className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150"
                 onClick={() => {
@@ -97,7 +97,7 @@ export default function ForgotPasswordModal({ open, email, onClose }: Props) {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="forgot-password-title"
-                className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-black/5 p-6 animate-in fade-in zoom-in-95 duration-150"
+                className="relative w-full max-w-md max-md:max-w-none rounded-2xl max-md:rounded-b-none max-md:rounded-t-[26px] max-md:pb-[calc(24px+env(safe-area-inset-bottom))] bg-white shadow-2xl ring-1 ring-black/5 p-6 animate-in fade-in zoom-in-95 duration-150"
             >
                 <div className="flex items-start gap-4">
                     <div

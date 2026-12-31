@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Search, Send } from "lucide-react";
 import { PJP_PURPOSES, PURPOSE_LABEL, shortDate, type PjpPurpose } from "@/lib/pjp/pjpRules";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Sheet } from "./Sheet";
 import { ApiError, NEW_LEAD_HREF, api, type DealerHit, type RevisitCard, type Suggestion, type WeekDay } from "./pjpClient";
 
@@ -195,14 +196,14 @@ export function AddStopSheet({
                 <div className="space-y-3">
                     <label className="block text-sm">
                         <span className="text-gray-700">Day</span>
-                        <select value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+                        <TapSelect aria-label="Day" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
                             {openDays.map((d) => (
                                 <option key={d.date} value={d.date}>
                                     {shortDate(d.date)}
                                     {d.stops.length ? ` · ${d.stops.length} stop${d.stops.length === 1 ? "" : "s"}` : ""}
                                 </option>
                             ))}
-                        </select>
+                        </TapSelect>
                     </label>
 
                     {asking ? (
@@ -271,7 +272,7 @@ export function AddStopSheet({
                         <div>
                             <label className="block text-sm">
                                 <span className="text-gray-700">Dealer</span>
-                                <span className="mt-1 flex items-center gap-2 rounded-md border border-gray-300 px-3">
+                                <span className="m-findbox mt-1 flex items-center gap-2 rounded-md border border-gray-300 px-3">
                                     <Search className="h-4 w-4 text-gray-400" />
                                     <input
                                         autoFocus

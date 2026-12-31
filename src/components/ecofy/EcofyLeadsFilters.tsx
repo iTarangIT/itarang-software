@@ -5,6 +5,10 @@
 // questions that make sense for an Ecofy case: stage, temperature, segment
 // and — for the Sales Head — owner.
 
+import { useState } from "react";
+import { MSheet } from "@/components/asm-mobile/kit";
+import { TapSelect } from "@/components/asm-mobile/fields";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { QUEUE_SELECT_CLASS, QueueFilterField } from "@/components/leads/QueueFilterBar";
 import { ECOFY_ROLE_LABEL, ECOFY_STAGE_LABELS } from "@/lib/ecofy/access";
@@ -35,6 +39,79 @@ export function EcofyLeadsFilters({
 }) {
     const assignees = useEcofyAssignees(showOwner && open);
     const activeCount = countEcofyFilters(values);
+    const [sheet, setSheet] = useState(false);
+
+    const phone = useAsmMobile();
+    const fields = (
+        <>
+                        <QueueFilterField label="Stage">
+                            <TapSelect value={values.stage} onChange={(e) => onChange("stage", e.target.value)} className={QUEUE_SELECT_CLASS}>
+                                <option value="">Any stage</option>
+                                {Object.entries(ECOFY_STAGE_LABELS).map(([k, v]) => (
+                                    <option key={k} value={k}>
+                                        {k} · {v}
+                                    </option>
+                                ))}
+                            </TapSelect>
+                        </QueueFilterField>
+                        <QueueFilterField label="Temperature">
+                            <TapSelect value={values.temperature} onChange={(e) => onChange("temperature", e.target.value)} className={QUEUE_SELECT_CLASS}>
+                                <option value="">Any temperature</option>
+                                <option value="HOT">Hot</option>
+                                <option value="WARM">Warm</option>
+                            </TapSelect>
+                        </QueueFilterField>
+                        <QueueFilterField label="Segment">
+                            <TapSelect value={values.segment} onChange={(e) => onChange("segment", e.target.value)} className={QUEUE_SELECT_CLASS}>
+                                <option value="">Any segment</option>
+                                {ECOFY_SEGMENTS.map((s) => (
+                                    <option key={s} value={s}>
+                                        {s === "CI" ? "C&I" : s}
+                                    </option>
+                                ))}
+                            </TapSelect>
+                        </QueueFilterField>
+                        {showOwner && (
+                            <QueueFilterField label="Owner">
+                                <TapSelect value={values.assignee} onChange={(e) => onChange("assignee", e.target.value)} className={QUEUE_SELECT_CLASS}>
+                                    <option value="">Anyone</option>
+                                    <option value="none">Unassigned</option>
+                                    {(assignees.data ?? []).map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.name} ({ECOFY_ROLE_LABEL[a.role] ?? a.role})
+                                        </option>
+                                    ))}
+                                </TapSelect>
+                            </QueueFilterField>
+                        )}
+        </>
+    );
+    if (phone) {
+        return (
+            <>
+                <button type="button" className="m-b sq" aria-label={activeCount ? `Filters, ${activeCount} on` : "Filters"} onClick={() => setSheet(true)}>
+                    <SlidersHorizontal className={activeCount ? "text-[#0b72a8]" : undefined} />
+                </button>
+                <MSheet
+                    open={sheet}
+                    onClose={() => setSheet(false)}
+                    title="Filters"
+                    footer={
+                        <>
+                            <button type="button" className="m-b" disabled={activeCount === 0} onClick={onReset}>
+                                Clear
+                            </button>
+                            <button type="button" className="m-b pr" onClick={() => setSheet(false)}>
+                                Show results
+                            </button>
+                        </>
+                    }
+                >
+                    <div className="m-form grid gap-4">{fields}</div>
+                </MSheet>
+            </>
+        );
+    }
 
     return (
         <>
@@ -57,46 +134,7 @@ export function EcofyLeadsFilters({
                 // while the panel drops to its own line below the row's buttons.
                 <div className="order-last w-full border-t border-gray-100 pt-3">
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-                        <QueueFilterField label="Stage">
-                            <select value={values.stage} onChange={(e) => onChange("stage", e.target.value)} className={QUEUE_SELECT_CLASS}>
-                                <option value="">Any stage</option>
-                                {Object.entries(ECOFY_STAGE_LABELS).map(([k, v]) => (
-                                    <option key={k} value={k}>
-                                        {k} · {v}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-                        <QueueFilterField label="Temperature">
-                            <select value={values.temperature} onChange={(e) => onChange("temperature", e.target.value)} className={QUEUE_SELECT_CLASS}>
-                                <option value="">Any temperature</option>
-                                <option value="HOT">Hot</option>
-                                <option value="WARM">Warm</option>
-                            </select>
-                        </QueueFilterField>
-                        <QueueFilterField label="Segment">
-                            <select value={values.segment} onChange={(e) => onChange("segment", e.target.value)} className={QUEUE_SELECT_CLASS}>
-                                <option value="">Any segment</option>
-                                {ECOFY_SEGMENTS.map((s) => (
-                                    <option key={s} value={s}>
-                                        {s === "CI" ? "C&I" : s}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-                        {showOwner && (
-                            <QueueFilterField label="Owner">
-                                <select value={values.assignee} onChange={(e) => onChange("assignee", e.target.value)} className={QUEUE_SELECT_CLASS}>
-                                    <option value="">Anyone</option>
-                                    <option value="none">Unassigned</option>
-                                    {(assignees.data ?? []).map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.name} ({ECOFY_ROLE_LABEL[a.role] ?? a.role})
-                                        </option>
-                                    ))}
-                                </select>
-                            </QueueFilterField>
-                        )}
+                        {fields}
                     </div>
                     <div className="mt-3 flex justify-end">
                         <button

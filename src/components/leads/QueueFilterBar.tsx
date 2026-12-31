@@ -20,6 +20,9 @@
  * data the user cannot see.
  */
 
+import { TapSelect } from "@/components/asm-mobile/fields";
+import { IconButton, MSheet } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import {
     ArrowDownWideNarrow,
     ArrowUpNarrowWide,
@@ -117,6 +120,218 @@ export function QueueFilterBar({
     const canReset = activeCount > 0 || sorted;
     const cities =
         regions.find((r) => r.state === values.state)?.cities ?? [];
+    const phone = useAsmMobile();
+
+    const fields = (
+        <>
+            <QueueFilterField label="Lead status">
+                <TapSelect
+                    value={values.status}
+                    onChange={(e) => onChange("status", e.target.value)}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any status</option>
+                    {LEAD_STATUS_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+
+            <QueueFilterField label="Interest">
+                <TapSelect
+                    value={values.interest}
+                    onChange={(e) => onChange("interest", e.target.value)}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any interest</option>
+                    {INTEREST_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+
+            <QueueFilterField label="Business type">
+                <TapSelect
+                    value={values.business_type}
+                    onChange={(e) => onChange("business_type", e.target.value)}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any type</option>
+                    {BUSINESS_TYPE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                    <option value={BUSINESS_TYPE_UNSET}>
+                        {BUSINESS_TYPE_UNSET_LABEL}
+                    </option>
+                </TapSelect>
+            </QueueFilterField>
+
+            <QueueFilterField label="State">
+                <TapSelect
+                    value={values.state}
+                    onChange={(e) => {
+                        onChange("state", e.target.value);
+                        // The city goes with it. A city left behind
+                        // from the previous state ANDs with the new
+                        // one and matches nothing — an empty table
+                        // caused by a filter the user thought they
+                        // had just changed.
+                        if (values.city) onChange("city", "");
+                    }}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any state</option>
+                    {regions.map((r) => (
+                        <option key={r.state} value={r.state}>
+                            {r.state}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+
+            <QueueFilterField label="City">
+                <TapSelect
+                    value={values.city}
+                    onChange={(e) => onChange("city", e.target.value)}
+                    // A city list with no state chosen would be every
+                    // city in the queue, and picking one of those is a
+                    // filter whose meaning the user cannot see.
+                    disabled={!values.state}
+                    className={`${QUEUE_SELECT_CLASS} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+                    title={
+                        values.state
+                            ? undefined
+                            : "Choose a state first"
+                    }
+                >
+                    <option value="">
+                        {values.state ? "Any city" : "Choose a state first"}
+                    </option>
+                    {cities.map((c) => (
+                        <option key={c} value={c}>
+                            {c}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+
+            <QueueFilterField label={`${dateLabel} from`}>
+                <input
+                    type="date"
+                    value={values.from}
+                    // Never after the other end. A range with the ends
+                    // crossed matches nothing, and an empty table with
+                    // no explanation reads as a broken screen.
+                    max={values.to || undefined}
+                    onChange={(e) => onChange("from", e.target.value)}
+                    className={QUEUE_SELECT_CLASS}
+                />
+            </QueueFilterField>
+
+            <QueueFilterField label={`${dateLabel} to`}>
+                <input
+                    type="date"
+                    value={values.to}
+                    min={values.from || undefined}
+                    onChange={(e) => onChange("to", e.target.value)}
+                    className={QUEUE_SELECT_CLASS}
+                />
+            </QueueFilterField>
+
+            {children}
+
+            {onSortChange && (
+                <>
+                    <QueueFilterField label="Sort by">
+                        <TapSelect
+                            value={sort.sort}
+                            onChange={(e) =>
+                                onSortChange({
+                                    sort: e.target.value as QueueSortKey | "",
+                                    // A fresh column starts ascending —
+                                    // keeping "desc" from the previous one
+                                    // would flip A→Z to Z→A unasked.
+                                    dir: "asc",
+                                })
+                            }
+                            className={QUEUE_SELECT_CLASS}
+                        >
+                            {QUEUE_SORT_OPTIONS.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                    {o.label}
+                                </option>
+                            ))}
+                        </TapSelect>
+                    </QueueFilterField>
+
+                    <QueueFilterField label="Order">
+                        <button
+                            type="button"
+                            disabled={!sorted}
+                            aria-pressed={sort.dir === "desc"}
+                            onClick={() =>
+                                onSortChange({
+                                    ...sort,
+                                    dir: sort.dir === "asc" ? "desc" : "asc",
+                                })
+                            }
+                            title={
+                                sorted
+                                    ? `Ascending = ${QUEUE_SORT_ASC_LABEL[sort.sort as QueueSortKey]} — click to flip`
+                                    : "Choose a column to sort by first"
+                            }
+                            className={`${QUEUE_SELECT_CLASS} inline-flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+                        >
+                            <span>
+                                {!sorted
+                                    ? "Choose a column first"
+                                    : sort.dir === "asc"
+                                      ? "Ascending"
+                                      : "Descending"}
+                            </span>
+                            {sort.dir === "asc" ? (
+                                <ArrowUpNarrowWide className="h-4 w-4 shrink-0" />
+                            ) : (
+                                <ArrowDownWideNarrow className="h-4 w-4 shrink-0" />
+                            )}
+                        </button>
+                    </QueueFilterField>
+                </>
+            )}
+        </>
+    );
+
+    if (phone) {
+        return (
+            <>
+                <IconButton icon={SlidersHorizontal} label="Filters" className="m-b sq relative" aria-label={activeCount ? `Filters, ${activeCount} on` : "Filters"} count={activeCount || undefined} onClick={onToggle} />
+                <MSheet
+                    open={open}
+                    onClose={onToggle}
+                    title="Filters"
+                    full
+                    footer={
+                        <>
+                            <button type="button" className="m-b" onClick={onReset} disabled={!canReset}>
+                                Reset
+                            </button>
+                            <button type="button" className="m-b pr" onClick={onToggle}>
+                                Show results
+                            </button>
+                        </>
+                    }
+                >
+                    <div className="grid gap-4">{fields}</div>
+                </MSheet>
+            </>
+        );
+    }
 
     return (
         <>
@@ -151,186 +366,7 @@ export function QueueFilterBar({
                 // component renders a fragment rather than its own box.
                 <div className="order-last w-full border-t border-gray-100 pt-3">
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-                        <QueueFilterField label="Lead status">
-                            <select
-                                value={values.status}
-                                onChange={(e) => onChange("status", e.target.value)}
-                                className={QUEUE_SELECT_CLASS}
-                            >
-                                <option value="">Any status</option>
-                                {LEAD_STATUS_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-
-                        <QueueFilterField label="Interest">
-                            <select
-                                value={values.interest}
-                                onChange={(e) => onChange("interest", e.target.value)}
-                                className={QUEUE_SELECT_CLASS}
-                            >
-                                <option value="">Any interest</option>
-                                {INTEREST_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-
-                        <QueueFilterField label="Business type">
-                            <select
-                                value={values.business_type}
-                                onChange={(e) => onChange("business_type", e.target.value)}
-                                className={QUEUE_SELECT_CLASS}
-                            >
-                                <option value="">Any type</option>
-                                {BUSINESS_TYPE_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                                <option value={BUSINESS_TYPE_UNSET}>
-                                    {BUSINESS_TYPE_UNSET_LABEL}
-                                </option>
-                            </select>
-                        </QueueFilterField>
-
-                        <QueueFilterField label="State">
-                            <select
-                                value={values.state}
-                                onChange={(e) => {
-                                    onChange("state", e.target.value);
-                                    // The city goes with it. A city left behind
-                                    // from the previous state ANDs with the new
-                                    // one and matches nothing — an empty table
-                                    // caused by a filter the user thought they
-                                    // had just changed.
-                                    if (values.city) onChange("city", "");
-                                }}
-                                className={QUEUE_SELECT_CLASS}
-                            >
-                                <option value="">Any state</option>
-                                {regions.map((r) => (
-                                    <option key={r.state} value={r.state}>
-                                        {r.state}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-
-                        <QueueFilterField label="City">
-                            <select
-                                value={values.city}
-                                onChange={(e) => onChange("city", e.target.value)}
-                                // A city list with no state chosen would be every
-                                // city in the queue, and picking one of those is a
-                                // filter whose meaning the user cannot see.
-                                disabled={!values.state}
-                                className={`${QUEUE_SELECT_CLASS} disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
-                                title={
-                                    values.state
-                                        ? undefined
-                                        : "Choose a state first"
-                                }
-                            >
-                                <option value="">
-                                    {values.state ? "Any city" : "Choose a state first"}
-                                </option>
-                                {cities.map((c) => (
-                                    <option key={c} value={c}>
-                                        {c}
-                                    </option>
-                                ))}
-                            </select>
-                        </QueueFilterField>
-
-                        <QueueFilterField label={`${dateLabel} from`}>
-                            <input
-                                type="date"
-                                value={values.from}
-                                // Never after the other end. A range with the ends
-                                // crossed matches nothing, and an empty table with
-                                // no explanation reads as a broken screen.
-                                max={values.to || undefined}
-                                onChange={(e) => onChange("from", e.target.value)}
-                                className={QUEUE_SELECT_CLASS}
-                            />
-                        </QueueFilterField>
-
-                        <QueueFilterField label={`${dateLabel} to`}>
-                            <input
-                                type="date"
-                                value={values.to}
-                                min={values.from || undefined}
-                                onChange={(e) => onChange("to", e.target.value)}
-                                className={QUEUE_SELECT_CLASS}
-                            />
-                        </QueueFilterField>
-
-                        {children}
-
-                        {onSortChange && (
-                            <>
-                                <QueueFilterField label="Sort by">
-                                    <select
-                                        value={sort.sort}
-                                        onChange={(e) =>
-                                            onSortChange({
-                                                sort: e.target.value as QueueSortKey | "",
-                                                // A fresh column starts ascending —
-                                                // keeping "desc" from the previous one
-                                                // would flip A→Z to Z→A unasked.
-                                                dir: "asc",
-                                            })
-                                        }
-                                        className={QUEUE_SELECT_CLASS}
-                                    >
-                                        {QUEUE_SORT_OPTIONS.map((o) => (
-                                            <option key={o.value} value={o.value}>
-                                                {o.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </QueueFilterField>
-
-                                <QueueFilterField label="Order">
-                                    <button
-                                        type="button"
-                                        disabled={!sorted}
-                                        aria-pressed={sort.dir === "desc"}
-                                        onClick={() =>
-                                            onSortChange({
-                                                ...sort,
-                                                dir: sort.dir === "asc" ? "desc" : "asc",
-                                            })
-                                        }
-                                        title={
-                                            sorted
-                                                ? `Ascending = ${QUEUE_SORT_ASC_LABEL[sort.sort as QueueSortKey]} — click to flip`
-                                                : "Choose a column to sort by first"
-                                        }
-                                        className={`${QUEUE_SELECT_CLASS} inline-flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
-                                    >
-                                        <span>
-                                            {!sorted
-                                                ? "Choose a column first"
-                                                : sort.dir === "asc"
-                                                  ? "Ascending"
-                                                  : "Descending"}
-                                        </span>
-                                        {sort.dir === "asc" ? (
-                                            <ArrowUpNarrowWide className="h-4 w-4 shrink-0" />
-                                        ) : (
-                                            <ArrowDownWideNarrow className="h-4 w-4 shrink-0" />
-                                        )}
-                                    </button>
-                                </QueueFilterField>
-                            </>
-                        )}
+                        {fields}
                     </div>
 
                     <div className="mt-3 flex justify-end">

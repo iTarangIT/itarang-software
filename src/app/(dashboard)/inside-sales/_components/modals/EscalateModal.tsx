@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Modal } from "../Modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,13 +98,13 @@ export function EscalateModal({ open, onClose, leadId, viewerRole, onSuccess }: 
             <form onSubmit={submit} className="space-y-4">
                 <div>
                     <Label>Reason</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
                     >
                         {reasons.map((r) => <option key={r} value={r}>{r.replaceAll("_", " ")}</option>)}
-                    </select>
+                    </TapSelect>
                 </div>
                 <div>
                     <Label>Urgency</Label>

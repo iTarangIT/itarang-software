@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle2, Loader2, MapPin, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MAX_VISIT_ACCURACY_M, checkVisitLocation, checkVisitPhoto } from "@/lib/visits/verifiedCapture";
 
@@ -42,6 +43,7 @@ export function VerifiedVisitCapture({
     const [uploading, setUploading] = useState(false);
     const [preview, setPreview] = useState<string | null>(null);
     const fileRef = useRef<HTMLInputElement>(null);
+    const phone = useAsmMobile();
 
     useEffect(() => () => {
         if (preview) URL.revokeObjectURL(preview);
@@ -148,6 +150,45 @@ export function VerifiedVisitCapture({
                 >
                     <RotateCcw className="h-3.5 w-3.5" /> Retake
                 </Button>
+            </div>
+        );
+    }
+
+    if (phone) {
+        // The same two steps as one big button: location first, then the camera.
+        const step2 = locOk;
+        const reading = locState === "loading";
+        return (
+            <div className="space-y-2">
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) void upload(f);
+                    }}
+                />
+                <button type="button" className="m-shot" disabled={disabled || uploading || reading} onClick={() => (step2 ? fileRef.current?.click() : readLocation())}>
+                    {uploading || reading ? <Loader2 className="animate-spin" /> : step2 ? <Camera /> : <MapPin />}
+                    {uploading ? "Saving the photo…" : reading ? "Reading your location…" : step2 ? "2. Take the shop photo" : loc ? "Read location again" : "1. Read my location"}
+                    <small>
+                        {step2 && loc ? `Location OK, within ${Math.round(loc.accuracy)} m` : `Turn on location. It must be accurate to ${MAX_VISIT_ACCURACY_M} m.`}
+                    </small>
+                </button>
+                {step2 && !uploading ? (
+                    <button type="button" className="m-tx" onClick={readLocation} disabled={disabled || reading}>
+                        Read location again
+                    </button>
+                ) : null}
+                {message && (
+                    <p className="m-note rose" role="alert">
+                        {message}
+                    </p>
+                )}
             </div>
         );
     }

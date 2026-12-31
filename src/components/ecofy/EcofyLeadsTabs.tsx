@@ -5,6 +5,8 @@
 // / ISR / Sales Head reads this page the way they read their own queue.
 
 import { AlarmClock, CalendarClock, CheckCheck, Inbox, ListChecks, Users } from "lucide-react";
+import { FilterChip } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import type { EcofyViewerKind } from "@/lib/ecofy/access";
 import { ECOFY_TAB_LABELS, ecofyTabsFor, type EcofyListCounts, type EcofyListTab } from "@/lib/ecofy/listTypes";
 
@@ -28,6 +30,18 @@ export function EcofyLeadsTabs({
     counts: EcofyListCounts | null;
     onChange: (tab: EcofyListTab) => void;
 }) {
+    const phone = useAsmMobile();
+    if (phone) {
+        return (
+            <div className="m-hs" role="group" aria-label="Ecofy leads">
+                {ecofyTabsFor(kind).map((tab) => (
+                    <FilterChip key={tab} on={tab === active} count={counts?.[tab] ?? null} onClick={() => onChange(tab)}>
+                        {ECOFY_TAB_LABELS[kind][tab]}
+                    </FilterChip>
+                ))}
+            </div>
+        );
+    }
     return (
         <div className="flex overflow-x-auto border-b border-gray-100">
             {ecofyTabsFor(kind).map((tab) => {

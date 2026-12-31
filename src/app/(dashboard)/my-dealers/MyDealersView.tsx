@@ -18,7 +18,9 @@ import {
 } from "@/lib/dealers/accountHealthRules";
 import type { DealerHealthRow } from "@/lib/dealers/accountHealth";
 import { OrderClaimBadge, OrderClaimsList, OrderPlacedButton } from "@/components/accounts/OrderClaims";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { InfoTip } from "@/components/ui/info-tip";
+import { MyDealersMobile } from "./MyDealersMobile";
 
 const BUCKET_TONE: Record<AccountBucket, string> = {
     active: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -61,6 +63,7 @@ const matchesWhose = (scope: MyDealerRow["scope"], w: Whose) =>
     w === "" || (w === "mine_team" ? scope === "own" || scope === "team" : scope === w);
 
 export function MyDealersView() {
+    const phone = useAsmMobile();
     const [bucket, setBucket] = useState<AccountBucket | "">("");
     // null = the scope's default: an ASM opens on their own + team dealers (25 Nov item 9
     // added every other onboarded dealer to their list, under "Other dealers").
@@ -117,6 +120,32 @@ export function MyDealersView() {
                 No dealers assigned to you yet.{" "}
                 <InfoTip>Your Sales Head assigns dealer owners on the Accounts page.</InfoTip>
             </p>
+        );
+    }
+
+    if (phone) {
+        return (
+            <MyDealersMobile
+                rows={visible}
+                canRecordOrders={Boolean(data?.can_record_orders)}
+                visitLabel={lastVisitLabel}
+                scopes={
+                    data?.scope && data.scope !== "own"
+                        ? whoseOptions.map((w) => ({
+                              key: w || "all",
+                              label: w === "other" && data.scope === "team" ? "Other dealers" : w ? WHOSE_LABEL[w] : "All",
+                              count: allRows.filter((r) => matchesWhose(r.scope, w)).length,
+                              on: whose === w,
+                              onClick: () => setWhose(w),
+                          }))
+                        : []
+                }
+                buckets={[
+                    { key: "all", label: "All", count: rows.length, on: bucket === "" && !notVisitedOnly, onClick: () => { setBucket(""); setNotVisitedOnly(false); } },
+                    { key: "nv", label: "Not visited in 30 days", count: notVisitedCount, on: notVisitedOnly, onClick: () => setNotVisitedOnly((v) => !v) },
+                    ...ACCOUNT_BUCKETS.filter((b) => counts[b] > 0).map((b) => ({ key: b, label: ACCOUNT_BUCKET_LABELS[b], count: counts[b], on: bucket === b, onClick: () => setBucket(bucket === b ? "" : b) })),
+                ]}
+            />
         );
     }
 

@@ -17,6 +17,9 @@
  */
 
 import { useState } from "react";
+import { toast } from "sonner";
+import { FilterChip } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { Download, Loader2 } from "lucide-react";
 
 type Props = {
@@ -42,6 +45,7 @@ export function QueueCsvButton({
     format = "csv",
     label,
 }: Props) {
+    const phone = useAsmMobile();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [note, setNote] = useState<string | null>(null);
@@ -75,6 +79,7 @@ export function QueueCsvButton({
 
             if (truncated) {
                 setNote(`Downloaded the first ${rows} of ${total} leads.`);
+                if (phone) toast.message(`Downloaded the first ${rows} of ${total} leads.`);
             } else if (rows === 0) {
                 // Not an error — the filters simply matched nothing. Said out
                 // loud because a downloaded file with one header row and no data
@@ -86,6 +91,15 @@ export function QueueCsvButton({
         } finally {
             setBusy(false);
         }
+    }
+
+    if (phone) {
+        return (
+            <FilterChip onClick={() => void download()} disabled={disabled || busy}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {error ? "Try CSV again" : format === "xlsx" ? "Excel" : "CSV"}
+            </FilterChip>
+        );
     }
 
     return (
