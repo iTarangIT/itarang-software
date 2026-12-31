@@ -139,6 +139,8 @@ describe("the PAN session without a callback address", () => {
     expect(body.notifications).toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(await finishPanSession(t, came)).toBe("saved");
+    for (const [, init] of fetcher.mock.calls.slice(1)) expect(JSON.parse(String(init.body)).initial_decentro_transaction_id).toBe("T2");
+    expect(JSON.parse(String(fetcher.mock.calls[2][1].body)).file_urn).toBe("in.gov.pan-PANCR-ABCDE1234F");
     expect(h.primary).toHaveBeenCalledWith("LEAD-1", expect.objectContaining({ panNumber: "ABCDE1234F", digilocker: expect.objectContaining({ status: "SUCCESS" }) }));
   });
 
