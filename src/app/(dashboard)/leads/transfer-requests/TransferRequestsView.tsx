@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Seg } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, X } from "lucide-react";
@@ -52,6 +54,7 @@ const tone: Record<TransferRequestStatus, string> = {
 };
 
 export function TransferRequestsView({ me, initialTab }: { me: string; initialTab: Tab }) {
+    const phone = useAsmMobile();
     const qc = useQueryClient();
     const [tab, setTab] = useState<Tab>(initialTab);
     const [busy, setBusy] = useState<string | null>(null);
@@ -113,7 +116,7 @@ export function TransferRequestsView({ me, initialTab }: { me: string; initialTa
                         </div>
                     </div>
                     {r.status === "pending" ? (
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className={phone ? "m-grow flex w-full items-center gap-2" : "flex shrink-0 items-center gap-2"}>
                             {r.can_decide ? (
                                 <>
                                     <button
@@ -174,7 +177,18 @@ export function TransferRequestsView({ me, initialTab }: { me: string; initialTa
 
     return (
         <div className="space-y-4">
-            <div className="flex gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1 text-sm">
+            {phone && (
+                <Seg
+                    label="Requests"
+                    value={tab}
+                    options={[
+                        ["decide", "For me to decide"],
+                        ["mine", "My requests"],
+                    ]}
+                    onChange={setTab}
+                />
+            )}
+            <div className="m-hide flex gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1 text-sm">
                 {(["decide", "mine"] as Tab[]).map((t) => (
                     <button
                         key={t}

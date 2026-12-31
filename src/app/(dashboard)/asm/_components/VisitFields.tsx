@@ -18,6 +18,8 @@ import { isBusinessType, type BusinessType } from "@/lib/leads/businessType";
 import { storedSegments } from "@/lib/leads/segments";
 import { BusinessTypeSegmentPicker, typeSegmentProblem } from "@/components/leads/BusinessTypeSegmentPicker";
 import { PhotoUploader } from "./PhotoUploader";
+import { QuickDates, TapSelect } from "@/components/asm-mobile/fields";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { VerifiedVisitCapture, type CapturedVisit } from "@/components/visits/VerifiedVisitCapture";
 import { istDay } from "@/lib/visits/verifiedCapture";
 import {
@@ -361,13 +363,15 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
         segments,
         setSegments,
     } = form;
+    // On the phone the photo and location come first: they are taken standing at the shop.
+    const phone = useAsmMobile();
 
     return (
-        <div className="space-y-4">
+        <div className={phone ? "flex flex-col gap-4" : "space-y-4"}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                     <Label>Visit status</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                         value={visitStatus}
                         onChange={(e) => setVisitStatus(e.target.value as VisitStatus)}
@@ -377,9 +381,9 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                                 {STATUS_LABELS[s]}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
-                <div>
+                <div className={verify ? "m-hide" : undefined}>
                     <Label>
                         {visitStatus === "visited"
                             ? "Actual visit date"
@@ -411,7 +415,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                     <Label>
                         Outcome <span className="text-rose-600">*</span>
                     </Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                         value={outcome}
                         onChange={(e) =>
@@ -424,7 +428,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                                 {VISIT_OUTCOME_LABELS[o]}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
             )}
 
@@ -449,7 +453,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                             Interest{" "}
                             {auto.interest && <span className="text-[11px] text-emerald-700">(auto)</span>}
                         </Label>
-                        <select
+                        <TapSelect
                             className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                             value={interestTo}
                             onChange={(e) => setInterestTo(e.target.value as Interest | "")}
@@ -458,7 +462,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                             {(["hot", "warm", "cold"] as const).map((i) => (
                                 <option key={i} value={i}>{i}</option>
                             ))}
-                        </select>
+                        </TapSelect>
                     </div>
                 </div>
             )}
@@ -476,7 +480,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
             </div>
 
             {verify ? (
-                <div>
+                <div className={phone ? "order-first" : undefined}>
                     <Label>
                         Shop photo and location <span className="text-rose-600">*</span>
                     </Label>
@@ -544,7 +548,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
             <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-2 md:grid-cols-2">
                 <div>
                     <Label>Next action</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                         value={nextAction}
                         onChange={(e) =>
@@ -556,7 +560,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                                 {NEXT_ACTION_LABELS[n]}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                     <p className="mt-1 text-[11px] text-gray-500">
                         Mark Won, Mark Lost and Escalate open their form after
                         you save.
@@ -568,6 +572,7 @@ export function VisitFields({ form, leadId }: { form: UseVisitForm; leadId: stri
                             Next visit date{" "}
                             <span className="text-rose-600">*</span>
                         </Label>
+                        <QuickDates value={nextVisitDate} onPick={setNextVisitDate} />
                         <Input
                             type="date"
                             value={nextVisitDate}

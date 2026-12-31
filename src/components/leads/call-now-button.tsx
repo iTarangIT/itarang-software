@@ -16,7 +16,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { PhoneCall, AlertTriangle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,11 +38,14 @@ export function CallNowButton({
     leadName,
     disabled,
     onQueued,
+    trigger,
 }: {
     leadId: string;
     leadName: string;
     disabled?: boolean;
     onQueued?: () => void;
+    /** Draw another button that opens the same pop-up (the ASM phone layout). */
+    trigger?: (open: () => void) => ReactNode;
 }) {
     const [open, setOpen] = useState(false);
     const [sending, setSending] = useState(false);
@@ -83,7 +86,7 @@ export function CallNowButton({
 
     return (
         <>
-            <Button
+            {trigger ? trigger(() => setOpen(true)) : <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setOpen(true)}
@@ -95,7 +98,7 @@ export function CallNowButton({
             >
                 <PhoneCall className="w-3.5 h-3.5" />
                 Call now
-            </Button>
+            </Button>}
 
             {open && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

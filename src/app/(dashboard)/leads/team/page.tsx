@@ -14,7 +14,7 @@ export default async function TeamLeadsPage() {
     return (
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-5 max-w-[1400px]">
             <header className="space-y-3">
-                <div>
+                <div className="m-hide">
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Team leads</h1>
                     <p className="mt-1 text-sm text-gray-500">
                         Leads your team owns, newest action first, with the latest comment on each.

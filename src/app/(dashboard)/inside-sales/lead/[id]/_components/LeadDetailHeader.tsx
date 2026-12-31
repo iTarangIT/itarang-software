@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { MessageCircle, AlertCircle, RotateCcw, ShieldAlert } from "lucide-react";
 import { CallNowButton } from "@/components/leads/call-now-button";
+import { whatsappHref } from "@/lib/leads/whatsappHref";
 import { NEODOVE_ADMIN_ROLES } from "@/lib/neodove/roles";
 import { wonWithoutQuote, type LeadDetailBundle } from "@/lib/inside-sales/types";
 import { WonWithoutQuoteChip } from "@/components/leads/won-without-quote-chip";
@@ -68,14 +69,6 @@ function senderRole(role: string | null | undefined): string {
     if (r === "asm") return "ASM";
     if (r === "inside_sales_rep") return "ISR";
     return role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/** wa.me wants the number with its country code and digits only. */
-function whatsappHref(phone: string): string | null {
-    let d = phone.replace(/\D/g, "");
-    if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
-    if (d.length === 10) d = `91${d}`;
-    return d.length >= 11 ? `https://wa.me/${d}` : null;
 }
 
 /**

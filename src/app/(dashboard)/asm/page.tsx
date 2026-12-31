@@ -26,6 +26,7 @@ export default async function AsmQueuePage() {
     ]);
     // ID 199: a manager's direct reports, for the Team member pick.
     const teamPeople = exportsOwnLeadsOnly(user.role) ? await getTeamPeople(user.id) : [];
+    const teamIds = exportsOwnLeadsOnly(user.role) ? await getTeamMemberIds(user.id) : [];
     // E-401: the week plan lives on its own page; the link shows once the tables exist.
     const pjpOn = user.role === "asm" && (await hasPjp());
     // 23 Dec 2026: Ecofy is not for Trontek's sales executives. Their incentives are in the side menu.
@@ -33,7 +34,7 @@ export default async function AsmQueuePage() {
 
     return (
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-5 max-w-[1600px]">
-            <header className="flex items-start justify-between gap-4">
+            <header className="m-hide flex items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
                         My visits
@@ -51,13 +52,23 @@ export default async function AsmQueuePage() {
                 ) : null}
                 </div>
             </header>
-            {/* E-307 — Ecofy leads the Sales Head assigned to this rep. */}
-            {trontekExec ? null : <EcofyMyLeadsCard href="/asm/ecofy-leads" />}
-            {/* ID 241-2: next visits booked on existing dealers (hidden when there are none). */}
-            <DealerVisitsBooked viewerId={user.id} teamIds={exportsOwnLeadsOnly(user.role) ? await getTeamMemberIds(user.id) : []} />
             {/* ID 244: the Showing pick and the numbers strip live in the view, so one pick drives
                 the strip, the tab counts and the list together. */}
-            <AsmQueueView viewerId={user.id} viewerRole={user.role} teamPeople={teamPeople} viewerName={user.name ?? null} />
+            <AsmQueueView
+                viewerId={user.id}
+                viewerRole={user.role}
+                teamPeople={teamPeople}
+                viewerName={user.name ?? null}
+                // Above the numbers on a laptop, under the filters on an ASM's phone.
+                notes={
+                    <>
+                        {/* E-307 — Ecofy leads the Sales Head assigned to this rep. */}
+                        {trontekExec ? null : <EcofyMyLeadsCard href="/asm/ecofy-leads" />}
+                        {/* ID 241-2: next visits booked on existing dealers (hidden when there are none). */}
+                        <DealerVisitsBooked viewerId={user.id} teamIds={teamIds} />
+                    </>
+                }
+            />
         </div>
     );
 }

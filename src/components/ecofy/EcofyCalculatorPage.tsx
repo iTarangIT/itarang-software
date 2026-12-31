@@ -48,7 +48,7 @@ function Inner({ backHref }: { backHref?: { href: string; label: string } }) {
 
     return (
         <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-6 md:px-8">
-            <header className="flex flex-wrap items-start justify-between gap-3">
+            <header className="m-hide flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Ecofy — Calculator</h1>
                     <p className="mt-1 text-sm text-gray-600">
@@ -77,7 +77,7 @@ function Inner({ backHref }: { backHref?: { href: string; label: string } }) {
             <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
                 <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
                     <h2 className="text-sm font-semibold text-gray-900">Energy calculator</h2>
-                    <div className="flex gap-1">
+                    <div className="m-calcseg flex gap-1">
                         {SEGMENTS.filter((s) => !leadId || s.code === segment).map((s) => (
                             <button
                                 key={s.code}

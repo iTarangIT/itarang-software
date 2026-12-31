@@ -5,9 +5,12 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { UsageHeartbeat } from "@/components/usage/UsageHeartbeat";
 import { NavHistoryTracker } from "@/components/layout/NavHistoryTracker";
+import { AsmMobileShell } from "@/components/asm-mobile/AsmMobileShell";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 
 export function LayoutWrapper({ children }: { children: React.ReactNode }) {
     const pathname = usePathname() ?? "";
+    const asmPhone = useAsmMobile();
     // /nbfc/* and /risk-head/* render their own full chrome (NbfcPortalShell /
     // RiskHeadShell). Without this skip, the admin sidebar + header + ml-64
     // stack on top of that layout's sidebar + ml-64, pushing the page content
@@ -34,6 +37,16 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
                 <UsageHeartbeat />
                 <NavHistoryTracker />
                 {children}
+            </>
+        );
+    }
+    // An ASM on a phone: top bar, tab bar and sheets instead of the sidebar and header.
+    if (asmPhone) {
+        return (
+            <>
+                <UsageHeartbeat />
+                <NavHistoryTracker />
+                <AsmMobileShell>{children}</AsmMobileShell>
             </>
         );
     }

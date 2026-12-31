@@ -8,6 +8,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Inbox as InboxIcon, Loader2, Phone } from "lucide-react";
+import { ErrorNote, Loading, MPager, WhatsAppIcon } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { Button } from "@/components/ui/button";
 import { OwnerIndicator } from "@/app/(dashboard)/inside-sales/_components/OwnerIndicator";
 import { ECOFY_ROLE_LABEL } from "@/lib/ecofy/access";
@@ -45,6 +47,49 @@ export function EcofyLeadsTable({ tab, rows, total, page, pageSize, loading, err
     // Taken once per mount: "overdue" is judged against page load, which is
     // exact enough for a red follow-up and keeps the render pure.
     const [now] = useState(() => Date.now());
+    const phone = useAsmMobile();
+
+    if (phone) {
+        return (
+            <div className="grid gap-3.5">
+                {error ? <ErrorNote>{error}</ErrorNote> : null}
+                {loading && rows.length === 0 ? <Loading /> : null}
+                {!loading && !error && rows.length === 0 ? <p className="m-empty">{ECOFY_TAB_EMPTY[tab]}</p> : null}
+                {rows.map((row) => {
+                    const href = `${hrefBase}/${encodeURIComponent(row.id)}`;
+                    const late = row.nextFollowUpAt ? new Date(row.nextFollowUpAt).getTime() <= now : false;
+                    return (
+                        <article key={row.id} className="m-k">
+                            <Link href={href} className="block">
+                                <span className="flex items-start justify-between gap-2">
+                                    <span className="m-nm">{row.customerName || "(unnamed customer)"}</span>
+                                    <TemperatureBadge value={row.temperature} />
+                                </span>
+                                <span className="m-mu block">{[row.caseNo ?? row.id.slice(0, 8), row.city, row.segment === "CI" ? "C&I" : row.segment, `${formatQueueAge(row.queueEnteredAt)} in queue`].filter(Boolean).join(" · ")}</span>
+                                <span className="mt-2 block">
+                                    <StageBadge value={row.stage} subStatus={row.subStatus} />
+                                </span>
+                                {row.nextAppointmentAt ? <span className="mt-2 block font-semibold">Meeting {formatIst(row.nextAppointmentAt)}</span> : null}
+                                {row.nextFollowUpAt ? <span className={`mt-1 block font-semibold ${late ? "m-late" : ""}`}>Follow-up {formatIst(row.nextFollowUpAt)}</span> : null}
+                            </Link>
+                            <div className="m-bs">
+                                <Link href={href} className="m-b pr s">
+                                    Open
+                                </Link>
+                                {row.customerMobile ? (
+                                    <a href={`tel:${row.customerMobile}`} className="m-b sq s" aria-label="Call">
+                                        <Phone />
+                                    </a>
+                                ) : null}
+                                <WhatsAppIcon small phone={row.customerMobile} />
+                            </div>
+                        </article>
+                    );
+                })}
+                <MPager page={page} totalPages={totalPages} total={total} onPage={onPageChange} busy={loading} />
+            </div>
+        );
+    }
 
     return (
         <>

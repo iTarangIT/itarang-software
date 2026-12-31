@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Plus, Trash2 } from "lucide-react";
 import { Modal } from "../Modal";
 import { FileUploadField } from "../FileUploadField";
@@ -91,6 +93,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
     const [brochureFileName, setBrochureFileName] = useState("");
     const [dealNotes, setDealNotes] = useState(currentCommercials?.deal_notes ?? "");
     const [notes, setNotes] = useState("");
+    const phone = useAsmMobile();
     const [submitting, setSubmitting] = useState(false);
 
     // ── Product line-items (E-128) ─────────────────────────────────────────
@@ -356,7 +359,14 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
             closeOnBackdrop={!submitting}
             footer={
                 <>
-                    <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>Cancel</Button>
+                    {phone && lines.length > 0 && !TERMS_EVENTS.includes(eventType) ? (
+                        <span className="self-center text-xs text-gray-600">
+                            Total incl. GST
+                            <b className="block text-lg leading-tight text-[#02314e]">{inr(preview.total)}</b>
+                        </span>
+                    ) : (
+                        <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>Cancel</Button>
+                    )}
                     <Button type="button" onClick={submit} disabled={submitting}>
                         {submitting ? "Saving…" : "Save new version"}
                     </Button>
@@ -366,13 +376,13 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
             <form onSubmit={submit} className="space-y-4">
                 <div>
                     <Label>Update type</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={eventType}
                         onChange={(e) => setEventType(e.target.value as EventType)}
                     >
                         {EVENT_TYPES.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
-                    </select>
+                    </TapSelect>
                 </div>
                 {TERMS_EVENTS.includes(eventType) && (
                     <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800">
@@ -403,7 +413,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                         <div className="flex flex-wrap items-end gap-2">
                             <div className="w-32">
                                 <Label className="text-[11px]">Type</Label>
-                                <select
+                                <TapSelect
                                     className="mt-1 w-full rounded-md border border-gray-200 px-2 py-2 text-sm bg-white"
                                     value={pickAssetType}
                                     onChange={(e) => {
@@ -414,11 +424,11 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                                     {ASSET_TYPES.map((a) => (
                                         <option key={a.key} value={a.key}>{a.label}</option>
                                     ))}
-                                </select>
+                                </TapSelect>
                             </div>
                             <div className="flex-1 min-w-[180px]">
                                 <Label className="text-[11px]">Product</Label>
-                                <select
+                                <TapSelect
                                     className="mt-1 w-full rounded-md border border-gray-200 px-2 py-2 text-sm bg-white"
                                     value={pickProductId}
                                     onChange={(e) => setPickProductId(e.target.value)}
@@ -438,7 +448,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                                             {o.list_price != null ? ` · list ${inr(o.list_price)}` : ""}
                                         </option>
                                     ))}
-                                </select>
+                                </TapSelect>
                             </div>
                             <div className="w-20">
                                 <Label className="text-[11px]">Qty</Label>
@@ -462,7 +472,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                             {lines.map((ln) => (
                                 <li
                                     key={`${ln.asset_type}-${ln.product_id}`}
-                                    className="flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
+                                    className="m-line flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
                                 >
                                     <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-600">
                                         {assetLabel(ln.asset_type)}
@@ -549,7 +559,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                 <div className="grid grid-cols-2 gap-3">
                     <div>
                         <Label>Dealer payment terms</Label>
-                        <select
+                        <TapSelect
                             className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white disabled:bg-gray-50"
                             value={payTerms}
                             disabled={TERMS_EVENTS.includes(eventType)}
@@ -558,7 +568,7 @@ export function UpdateCommercialsModal({ open, onClose, leadId, currentCommercia
                             <option value="">— choose —</option>
                             <option value="cash">Cash</option>
                             <option value="credit">Credit</option>
-                        </select>
+                        </TapSelect>
                         {TERMS_EVENTS.includes(eventType) && (
                             <p className="mt-1 text-[11px] text-gray-500">From the quote. To change, create a Quote revision.</p>
                         )}

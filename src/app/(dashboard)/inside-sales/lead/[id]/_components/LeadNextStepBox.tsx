@@ -14,6 +14,7 @@ import { isOpen, type LeadStatus } from "@/lib/lifecycle/transitions";
 import { pickPendingQuote } from "@/lib/leads/liveQuote";
 import { lostReasonWords } from "@/lib/leads/lostReasons";
 import { istDay, nextStepFor, type NextStepAction, type NextStepTone } from "@/lib/leads/leadPage246";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { CallNowButton } from "@/components/leads/call-now-button";
 import { CorrectLeadGstinButton } from "@/components/leads/CorrectLeadGstinButton";
 import { GSTIN_CORRECTION_MANAGER_ROLES } from "@/lib/leads/correctLeadGstinRules";
@@ -95,6 +96,8 @@ export function LeadNextStepBox({
     const canCorrectGstin =
         isWon && (isOwner || (GSTIN_CORRECTION_MANAGER_ROLES as readonly string[]).includes(viewerRole));
 
+    const phone = useAsmMobile();
+    const btn = (primary: boolean) => (phone ? `m-b ${primary ? (step.tone === "rose" ? "red" : "pr") : ""}` : btnClass(primary));
     const buttons: React.ReactNode[] = [];
     step.actions.forEach((a: NextStepAction, i) => {
         const primary = buttons.length === 0;
@@ -105,7 +108,7 @@ export function LeadNextStepBox({
                         <Link
                             key={a}
                             href={`/dealer-onboarding?applicationId=${applicationId}`}
-                            className={btnClass(primary)}
+                            className={btn(primary)}
                         >
                             Continue onboarding
                             <ArrowRight className="h-3.5 w-3.5" />
@@ -115,7 +118,7 @@ export function LeadNextStepBox({
             case "log_visit":
                 if (isOwner && view === "asm")
                     buttons.push(
-                        <button key={a} type="button" onClick={() => onAction("visit")} className={btnClass(primary)}>
+                        <button key={a} type="button" onClick={() => onAction("visit")} className={btn(primary)}>
                             <MapPinned className="h-3.5 w-3.5" />
                             Log visit
                         </button>,
@@ -125,7 +128,7 @@ export function LeadNextStepBox({
                 // The same Log visit form: Postponed / Scheduled are chosen there.
                 if (isOwner && view === "asm")
                     buttons.push(
-                        <button key={a} type="button" onClick={() => onAction("visit")} className={btnClass(primary)}>
+                        <button key={a} type="button" onClick={() => onAction("visit")} className={btn(primary)}>
                             <CalendarClock className="h-3.5 w-3.5" />
                             Re-plan visit
                         </button>,
@@ -134,7 +137,7 @@ export function LeadNextStepBox({
             case "log_activity":
                 if (isOwner)
                     buttons.push(
-                        <button key={a} type="button" onClick={() => onAction("touchpoint")} className={btnClass(primary)}>
+                        <button key={a} type="button" onClick={() => onAction("touchpoint")} className={btn(primary)}>
                             <MessageSquarePlus className="h-3.5 w-3.5" />
                             Log activity
                         </button>,
@@ -143,7 +146,7 @@ export function LeadNextStepBox({
             case "mark_won":
                 if (isOwner && open && !isWon)
                     buttons.push(
-                        <button key={a} type="button" onClick={() => onAction("mark_converted")} className={btnClass(primary)}>
+                        <button key={a} type="button" onClick={() => onAction("mark_converted")} className={btn(primary)}>
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Mark Won
                         </button>,
@@ -157,7 +160,7 @@ export function LeadNextStepBox({
                             type="button"
                             onClick={onVisitNotNeeded}
                             disabled={savingNotNeeded}
-                            className={btnClass(primary)}
+                            className={btn(primary)}
                         >
                             <Ban className="h-3.5 w-3.5" />
                             Visit not needed
@@ -185,6 +188,17 @@ export function LeadNextStepBox({
                 break;
         }
     });
+
+    if (phone) {
+        return (
+            <section className={`m-nsx ${step.tone}`} aria-label="Next step">
+                <b>{step.title}</b>
+                {step.detail && <p>{step.detail}</p>}
+                {step.also && <p className="font-semibold">{step.also}</p>}
+                {buttons.length > 0 && <div className="m-bs">{buttons}</div>}
+            </section>
+        );
+    }
 
     const tone = TONES[step.tone];
     return (

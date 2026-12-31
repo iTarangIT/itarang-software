@@ -4,6 +4,10 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { ACTION_LABEL, PJP_ACTIONS, PURPOSE_LABEL, SOURCE_LABEL, STATUS_LABEL, changeDetail } from "@/lib/pjp/pjpRules";
 import type { TrackingFilters, TrackingPerson, TrackingRow } from "@/lib/pjp/pjpTrackingRules";
+import { TapSelect } from "@/components/asm-mobile/fields";
+import { Chip } from "@/components/asm-mobile/kit";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { TeamCards, TeamFilterRow } from "../TeamMobile";
 import { DateRange, DownloadLink, Shell, dayLabel, selectCls, td, th, useQueryState, useTeamFetch } from "../TeamViews";
 
 const whenLabel = (iso: string) =>
@@ -12,6 +16,7 @@ const whenLabel = (iso: string) =>
 type Resp = { rows: TrackingRow[]; truncated: boolean; filters: TrackingFilters; people: TrackingPerson[]; all: boolean; me: string };
 
 export function PjpTrackingView({ me, isAsm }: { me: string; isAsm: boolean }) {
+    const phone = useAsmMobile();
     const q = useQueryState();
     const query = useMemo(() => q.sp.toString(), [q.sp]);
     const { data, error, loading } = useTeamFetch<Resp>(`/api/pjp/tracking${query ? `?${query}` : ""}`);
@@ -21,28 +26,27 @@ export function PjpTrackingView({ me, isAsm }: { me: string; isAsm: boolean }) {
     // One person in scope (the ASM's own plan): no picker to show.
     const showPeople = people.length > 1 || (people.length === 1 && people[0]!.id !== me);
     const dateBy = q.get("dateBy") === "changed" ? "changed" : "planned";
-    return (
-        <div className="space-y-4">
-            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3">
+    const fields = (
+        <>
                 <label className="text-xs text-gray-600">
                     <span className="block">Dates are</span>
-                    <select className={selectCls} value={dateBy} onChange={(e) => q.set({ dateBy: e.target.value, from: "", to: "" })}>
+                    <TapSelect className={selectCls} value={dateBy} onChange={(e) => q.set({ dateBy: e.target.value, from: "", to: "" })}>
                         <option value="planned">the planned visit day</option>
                         <option value="changed">when the change was made</option>
-                    </select>
+                    </TapSelect>
                 </label>
                 {f ? <DateRange q={q} from={f.from} to={f.to} label={dateBy === "changed" ? "Changed between" : "Planned day between"} /> : null}
                 {showPeople ? (
                     <label className="text-xs text-gray-600">
                         <span className="block">ASM</span>
-                        <select className={selectCls} value={q.get("member")} onChange={(e) => q.set({ member: e.target.value })}>
+                        <TapSelect className={selectCls} value={q.get("member")} onChange={(e) => q.set({ member: e.target.value })}>
                             <option value="">All ASMs</option>
                             {people.map((p) => (
                                 <option key={p.id} value={p.id}>
                                     {p.id === me ? `${p.name} (me)` : p.name}
                                 </option>
                             ))}
-                        </select>
+                        </TapSelect>
                     </label>
                 ) : null}
                 <label className="text-xs text-gray-600">
@@ -62,24 +66,75 @@ export function PjpTrackingView({ me, isAsm }: { me: string; isAsm: boolean }) {
                 </label>
                 <label className="text-xs text-gray-600">
                     <span className="block">Change</span>
-                    <select className={selectCls} value={q.get("action")} onChange={(e) => q.set({ action: e.target.value })}>
+                    <TapSelect className={selectCls} value={q.get("action")} onChange={(e) => q.set({ action: e.target.value })}>
                         <option value="">Any change</option>
                         {PJP_ACTIONS.map((a) => (
                             <option key={a} value={a}>
                                 {ACTION_LABEL[a]}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </label>
                 <label className="text-xs text-gray-600">
                     <span className="block">Channel</span>
-                    <select className={selectCls} value={q.get("source")} onChange={(e) => q.set({ source: e.target.value })}>
+                    <TapSelect className={selectCls} value={q.get("source")} onChange={(e) => q.set({ source: e.target.value })}>
                         <option value="">Any</option>
                         <option value="crm">Web</option>
                         <option value="whatsapp">WhatsApp</option>
                         <option value="auto">System</option>
-                    </select>
+                    </TapSelect>
                 </label>
+        </>
+    );
+    if (phone) {
+        const keys = ["from", "to", "member", "q", "action", "source", "dateBy"];
+        return (
+            <div className="grid gap-3.5">
+                <TeamFilterRow active={keys.filter((k) => q.get(k)).length} onClear={() => q.set(Object.fromEntries(keys.map((k) => [k, ""])))} csvHref={`/api/pjp/tracking?${query}${query ? "&" : ""}format=csv`}>
+                    {fields}
+                </TeamFilterRow>
+                <TeamCards loading={loading} error={error} count={rows.length} truncated={data?.truncated} empty="No PJP changes match these filters.">
+                    {rows.map((r) => {
+                        const detail = changeDetail(r.action, r.old_data, r.new_data);
+                        const name = r.dealer_name ?? (r.entity_type === "pjp_plan" ? "Week plan" : "Dealer");
+                        return (
+                            <article key={r.id} className="m-k">
+                                <p className="m-mu">
+                                    {whenLabel(r.created_at)} · {r.performed_by_name ?? (r.source === "auto" ? "system" : "—")} · {SOURCE_LABEL[r.source ?? ""] ?? r.source ?? "—"}
+                                </p>
+                                <p className="mt-1 font-bold">{ACTION_LABEL[r.action] ?? r.action}</p>
+                                {detail ? <p>{detail}</p> : null}
+                                <p className="mt-1.5">
+                                    {r.dealer_lead_id ? (
+                                        <Link href={`/leads/${r.dealer_lead_id}`} className="font-semibold text-[#0b72a8]">
+                                            {name}
+                                        </Link>
+                                    ) : (
+                                        <b>{name}</b>
+                                    )}
+                                    {r.planned_date ? (
+                                        <span className="m-mu">
+                                            {" · "}
+                                            {isAsm ? <Link href={`/asm/pjp?week=${r.planned_date}`}>planned {dayLabel(r.planned_date)}</Link> : `planned ${dayLabel(r.planned_date)}`}
+                                        </span>
+                                    ) : null}
+                                </p>
+                                <span className="m-cs mt-2">
+                                    {showPeople && r.owner_name ? <Chip tone="sky">{r.owner_name}</Chip> : null}
+                                    {r.plan_status ? <Chip>Now: {STATUS_LABEL[r.plan_status as keyof typeof STATUS_LABEL] ?? r.plan_status}</Chip> : r.entity_type === "pjp_stop" ? <Chip>Removed</Chip> : null}
+                                    {r.plan_status && r.purpose ? <Chip>{PURPOSE_LABEL[r.purpose as keyof typeof PURPOSE_LABEL] ?? r.purpose}</Chip> : null}
+                                </span>
+                            </article>
+                        );
+                    })}
+                </TeamCards>
+            </div>
+        );
+    }
+    return (
+        <div className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3">
+                {fields}
                 {query ? (
                     <button type="button" onClick={() => q.set({ from: "", to: "", member: "", q: "", action: "", source: "", dateBy: "" })} className="text-xs text-gray-500 underline">
                         Clear

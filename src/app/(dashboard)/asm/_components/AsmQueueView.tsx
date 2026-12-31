@@ -40,6 +40,10 @@ import {
 } from "@/lib/leads/queueSort";
 import { AsmQueueTabs } from "./AsmQueueTabs";
 import { AsmQueueTable } from "./AsmQueueTable";
+import { AsmVisitsMobile } from "./AsmVisitsMobile";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { MSheet } from "@/components/asm-mobile/kit";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import {
     ASM_QUEUE_TABS,
     VISIT_OUTCOME,
@@ -59,6 +63,8 @@ type Props = {
     teamPeople?: TeamPerson[];
     /** ID 244: the viewer's name, for "Every number on this page is for Me (Sonu)". */
     viewerName?: string | null;
+    /** Ecofy leads and booked dealer visits, rendered by the page. */
+    notes?: React.ReactNode;
 };
 
 const PAGE_SIZE = 25;
@@ -73,7 +79,8 @@ function pretty(v: string): string {
     return v.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName = null }: Props) {
+export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName = null, notes }: Props) {
+    const phone = useAsmMobile();
     const router = useRouter();
     const params = useSearchParams();
     const queryClient = useQueryClient();
@@ -170,6 +177,17 @@ export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName
         const qs = next.toString();
         router.replace(`/asm${qs ? `?${qs}` : ""}`, { scroll: false });
     }, [tab, page, filterKey, router]);
+
+    // The phone's quick actions open here: /asm?do=newlead and /asm?do=claim.
+    const asked = params.get("do");
+    useEffect(() => {
+        if (!asked) return;
+        if (asked === "newlead") setCreateOpen(true);
+        if (asked === "claim" && numberOnly) setClaimOpen(true);
+        const rest = new URLSearchParams(window.location.search);
+        rest.delete("do");
+        router.replace(`/asm${rest.size ? `?${rest}` : ""}`, { scroll: false });
+    }, [asked, numberOnly, router]);
 
     useEffect(() => {
         const t = window.setTimeout(() => {
@@ -333,7 +351,164 @@ export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName
         return `/api/asm/queue/export?${p.toString()}`;
     }, [filterKey, tab]);
 
+    const filterBar = (
+        <QueueFilterBar
+            values={filters}
+            onChange={patchFilter}
+            onReset={resetFilters}
+            open={filtersOpen}
+            onToggle={() => setFiltersOpen((v) => !v)}
+            regions={regions}
+            // Not "created": an ASM's range question is which visits fall
+            // in the window, and the queue filters on the visit date.
+            dateLabel="Visit"
+            extraActiveCount={extraActive}
+        >
+            <QueueFilterField label="Dates mean">
+                <TapSelect
+                    value={dateMode}
+                    onChange={(e) => {
+                        setDateMode(e.target.value as DateMode);
+                        setPage(1);
+                    }}
+                    className={QUEUE_SELECT_CLASS}
+                    aria-describedby="date-mode-hint"
+                >
+                    <option value="booked">Booked (visits planned in the range)</option>
+                    <option value="visited">Visited (visits done in the range)</option>
+                </TapSelect>
+                <p id="date-mode-hint" className="mt-1 text-[11px] text-gray-500">
+                    Cancelled and no-show visits never count.
+                </p>
+            </QueueFilterField>
+            <QueueFilterField label="Visit status">
+                <TapSelect
+                    value={visitStatus}
+                    onChange={(e) => {
+                        setVisitStatus(e.target.value);
+                        setPage(1);
+                    }}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any visit status</option>
+                    {VISIT_STATUS.map((v) => (
+                        <option key={v} value={v}>
+                            {pretty(v)}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+            <QueueFilterField label="Visit outcome">
+                <TapSelect
+                    value={visitOutcome}
+                    onChange={(e) => {
+                        setVisitOutcome(e.target.value);
+                        setPage(1);
+                    }}
+                    className={QUEUE_SELECT_CLASS}
+                >
+                    <option value="">Any outcome</option>
+                    {VISIT_OUTCOME.map((v) => (
+                        <option key={v} value={v}>
+                            {VISIT_OUTCOME_LABELS[v as VisitOutcome]}
+                        </option>
+                    ))}
+                </TapSelect>
+            </QueueFilterField>
+        </QueueFilterBar>
+    );
+    const csv = <QueueCsvButton href={exportHref} filename={`asm-${tab}`} disabled={rowsQuery.isLoading} />;
+    const dialogs = (
+        <>
+            {claimTarget && (
+                <ClaimLeadConfirm
+                    open
+                    onClose={() => setClaimTarget(null)}
+                    leadId={claimTarget.id}
+                    dealerName={claimTarget.dealer_name || claimTarget.shop_name || "this lead"}
+                    onSuccess={() => {
+                        setClaimTarget(null);
+                        refreshAfterClaim();
+                    }}
+                />
+            )}
+            <CreateLeadModal
+                open={createOpen}
+                onClose={() => setCreateOpen(false)}
+                onSuccess={() => {
+                    setCreateOpen(false);
+                    queryClient.invalidateQueries({ queryKey: ["asm-queue"] });
+                    queryClient.invalidateQueries({ queryKey: ["asm-counts"] });
+                }}
+            />
+        </>
+    );
+
+    if (phone) {
+        const goTab = (t: AsmQueueTab) => {
+            setTab(t);
+            setPage(1);
+        };
+        return (
+            <>
+                <AsmVisitsMobile
+                    notes={notes}
+                    memberPick={
+                        teamPeople.length > 0 ? (
+                            <select value={member || MEMBER_TEAM} onChange={(e) => { setMember(e.target.value); setPage(1); }} aria-label="Whose leads and numbers to show">
+                                <option value={MEMBER_ME}>{viewerName ? `Me (${viewerName})` : "Me"}</option>
+                                <option value={MEMBER_TEAM}>My whole team</option>
+                                {teamPeople.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.name}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : null
+                    }
+                    member={member}
+                    tab={tab}
+                    onTab={goTab}
+                    onHot={() => {
+                        goTab("my_visits");
+                        patchFilter("interest", filters.interest === "hot" ? "" : "hot");
+                    }}
+                    counts={counts}
+                    search={search}
+                    onSearch={setSearch}
+                    filterButton={filterBar}
+                    filtered={Boolean(searchDebounced || finalisedOnly || pastLimitOnly || extraActive || hasAnyQueueFilter(filters))}
+                    pastLimitOnly={pastLimitOnly}
+                    onPastLimit={() => {
+                        setPastLimitOnly((v) => !v);
+                        setPage(1);
+                    }}
+                    finalisedOnly={finalisedOnly}
+                    onFinalised={() => {
+                        setFinalisedOnly((v) => !v);
+                        setPage(1);
+                    }}
+                    onClaim={numberOnly ? () => setClaimOpen(true) : undefined}
+                    csv={csv}
+                    data={data}
+                    loading={rowsQuery.isLoading}
+                    fetching={rowsQuery.isFetching}
+                    error={rowsQuery.error ? (rowsQuery.error as Error).message : null}
+                    page={page}
+                    pageSize={PAGE_SIZE}
+                    onPage={setPage}
+                />
+                <MSheet open={claimOpen && numberOnly} onClose={() => setClaimOpen(false)} title="Claim by number">
+                    <ClaimByNumberPanel onClaimed={() => void queryClient.invalidateQueries()} />
+                </MSheet>
+                {dialogs}
+            </>
+        );
+    }
+
     return (
+        <>
+        {notes}
         <div className="space-y-4">
         {teamPeople.length > 0 && (
             <div className="flex justify-end">
@@ -445,70 +620,7 @@ export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName
                         </span>
                     ) : null}
                 </button>
-                <QueueFilterBar
-                    values={filters}
-                    onChange={patchFilter}
-                    onReset={resetFilters}
-                    open={filtersOpen}
-                    onToggle={() => setFiltersOpen((v) => !v)}
-                    regions={regions}
-                    // Not "created": an ASM's range question is which visits fall
-                    // in the window, and the queue filters on the visit date.
-                    dateLabel="Visit"
-                    extraActiveCount={extraActive}
-                >
-                    <QueueFilterField label="Dates mean">
-                        <select
-                            value={dateMode}
-                            onChange={(e) => {
-                                setDateMode(e.target.value as DateMode);
-                                setPage(1);
-                            }}
-                            className={QUEUE_SELECT_CLASS}
-                            aria-describedby="date-mode-hint"
-                        >
-                            <option value="booked">Booked (visits planned in the range)</option>
-                            <option value="visited">Visited (visits done in the range)</option>
-                        </select>
-                        <p id="date-mode-hint" className="mt-1 text-[11px] text-gray-500">
-                            Cancelled and no-show visits never count.
-                        </p>
-                    </QueueFilterField>
-                    <QueueFilterField label="Visit status">
-                        <select
-                            value={visitStatus}
-                            onChange={(e) => {
-                                setVisitStatus(e.target.value);
-                                setPage(1);
-                            }}
-                            className={QUEUE_SELECT_CLASS}
-                        >
-                            <option value="">Any visit status</option>
-                            {VISIT_STATUS.map((v) => (
-                                <option key={v} value={v}>
-                                    {pretty(v)}
-                                </option>
-                            ))}
-                        </select>
-                    </QueueFilterField>
-                    <QueueFilterField label="Visit outcome">
-                        <select
-                            value={visitOutcome}
-                            onChange={(e) => {
-                                setVisitOutcome(e.target.value);
-                                setPage(1);
-                            }}
-                            className={QUEUE_SELECT_CLASS}
-                        >
-                            <option value="">Any outcome</option>
-                            {VISIT_OUTCOME.map((v) => (
-                                <option key={v} value={v}>
-                                    {VISIT_OUTCOME_LABELS[v as VisitOutcome]}
-                                </option>
-                            ))}
-                        </select>
-                    </QueueFilterField>
-                </QueueFilterBar>
+                {filterBar}
                 {rowsQuery.isFetching && (
                     <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
                 )}
@@ -518,11 +630,7 @@ export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName
                             Claim by number
                         </Button>
                     )}
-                    <QueueCsvButton
-                        href={exportHref}
-                        filename={`asm-${tab}`}
-                        disabled={rowsQuery.isLoading}
-                    />
+                    {csv}
                     <Button type="button" onClick={() => setCreateOpen(true)} className="gap-1.5">
                         <Plus className="h-4 w-4" />
                         Create lead
@@ -569,28 +677,9 @@ export function AsmQueueView({ viewerId, viewerRole, teamPeople = [], viewerName
                     onClaimed={onBulkClaimed}
                 />
             )}
-            {claimTarget && (
-                <ClaimLeadConfirm
-                    open
-                    onClose={() => setClaimTarget(null)}
-                    leadId={claimTarget.id}
-                    dealerName={claimTarget.dealer_name || claimTarget.shop_name || "this lead"}
-                    onSuccess={() => {
-                        setClaimTarget(null);
-                        refreshAfterClaim();
-                    }}
-                />
-            )}
-            <CreateLeadModal
-                open={createOpen}
-                onClose={() => setCreateOpen(false)}
-                onSuccess={() => {
-                    setCreateOpen(false);
-                    queryClient.invalidateQueries({ queryKey: ["asm-queue"] });
-                    queryClient.invalidateQueries({ queryKey: ["asm-counts"] });
-                }}
-            />
+            {dialogs}
         </div>
         </div>
+        </>
     );
 }

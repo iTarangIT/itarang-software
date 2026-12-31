@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Loader2, MessageCircle, Unlink } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
+import { whatsappHref } from "@/lib/leads/whatsappHref";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 type LinkState = {
@@ -49,6 +51,7 @@ function useCountdown(until: string | null): number {
 export function LinkWhatsApp() {
     const [state, setState] = useState<LinkState | null>(null);
     const [issued, setIssued] = useState<IssuedCode | null>(null);
+    const phone = useAsmMobile();
     const [busy, setBusy] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
     const secondsLeft = useCountdown(issued?.expires_at ?? null);
@@ -183,6 +186,17 @@ export function LinkWhatsApp() {
                             <Copy className="h-4 w-4" /> Copy
                         </button>
                     </div>
+                    {/* On the phone being linked, the message opens ready to send. */}
+                    {phone && state.assistant_number && whatsappHref(state.assistant_number) && (
+                        <a
+                            href={`${whatsappHref(state.assistant_number)}?text=${encodeURIComponent(issued.message_to_send)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="m-b gn fw mt-3"
+                        >
+                            <MessageCircle /> Send it in WhatsApp
+                        </a>
+                    )}
                     <p className="mt-3 flex items-center gap-2 text-xs text-gray-500">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         Waiting for your message · code expires in {Math.floor(secondsLeft / 60)}:

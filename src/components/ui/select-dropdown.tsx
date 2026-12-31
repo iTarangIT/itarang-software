@@ -13,6 +13,7 @@
 //   • width is widened/clamped to stay readable and on-screen.
 // Reused by SelectField, ProductSelector, and the DatePicker.
 
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
@@ -38,6 +39,7 @@ export function Dropdown({
     triggerClassName?: string;
     searchThreshold?: number;
 }) {
+    const phone = useAsmMobile();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -104,6 +106,20 @@ export function Dropdown({
             window.removeEventListener('resize', onScroll);
         };
     }, [open]);
+
+    // The phone's own picker: this panel closes on resize, which is what opening a keyboard does.
+    if (phone) {
+        return (
+            <select className={className} value={value} disabled={disabled} aria-invalid={error || undefined} onChange={(e) => onChange(e.target.value)}>
+                <option value="">{placeholder || 'Select...'}</option>
+                {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                        {o.label}
+                    </option>
+                ))}
+            </select>
+        );
+    }
 
     return (
         <div className={`relative ${className || ''}`}>

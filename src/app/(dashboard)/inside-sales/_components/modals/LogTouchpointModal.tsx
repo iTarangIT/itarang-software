@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { QuickDates, TapSelect } from "@/components/asm-mobile/fields";
 import { Modal } from "../Modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -329,7 +330,7 @@ export function LogTouchpointModal({
             >
                 <div>
                     <Label>Activity type</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={type}
                         onChange={(e) => setType(e.target.value as TouchpointType)}
@@ -337,7 +338,7 @@ export function LogTouchpointModal({
                         {typeOptions.map((t) => (
                             <option key={t} value={t}>{TYPE_OPTION_LABEL[t] ?? t.replaceAll("_", " ")}</option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
 
                 {isVisit ? (
@@ -451,7 +452,7 @@ export function LogTouchpointModal({
                                     Interest{" "}
                                     {auto.interest && <span className="text-[11px] text-emerald-700">(auto from call outcome)</span>}
                                 </Label>
-                                <select
+                                <TapSelect
                                     className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                                     value={toInterest}
                                     onChange={(e) => {
@@ -464,12 +465,20 @@ export function LogTouchpointModal({
                                     {INTERESTS.map((i) => (
                                         <option key={i} value={i}>{i}</option>
                                     ))}
-                                </select>
+                                </TapSelect>
                             </div>
                         )}
 
                         <div>
                             <Label>Set next follow-up (optional)</Label>
+                            <QuickDates
+                                value={followUpAt}
+                                time="11:00"
+                                onPick={(v) => {
+                                    setFollowUpAt(v);
+                                    setClearFollowUp(false);
+                                }}
+                            />
                             <Input
                                 type="datetime-local"
                                 value={followUpAt}

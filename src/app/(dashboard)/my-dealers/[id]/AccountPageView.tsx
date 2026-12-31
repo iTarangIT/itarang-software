@@ -29,6 +29,9 @@ import {
 
 import { AccountQuotationsPanel } from "@/components/accounts/AccountQuotations";
 import { OrderPlacedButton } from "@/components/accounts/OrderClaims";
+import { Chip, ErrorNote, Loading, MFooter, MTop, WhatsAppIcon } from "@/components/asm-mobile/kit";
+import { OrderPlacedSheetButton } from "@/components/asm-mobile/OrderSheet";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import type { AccountSummary } from "@/lib/accounts/quotations/access";
 import type { AccountOrders } from "@/lib/accounts/accountOrders";
 import type { AccountBucket } from "@/lib/dealers/accountHealthRules";
@@ -115,6 +118,7 @@ function daysBetween(fromIso: string, todayIst: string): number {
 }
 
 export function AccountPageView({ accountId }: { accountId: string }) {
+    const phone = useAsmMobile();
     const { data, isLoading, error } = useQuery<{ account: AccountSummary; can_create: boolean; can_view_quotes?: boolean }>({
         queryKey: ["dealer-account", accountId],
         queryFn: async () => {
@@ -140,6 +144,96 @@ export function AccountPageView({ accountId }: { accountId: string }) {
     const h = hist.data;
     const logVisitHref = `/visits/capture?account=${encodeURIComponent(accountId)}`;
     const canLogVisit = h ? h.can_log_visit : !!data?.can_create;
+
+    if (phone) {
+        const s = h?.health;
+        const step = h && s ? stepFor(h) : null;
+        const tone = step ? { red: "rose", orange: "amber", amber: "amber", sky: "", green: "emerald", grey: "gray" }[step.tone] : "";
+        return (
+            <>
+                <MTop
+                    title={data?.account.name ?? "Dealer"}
+                    sub={data ? [data.account.city, data.account.owner_name ? `${data.account.owner_name}${h?.owner_is_you ? " (you)" : ""}` : "No owner"].filter(Boolean).join(" · ") : undefined}
+                    back="/my-dealers"
+                />
+                {isLoading ? <Loading /> : null}
+                {error ? <ErrorNote>{(error as Error).message}</ErrorNote> : null}
+                {data ? (
+                    <>
+                        {step ? (
+                            <section className={`m-nsx ${tone}`} aria-label="Next step">
+                                <b>{step.title}</b>
+                                <p>{step.detail}</p>
+                                {data.can_create || h?.can_record_order ? (
+                                    <div className="m-bs">
+                                        {data.can_create ? (
+                                            <a href="#quotes" className="m-b pr">
+                                                Create quote
+                                            </a>
+                                        ) : null}
+                                        {h?.can_record_order ? <OrderPlacedSheetButton accountId={accountId} name={data.account.name} /> : null}
+                                    </div>
+                                ) : null}
+                            </section>
+                        ) : null}
+                        {h && s ? (
+                            <>
+                                <div className="m-cs">
+                                    <Chip tone={s.bucket === "red" ? "rose" : s.bucket === "orange" || s.bucket === "never_ordered" ? "amber" : s.bucket === "active" ? "em" : s.bucket === "cooling" ? "sky" : "gray"}>{bucketChip(s.bucket)}</Chip>
+                                    {s.converted_on ? <Chip>Dealer since {dayLabel(s.converted_on)}</Chip> : null}
+                                </div>
+                                <div className="m-tiles">
+                                    <div className="m-k">
+                                        <b>{s.days_since_last_order != null ? `${s.days_since_last_order} days` : "None yet"}</b>
+                                        <small>since last invoice</small>
+                                    </div>
+                                    <div className="m-k">
+                                        <b>{s.avg_reorder_days != null ? `~${Math.round(s.avg_reorder_days)} days` : "Not known"}</b>
+                                        <small>usual gap</small>
+                                    </div>
+                                    <div className="m-k">
+                                        <b>{inr(s.revenue_90d)}</b>
+                                        <small>last 90 days</small>
+                                    </div>
+                                    <div className="m-k">
+                                        <b>{h.last_visit_at ? dayLabel(h.last_visit_at) : "None yet"}</b>
+                                        <small>last visit{h.next_visit?.scheduled_date ? `, next ${dayLabel(h.next_visit.scheduled_date)}` : ""}</small>
+                                    </div>
+                                </div>
+                            </>
+                        ) : null}
+                        <HistoryCard h={h} loading={hist.isLoading} failed={hist.isError} />
+                        {data.can_view_quotes !== false ? (
+                            <div id="quotes">
+                                <AccountQuotationsPanel accountId={accountId} />
+                            </div>
+                        ) : (
+                            <p className="m-note gray">This dealer is not assigned to you or your team. You can log visits here; quotes are for its owner.</p>
+                        )}
+                        <OrdersCard accountId={accountId} h={h} />
+                        <DetailsCard account={data.account} />
+                        {s?.lead_href ? (
+                            <Link href={s.lead_href} className="m-b fw">
+                                Open the lead&apos;s history
+                            </Link>
+                        ) : null}
+                        {canLogVisit || data.account.contact_phone ? (
+                            <MFooter>
+                                <div className="m-bs">
+                                    {canLogVisit ? (
+                                        <Link href={logVisitHref} className="m-b pr">
+                                            <Camera /> Log visit
+                                        </Link>
+                                    ) : null}
+                                    <WhatsAppIcon phone={data.account.contact_phone} />
+                                </div>
+                            </MFooter>
+                        ) : null}
+                    </>
+                ) : null}
+            </>
+        );
+    }
 
     return (
         <>
@@ -281,6 +375,21 @@ function HeaderStats({ h }: { h: HistoryData }) {
     );
 }
 
+const stepFor = (h: HistoryData) => {
+    const s = h.health!;
+    return dealerNextStep(
+        {
+            bucket: s.bucket,
+            daysSinceLastOrder: s.days_since_last_order,
+            daysSinceConversion: s.days_since_conversion,
+            orders: s.orders,
+            nextVisitDate: h.next_visit?.scheduled_date ?? null,
+            pendingOrder: s.pending_order,
+        },
+        h.today,
+    );
+};
+
 function NextStepBox({
     h,
     accountId,
@@ -292,18 +401,7 @@ function NextStepBox({
     logVisitHref: string | null;
     canQuote: boolean;
 }) {
-    const s = h.health!;
-    const step = dealerNextStep(
-        {
-            bucket: s.bucket,
-            daysSinceLastOrder: s.days_since_last_order,
-            daysSinceConversion: s.days_since_conversion,
-            orders: s.orders,
-            nextVisitDate: h.next_visit?.scheduled_date ?? null,
-            pendingOrder: s.pending_order,
-        },
-        h.today,
-    );
+    const step = stepFor(h);
     const tone = STEP_TONE[step.tone];
     return (
         <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-4 ${tone.box}`}>

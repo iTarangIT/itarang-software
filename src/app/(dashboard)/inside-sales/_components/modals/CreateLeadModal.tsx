@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Modal } from "../Modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -225,18 +226,18 @@ export function CreateLeadModal({ open, onClose, onSuccess }: Props) {
                 </div>
                 <div>
                     <Label>Interest level</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={interest}
                         onChange={(e) => setInterest(e.target.value as "hot" | "warm" | "cold" | "")}
                     >
                         <option value="">—</option>
                         {INTEREST.map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}
-                    </select>
+                    </TapSelect>
                 </div>
                 <div>
                     <Label>Type of business *</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={businessType}
                         onChange={(e) => setBusinessType(e.target.value)}
@@ -245,11 +246,11 @@ export function CreateLeadModal({ open, onClose, onSuccess }: Props) {
                         {BUSINESS_TYPE_OPTIONS.map((o) => (
                             <option key={o.value} value={o.value}>{o.label}</option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
                 <div>
                     <Label>Found via *</Label>
-                    <select
+                    <TapSelect
                         className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                         value={origin}
                         onChange={(e) => setOrigin(e.target.value)}
@@ -258,7 +259,7 @@ export function CreateLeadModal({ open, onClose, onSuccess }: Props) {
                         {LEAD_ORIGINS.map((o) => (
                             <option key={o} value={o}>{LEAD_ORIGIN_LABEL[o]}</option>
                         ))}
-                    </select>
+                    </TapSelect>
                 </div>
                 <CampaignPicker origin={origin} value={campaignId} onChange={setCampaignId} />
                 <label className="flex items-start gap-2 text-sm text-gray-700">

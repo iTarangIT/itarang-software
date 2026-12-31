@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Modal } from "../Modal";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -128,7 +129,7 @@ export function MarkLostModal({ open, onClose, leadId, onSuccess, defaultReason,
                 <div className="space-y-4">
                     <div>
                         <Label>Lost reason <span className="text-rose-600">*</span></Label>
-                        <select
+                        <TapSelect
                             className="mt-1 w-full rounded-md border border-gray-200 px-3 py-2 text-sm bg-white"
                             value={reason}
                             onChange={(e) => setReason(e.target.value as LostReason | "")}
@@ -137,7 +138,7 @@ export function MarkLostModal({ open, onClose, leadId, onSuccess, defaultReason,
                             {LOST_REASON.filter((r) => r !== "onboarding_dropout" && r !== "onboarding_rejected" && canGiveLostReason(r, viewerRole)).map((r) => (
                                 <option key={r} value={r}>{LOST_REASON_LABELS[r]}</option>
                             ))}
-                        </select>
+                        </TapSelect>
                     </div>
                     {reason === "lost_to_competition" && (
                         <div>

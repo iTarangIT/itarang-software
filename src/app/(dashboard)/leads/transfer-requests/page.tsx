@@ -16,7 +16,7 @@ export default async function TransferRequestsPage({ searchParams }: { searchPar
     const on = await hasTransferRequests();
     return (
         <div className="px-4 sm:px-6 md:px-8 py-6 space-y-5 max-w-[1200px]">
-            <header>
+            <header className="m-hide">
                 <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Lead transfer requests</h1>
                 <p className="mt-1 text-sm text-gray-500">
                     Someone wants a lead that is with another person. The lead&apos;s owner, the Sales Head, Admin or CEO can approve (the lead moves to

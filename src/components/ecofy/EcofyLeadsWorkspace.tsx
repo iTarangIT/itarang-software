@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Search } from "lucide-react";
+import { useAsmMobile } from "@/components/asm-mobile/useAsmMobile";
 import { Input } from "@/components/ui/input";
 import { QueueCsvButton } from "@/components/leads/QueueCsvButton";
 import type { EcofyViewerKind } from "@/lib/ecofy/access";
@@ -53,6 +54,7 @@ export function EcofyLeadsWorkspace({ kind, hrefBase, initialTab, viewerId }: Pr
     const pathname = usePathname();
     const params = useSearchParams();
     const queryClient = useQueryClient();
+    const phone = useAsmMobile();
     const manager = kind === "manager";
     const tabs = useMemo(() => ecofyTabsFor(kind), [kind]);
 
@@ -166,6 +168,45 @@ export function EcofyLeadsWorkspace({ kind, hrefBase, initialTab, viewerId }: Pr
         p.set("tab", tab);
         return `/api/ecofy/leads/export?${p.toString()}`;
     }, [filterKey, tab]);
+
+    if (phone) {
+        return (
+            <div className="grid gap-3.5">
+                <EcofyLeadsTabs
+                    kind={kind}
+                    active={tab}
+                    counts={countsQuery.data ?? null}
+                    onChange={(t) => {
+                        setTab(t);
+                        setPage(1);
+                    }}
+                />
+                <div className="flex gap-2">
+                    <div className="m-srch">
+                        <Search />
+                        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Customer, case or phone" aria-label="Search Ecofy leads" />
+                    </div>
+                    <EcofyLeadsFilters values={filters} onChange={patchFilter} onReset={resetFilters} open={filtersOpen} onToggle={() => setFiltersOpen((v) => !v)} showOwner={manager} />
+                </div>
+                <EcofyLeadsTable
+                    tab={tab}
+                    rows={data?.rows ?? []}
+                    total={data?.total ?? 0}
+                    page={page}
+                    pageSize={ECOFY_LIST_PAGE_SIZE}
+                    loading={rowsQuery.isLoading}
+                    error={rowsQuery.error ? (rowsQuery.error as Error).message : null}
+                    onPageChange={setPage}
+                    hrefBase={hrefBase}
+                    viewerId={viewerId}
+                    showOwner={manager}
+                />
+                <div className="m-hs">
+                    <QueueCsvButton href={exportHref} filename={`ecofy-${tab}`} disabled={rowsQuery.isLoading} />
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="rounded-xl border border-gray-100 bg-white shadow-sm">

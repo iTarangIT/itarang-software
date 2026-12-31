@@ -9,6 +9,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { TapSelect } from "@/components/asm-mobile/fields";
 import { Modal } from "../Modal";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -88,7 +89,7 @@ export function ReassignLeadModal({ open, onClose, leadId, onSuccess, targets, a
             <form onSubmit={submit} className="space-y-4">
                 <div>
                     <Label>Give to</Label>
-                    <select
+                    <TapSelect
                         value={targetId}
                         onChange={(e) => setTargetId(e.target.value)}
                         className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-white px-2 text-sm"
@@ -100,7 +101,7 @@ export function ReassignLeadModal({ open, onClose, leadId, onSuccess, targets, a
                                 {t.territory && t.territory !== "—" ? ` · ${t.territory}` : ""}
                             </option>
                         ))}
-                    </select>
+                    </TapSelect>
                     <p className="text-[11px] text-gray-500 mt-1">
                         {asManager
                             ? "As their manager you can move this lead to yourself or someone in your team."
