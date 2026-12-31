@@ -3,7 +3,8 @@ import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { coBorrowers, kycVerificationMetadata, kycVerifications, leads, personalDetails } from "@/lib/db/schema";
-import { buildDigilockerSmsMessage, uistreamPanSession } from "@/lib/decentro";
+import { buildDigilockerSmsMessage, digilockerInitiateSession, digilockerIssuedFiles, digilockerPanData, uistreamPanSession } from "@/lib/decentro";
+import { panDetailsOf, panFileOf } from "@/lib/other-finance/check-rules";
 import { sendKycSms } from "@/lib/sms";
 import { MAX_PAN_LINK_OPENS, PAN_LINK_HOURS, panLinkAllowed, panLinkOf, panLinkOpen, readPanCallback, type PanLinkRecord } from "./pan-link-rules";
 import { mintPanLinkToken, type PanLinkApplicant, type PanLinkToken } from "./pan-link-token";
@@ -94,7 +95,41 @@ export async function panLinkDone(t: PanLinkToken): Promise<boolean> {
   return settled(await panRow(t.leadId, t.applicant));
 }
 
-/** The person pressed Continue on our page: a fresh Decentro session, valid 15 minutes. */
+const saidBy = (res: Awaited<ReturnType<typeof digilockerInitiateSession>>) =>
+  [res?.message, res?.responseKey ?? res?.response_key].filter((v) => typeof v === "string" && v).join(" / ") || "no detail";
+
+/**
+ * A DigiLocker page that asks for the PAN. The same service as the Aadhaar link:
+ * it needs no callback address, we read the PAN when the person comes back
+ * (finishPanSession). UIStream is only the second way: it answers to a callback
+ * address that Decentro must first allow for our account.
+ */
+async function openPanSession(t: PanLinkToken, token: string, origin: string, who: NonNullable<Awaited<ReturnType<typeof person>>>): Promise<{ url: string; txn: string | null } | { refused: string }> {
+  const asked = await digilockerInitiateSession({
+    reference_id: `PAN-${t.leadId}-${Date.now()}`,
+    // No query here: Decentro adds its own to this address.
+    redirect_url: `${origin}/api/kyc/pan-link/${token}/return`,
+    consent_purpose: "PAN verification for battery loan application",
+    documents: ["PANCR"],
+  });
+  const page = asked?.data?.authorizationUrl;
+  if (asked?.status === "SUCCESS" && asked.decentroTxnId && typeof page === "string" && page.startsWith("https://")) return { url: page, txn: asked.decentroTxnId };
+
+  // Decentro may answer a little after the link itself ran out.
+  const callback = mintPanLinkToken("callback", { ...t, expiresAt: new Date(t.expiresAt.getTime() + 2 * 60 * 60_000) });
+  const res = await uistreamPanSession({
+    callback_url: `${origin}/api/kyc/pan-link/${callback}/callback`,
+    redirect_url: `${origin}/kyc/pan/${token}?back=1`,
+    mobile: who.phone,
+    name: who.name,
+    pan: who.pan,
+  });
+  const url = res?.data?.url;
+  if (res?.status === "SUCCESS" && typeof url === "string" && url.startsWith("https://")) return { url, txn: res.decentroTxnId ?? null };
+  return { refused: saidBy(asked) };
+}
+
+/** The person pressed Continue on our page: a fresh Decentro session. */
 export async function startPanSession(t: PanLinkToken, token: string, origin: string): Promise<{ url: string } | Problem> {
   const [who, row] = await Promise.all([person(t.leadId, t.applicant), panRow(t.leadId, t.applicant)]);
   if (!who) return { error: "This link is no longer valid.", status: 404 };
@@ -106,20 +141,11 @@ export async function startPanSession(t: PanLinkToken, token: string, origin: st
   if (opens > MAX_PAN_LINK_OPENS) return { error: "This link was opened too many times. Ask iTarang for a new one.", status: 429 };
   await saveLink(t.leadId, t.applicant, { ...link, opens });
 
-  // Decentro may answer a little after the link itself ran out.
-  const callback = mintPanLinkToken("callback", { ...t, expiresAt: new Date(t.expiresAt.getTime() + 2 * 60 * 60_000) });
   let said = "no answer";
   try {
-    const res = await uistreamPanSession({
-      callback_url: `${origin}/api/kyc/pan-link/${callback}/callback`,
-      redirect_url: `${page}?back=1`,
-      mobile: who.phone,
-      name: who.name,
-      pan: who.pan,
-    });
-    const url = res?.data?.url;
-    if (res?.status === "SUCCESS" && typeof url === "string" && url.startsWith("https://")) {
-      await saveLink(t.leadId, t.applicant, { ...link, opens, opened_at: now.toISOString(), txn: res.decentroTxnId ?? null, problem: null });
+    const res = await openPanSession(t, token, origin, who);
+    if ("url" in res) {
+      await saveLink(t.leadId, t.applicant, { ...link, opens, opened_at: now.toISOString(), txn: res.txn, problem: null });
       if (t.applicant === "primary") {
         // BRD §1: the coupon is used on the first paid check.
         await db
@@ -127,15 +153,65 @@ export async function startPanSession(t: PanLinkToken, token: string, origin: st
           .set({ first_api_execution_at: now, first_api_type: "pan", verification_started_at: now, updated_at: now })
           .where(and(eq(kycVerificationMetadata.lead_id, t.leadId), isNull(kycVerificationMetadata.first_api_execution_at)));
       }
-      return { url };
+      return { url: res.url };
     }
-    said = [res?.message, res?.responseKey ?? res?.response_key].filter((v) => typeof v === "string" && v).join(" / ") || "no detail";
+    said = res.refused;
   } catch (err) {
     console.error(`[pan-link] starting DigiLocker for ${t.leadId} failed:`, err);
   }
   console.warn(`[pan-link] ${t.leadId}: Decentro did not start the PAN session: ${said}`);
   await saveLink(t.leadId, t.applicant, { ...link, opens, problem: `Decentro did not start DigiLocker: ${said.slice(0, 200)}` });
   return { error: "DigiLocker did not open. Please try again in a few minutes.", status: 502 };
+}
+
+async function savePan(t: PanLinkToken, row: PanRow, input: { panNumber: string; digilocker: Record<string, unknown> }): Promise<void> {
+  const result =
+    t.applicant === "primary"
+      ? await (await import("./pan-verification")).executePanVerification(t.leadId, input)
+      : await (await import("./coborrower-verification")).executeCoBorrowerPanVerification(t.leadId, input);
+  if ("error" in result) throw new Error(`PAN from DigiLocker not saved: ${String(result.error)}`);
+  // The PAN's details are new; the reviewer's decision is still theirs to change.
+  if (row?.admin_action) await db.update(kycVerifications).set({ status: row.status }).where(and(eq(kycVerifications.id, row.id), eq(kycVerifications.admin_action, row.admin_action)));
+}
+
+/**
+ * The person is back from DigiLocker. The PAN is read from Decentro with the
+ * session WE opened; the address they came back on proves nothing by itself.
+ */
+export async function finishPanSession(t: PanLinkToken, came: { status: string | null; txn: string | null }): Promise<"saved" | "done" | "no_pan" | "problem"> {
+  const row = await panRow(t.leadId, t.applicant);
+  if (settled(row)) return "done";
+  const link = panLinkOf(row?.api_request);
+  // An older session of the same link: only the newest one counts.
+  if (!link?.txn || (came.txn && came.txn.toUpperCase() !== link.txn.toUpperCase())) return "problem";
+  const fail = async (problem: string) => saveLink(t.leadId, t.applicant, { ...link, problem });
+  if (came.status?.toUpperCase() !== "SUCCESS") {
+    await fail("The customer did not finish in DigiLocker, or did not allow the PAN to be shared.");
+    return "problem";
+  }
+  let res;
+  let file;
+  try {
+    const files = await digilockerIssuedFiles(link.txn);
+    file = panFileOf(files);
+    if (!file) {
+      const listed = files?.status === "SUCCESS";
+      await fail(listed ? "The customer's DigiLocker has no PAN card. They can add it in the DigiLocker app and open the link again." : `DigiLocker did not show the documents: ${saidBy(files).slice(0, 200)}`);
+      return listed ? "no_pan" : "problem";
+    }
+    res = await digilockerPanData(link.txn, file.uri);
+  } catch (err) {
+    console.error(`[pan-link] reading the PAN of ${t.leadId} failed:`, err);
+    await fail("DigiLocker did not answer when the PAN was read. The customer can open the link again.");
+    return "problem";
+  }
+  const details = panDetailsOf(res, file.pan);
+  if (!details) {
+    await fail(`DigiLocker gave no PAN details: ${saidBy(res).slice(0, 200)}`);
+    return "problem";
+  }
+  await savePan(t, row, { panNumber: details.pan, digilocker: details.answer });
+  return "saved";
 }
 
 /** Decentro's answer. The caller has checked the signature in the address. */
@@ -151,13 +227,6 @@ export async function receivePanCallback(t: PanLinkToken, body: unknown): Promis
     await saveLink(t.leadId, t.applicant, { ...link, problem: said.problem });
     return "problem";
   }
-  const input = { panNumber: said.pan, digilocker: said.answer };
-  const result =
-    t.applicant === "primary"
-      ? await (await import("./pan-verification")).executePanVerification(t.leadId, input)
-      : await (await import("./coborrower-verification")).executeCoBorrowerPanVerification(t.leadId, input);
-  if ("error" in result) throw new Error(`PAN from DigiLocker not saved: ${String(result.error)}`);
-  // The PAN's details are new; the reviewer's decision is still theirs to change.
-  if (row?.admin_action) await db.update(kycVerifications).set({ status: row.status }).where(and(eq(kycVerifications.id, row.id), eq(kycVerifications.admin_action, row.admin_action)));
+  await savePan(t, row, { panNumber: said.pan, digilocker: said.answer });
   return "saved";
 }

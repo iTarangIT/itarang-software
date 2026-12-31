@@ -16,7 +16,7 @@ vi.mock("@/lib/sms", () => ({ sendKycSms: vi.fn(async () => ({ success: false, s
 vi.mock("../pan-verification", () => ({ executePanVerification: h.primary }));
 vi.mock("../coborrower-verification", () => ({ executeCoBorrowerPanVerification: h.co }));
 
-import { receivePanCallback, sendPanLink, startPanSession } from "../pan-link";
+import { finishPanSession, receivePanCallback, sendPanLink, startPanSession } from "../pan-link";
 import { panLinkOf } from "../pan-link-rules";
 import { readPanLinkToken } from "../pan-link-token";
 
@@ -46,11 +46,11 @@ describe("PAN link", () => {
     expect(await sendPanLink("LEAD-1", "primary", "https://crm.example")).toMatchObject({ status: 409 });
   });
 
-  it("asks Decentro as in their docs, and gives the callback its own signature", async () => {
-    const fetcher = vi.fn(async (...args: [string, RequestInit]) => (void args, new Response(JSON.stringify({ decentroTxnId: "T2", status: "SUCCESS", data: { url: "https://digi/session" } }))));
+  it("falls back to UIStream as in their docs, and gives the callback its own signature", async () => {
+    const fetcher = vi.fn(async (...args: [string, RequestInit]) => new Response(JSON.stringify(args[0].endsWith("/uistream") ? { decentroTxnId: "T2", status: "SUCCESS", data: { url: "https://digi/session" } } : { status: "FAILURE" })));
     vi.stubGlobal("fetch", fetcher);
     expect(await startPanSession(t, "TOKEN", "https://crm.example")).toEqual({ url: "https://digi/session" });
-    const [url, init] = fetcher.mock.calls[0];
+    const [url, init] = fetcher.mock.calls[1];
     expect(url).toMatch(/\/v2\/kyc\/workflows\/uistream$/);
     const body = JSON.parse(String(init.body));
     expect(body).toMatchObject({ consent: true, uistream: "DIGILOCKER_PAN_CERTIFICATE", redirect_url: "https://crm.example/kyc/pan/TOKEN?back=1", additional_data: { mobile: "9000000000", name: "Asha Devi", pan: "ABCDE1234F" }, skip_survey: true, language: "en" });
@@ -117,5 +117,49 @@ describe("a check accepted before any PAN details came", () => {
   it("is not asked for again once the details are in", async () => {
     h.row!.api_response = { data: { pan_name: "ASHA DEVI" } };
     expect(await sendPanLink("LEAD-1", "primary", "https://crm.example")).toMatchObject({ status: 409 });
+  });
+});
+
+describe("the PAN session without a callback address", () => {
+  const files = { status: "SUCCESS", data: [{ doctype: "PANCR", uri: "in.gov.pan-PANCR-ABCDE1234F" }] };
+  const details = { status: "SUCCESS", decentroTxnId: "T3", data: { data: { idNumber: "ABCDE1234F", userName: "ASHA DEVI", documentStatus: "Active" } } };
+  const decentro = (over: Record<string, unknown> = {}) => {
+    const answers: Record<string, unknown> = { initiate_session: { decentroTxnId: "T2", status: "SUCCESS", data: { authorizationUrl: "https://digi/redirect?state=T2" } }, issued_files: files, data: details, ...over };
+    const fetcher = vi.fn(async (...args: [string, RequestInit]) => new Response(JSON.stringify(answers[args[0].split("/").pop()!] ?? { status: "FAILURE" })));
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+  };
+  const came = { status: "SUCCESS", txn: "T2" };
+
+  it("opens DigiLocker for the PAN alone and reads it when the person is back", async () => {
+    const fetcher = decentro();
+    expect(await startPanSession(t, "TOKEN", "https://crm.example")).toEqual({ url: "https://digi/redirect?state=T2" });
+    const body = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    expect(body).toMatchObject({ documents_for_consent: ["PANCR"], redirect_url: "https://crm.example/api/kyc/pan-link/TOKEN/return" });
+    expect(body.notifications).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await finishPanSession(t, came)).toBe("saved");
+    expect(h.primary).toHaveBeenCalledWith("LEAD-1", expect.objectContaining({ panNumber: "ABCDE1234F", digilocker: expect.objectContaining({ status: "SUCCESS" }) }));
+  });
+
+  it("reads nothing for a refusal, or for a session that is not this link's", async () => {
+    const fetcher = decentro();
+    await startPanSession(t, "TOKEN", "https://crm.example");
+    expect(await finishPanSession(t, { status: "SUCCESS", txn: "OTHER" })).toBe("problem");
+    expect(await finishPanSession(t, { status: "FAILURE", txn: "T2" })).toBe("problem");
+    expect(link()!.problem).toContain("did not allow");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(h.primary).not.toHaveBeenCalled();
+  });
+
+  it("says so when DigiLocker has no PAN card, or gives no details", async () => {
+    decentro({ issued_files: { status: "SUCCESS", data: [{ doctype: "ADHAR", uri: "x" }] } });
+    await startPanSession(t, "TOKEN", "https://crm.example");
+    expect(await finishPanSession(t, came)).toBe("no_pan");
+    expect(link()!.problem).toContain("no PAN card");
+    decentro({ data: { status: "FAILURE", message: "Provider down" } });
+    expect(await finishPanSession(t, came)).toBe("problem");
+    expect(link()!.problem).toContain("Provider down");
+    expect(h.primary).not.toHaveBeenCalled();
   });
 });
