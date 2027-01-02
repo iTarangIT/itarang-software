@@ -749,7 +749,7 @@ export async function renderConsentPreviewPdf(opts: {
 // CONSENT_OTP_ENABLED at the route/orchestrator layer). The customer receives a
 // 6-digit OTP (SMS via MSG91 / WhatsApp via Meta) and consent is recorded once
 // the OTP is verified. Mechanics mirror the Step 5 dispatch OTP + calculator OTP
-// gate verbatim: SHA-256 hash, 10-min expiry, 3 sends / 30-min cooldown, 3
+// gate: SHA-256 hash, 10-min expiry, 5 sends / 15-min cooldown (theirs: 3 / 30), 3
 // attempts / 5-min lock. Unlike Digio, a verified OTP AUTO-COMPLETES the consent
 // (consent_status='verified') — no admin consent-review step (mirrors exactly
 // what admin/kyc/.../consent/.../verify writes). It does NOT touch
@@ -758,8 +758,8 @@ export async function renderConsentPreviewPdf(opts: {
 // never applies (getSignedConsentForLead skips it when esign_transaction_id is null).
 
 const OTP_LIFETIME_MS = 10 * 60 * 1000; // 10 minutes
-const OTP_MAX_SENDS = 3;
-const OTP_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes after max sends
+const OTP_MAX_SENDS = 5; // calls and SMS count together
+const OTP_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes, counted from the FIRST send
 const OTP_MAX_ATTEMPTS = 3;
 const OTP_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 
