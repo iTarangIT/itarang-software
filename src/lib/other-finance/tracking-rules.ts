@@ -275,7 +275,8 @@ export interface NowAt {
 }
 
 /** One line for the top of the tab: where the file is and who has to act. */
-export function whereNow(i: { status: string | null; submitted: boolean; consentDone: boolean; aadhaarLinkLive: boolean; planEntered: boolean; otpVerified: boolean; requestedDoc: string | null }): NowAt {
+export function whereNow(i: { status: string | null; submitted: boolean; consentDone: boolean; aadhaarLinkLive: boolean; planEntered: boolean; otpVerified: boolean; requestedDoc: string | null; planWaitsFor?: string | null }): NowAt {
+  if (i.planWaitsFor) return { waitingOn: "customer", text: `Waiting for the customer's ${i.planWaitsFor} verification. The plan opens after that` };
   switch (i.status) {
     case null:
       return { waitingOn: "itarang", text: "The Other/Self Finance file is not open yet. Check that it is switched on for this dealer." };

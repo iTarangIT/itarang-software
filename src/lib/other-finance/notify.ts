@@ -228,8 +228,8 @@ export async function notifyDecision(
     approved: {
       // 9 Dec 2026: no approval step — this is the results reaching the dealer.
       title: `Results ready · ${customer}`,
-      message: `${customer}'s verification results are ready.${score} See the checks on the file and enter the plan — battery, price, down payment, tenure and interest.`,
-      wa: `✅ *${customer}* — verification results are ready.${score}\n\nSee the checks on the file and enter the plan when you are ready.`,
+      message: `${customer}'s Aadhaar and PAN are verified.${score} See the checks on the file and enter the plan — battery, price, down payment, tenure and interest.`,
+      wa: `✅ *${customer}* — Aadhaar and PAN are verified.${score}\n\nSee the checks on the file and enter the plan when you are ready.`,
       what: "enter the instalment plan",
       buttons: [
         { id: leadActionId("ofp_plan", plan.lead_id), title: "Enter plan" },

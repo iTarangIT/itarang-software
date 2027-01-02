@@ -20,6 +20,8 @@ import { dealerPlanSnapshot, previewPlan, type DealerPlanSnapshot, type PaymentM
 import { type PlanCondition } from "./decision-rules";
 
 export * from "./plan-rules";
+import { identityOfLead } from "./identity";
+import { planWaitsFor } from "./identity-rules";
 import { effectivePrices } from "./settings";
 import { logFileStep } from "./tracking";
 import { InsufficientFundsError, assertDealerChargeable, postDealerCharge, walletSummary } from "./wallet";
@@ -29,6 +31,8 @@ export async function savePlan(planId: string, input: PlanInput, by: string | nu
   const plan = await requirePlan(planId);
   if (plan.status !== "approved") throw conflict(plan.status === "active" ? "The plan is already active." : "The file is not approved yet.");
   if (plan.otp_verified_at) throw conflict("The customer already confirmed this plan by OTP. Cancel the file to start over.");
+  const waitsFor = planWaitsFor(plan, await identityOfLead(plan.lead_id));
+  if (waitsFor) throw conflict(`${waitsFor} is not verified yet. You can enter the plan once Aadhaar and PAN are both verified.`);
 
   const condition = (plan.condition as PlanCondition | null) ?? null;
   const preview = previewPlan(input, condition);

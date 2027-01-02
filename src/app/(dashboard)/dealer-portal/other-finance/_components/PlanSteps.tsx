@@ -8,11 +8,12 @@
  *   down payment & dispatch → EMI schedule.
  */
 import Link from 'next/link';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { BatteryCharging, CheckCircle2, ChevronDown, ChevronRight, MessageSquare, PartyPopper, Pencil, Receipt } from 'lucide-react';
+import { BatteryCharging, CheckCircle2, ChevronDown, ChevronRight, Lock, MessageSquare, PartyPopper, Pencil, Receipt } from 'lucide-react';
 import { paymentsByInstallment } from '@/lib/other-finance/payment-history';
 import PlanHowItWorks from './PlanHowItWorks';
+import { VerificationLinkCard, type Check } from './VerificationLinkCard';
 import { AgedChip, api, Btn, Card, EmptyState, Field, fmtDate, inputCls, MODE_LABELS, money, OfApiError, Pills, todayIso, type FileRowView, type Prices } from './shared';
 
 export const PRE_DECISION = ['checks_pending', 'waiting_wallet', 'report_pending', 'needs_decision', 'document_requested'];
@@ -44,9 +45,32 @@ export type Detail = {
 export type Battery = { serial: string; model: string | null; type: string | null; price: number | null; voltage_v: number | null; capacity_ah: number | null; warranty_months: number | null };
 export type Preview = { loan: number; schedule: { emi: number; rows: Array<{ seq: number; due_date: string; amount: number; interest_part: number; principal_part: number; balance_after: number }>; total_payable: number; total_interest: number }; violations: string[] };
 
+/** The plan opens once Aadhaar and PAN are both verified; the link to send again is right here. */
+export function PlanLocked({ d, reload }: { d: Detail; reload: () => void }) {
+    const waitsFor = d.file.plan_waits_for;
+    // The link card asks for the results every few seconds; the plan opens with them.
+    const onChecks = useCallback((checks: Check[] | null) => {
+        const ok = (t: string) => checks?.find((c) => c.type === t)?.status === 'success';
+        if (ok('aadhaar') && ok('pan')) reload();
+    }, [reload]);
+    return (
+        <div className="space-y-4">
+            <Card className="flex items-start gap-3 border-amber-200 bg-amber-50 p-5">
+                <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                <div>
+                    <p className="font-bold text-amber-900">The plan opens after Aadhaar and PAN are both verified</p>
+                    <p className="mt-0.5 text-sm text-amber-800">Still waiting for {waitsFor}. The customer has to open the link sent to them and finish the steps. This page updates on its own.</p>
+                </div>
+            </Card>
+            <VerificationLinkCard planId={d.plan.id} onChecks={onChecks} />
+        </div>
+    );
+}
+
 export function PlanTab({ d, reload, onRecord }: { d: Detail; reload: () => void; onRecord: () => void }) {
     const p = d.plan;
     const planSaved = !!(p.selling_price && p.tenure_months && p.emi);
+    if (d.file.plan_waits_for) return <PlanLocked d={d} reload={reload} />;
     if (PRE_DECISION.includes(p.status)) {
         return <Card><EmptyState title="The plan is entered after iTarang approves" body="Once the customer is verified you make your own plan here — battery, price, down payment, how often and how many instalments, interest, or your own schedule — and the customer confirms by OTP." /></Card>;
     }

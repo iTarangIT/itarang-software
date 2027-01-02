@@ -8,6 +8,10 @@
  *
  * Not hidden: a file the dealer's OWN sales team created (reason_kind
  * 'dealer_salesperson') — the dealer's people made it, so the dealer keeps it.
+ * 31 Dec 2026 — also not hidden while the check is open: an Other/Self Finance
+ * file. The dealer lends the money and pays for the checks, works the file under
+ * Other/Self Finance already, and must be able to go on with it on the web. After
+ * the house REJECTED the dealer it is hidden like any other file.
  * The iTarang House login is not affected (it sees what it pushed out through
  * houseOriginatedLeadIds, a separate path).
  */
@@ -16,7 +20,8 @@ import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { leadDealerReviews, leads } from "@/lib/db/schema";
 
-import { DEALER_CHECK_HOLD_STATUSES } from "./dealer-assignment-rules";
+import { DEALER_CHECK_HOLD_STATUSES, DEALER_CHECK_PENDING } from "./dealer-assignment-rules";
+import { isOtherFinance } from "./payment-method";
 
 /**
  * WHERE fragment for dealer-facing lead lists: true when the dealer may see the
@@ -29,6 +34,7 @@ export function visibleToDealerSql(): SQL {
       DEALER_CHECK_HOLD_STATUSES.map((s) => sql`${s}`),
       sql`, `,
     )})
+    OR (${leads.assignment_status} = ${DEALER_CHECK_PENDING} AND lower(${leads.payment_method}) = 'other_finance')
     OR EXISTS (
       SELECT 1 FROM lead_dealer_reviews r
       WHERE r.lead_id = ${leads.id}
@@ -42,11 +48,12 @@ export function visibleToDealerSql(): SQL {
 export async function isHiddenFromDealer(leadId: string): Promise<boolean> {
   try {
     const [l] = await db
-      .select({ status: leads.assignment_status })
+      .select({ status: leads.assignment_status, payment: leads.payment_method })
       .from(leads)
       .where(eq(leads.id, leadId))
       .limit(1);
     if (!l?.status || !(DEALER_CHECK_HOLD_STATUSES as readonly string[]).includes(l.status)) return false;
+    if (l.status === DEALER_CHECK_PENDING && isOtherFinance(l.payment)) return false;
     const [own] = await db
       .select({ id: leadDealerReviews.id })
       .from(leadDealerReviews)

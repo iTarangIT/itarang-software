@@ -19,6 +19,8 @@ import {
 } from "@/lib/db/schema";
 import { isOtherFinance } from "@/lib/leads/payment-method";
 import { getPlanByLead, getVerification } from "./files";
+import { identityOfLead } from "./identity";
+import { planWaitsFor } from "./identity-rules";
 import { PLAN_OTP_TYPE } from "./otp";
 import { buildTracking, eventsFromRows, whereNow, type NowAt, type Person, type TrackEvent, type TrackRows } from "./tracking-rules";
 
@@ -107,6 +109,7 @@ export async function loadTracking(leadId: string): Promise<Tracking> {
       planEntered: !!plan?.plan_entered_at,
       otpVerified: !!plan?.otp_verified_at,
       requestedDoc: verification?.requested_doc ?? null,
+      planWaitsFor: plan && !(plan.status === "needs_decision" && verification?.decision) ? planWaitsFor(plan, await identityOfLead(leadId)) : null,
     }),
     events: buildTracking(log, eventsFromRows(rows, (id) => (id ? (people.get(id) ?? null) : null))),
     missing,

@@ -13,6 +13,8 @@ import { hasFullAccess } from "./plan-rules";
 import type { FileUser } from "@/lib/storage/fileAuthz";
 import { ageRows, progressOf, type AgedRow, type FileProgress, type InstallmentRow, type PaymentRow } from "./payments";
 import { accessState, type AccessState } from "./access-rules";
+import { identityOfLeads } from "./identity";
+import { planWaitsFor } from "./identity-rules";
 import { effectivePrices, getDealerConfig, planChecks, type CheckKey, type EffectivePrices } from "./settings";
 import { getOrCreateDealerWallet, n, walletSummary, type WalletSummary } from "./wallet";
 
@@ -55,6 +57,8 @@ export interface FileRowView {
   disbursed_at: Date | null;
   results_ready_at: Date | null;
   otp_verified: boolean;
+  /** "PAN", "Aadhaar and PAN": not verified yet, so the plan cannot be entered. Null = nothing. */
+  plan_waits_for: string | null;
 }
 
 function planOf(p: PlanRow): FileRowView["plan"] {
@@ -75,7 +79,9 @@ export async function fileRows(plans: PlanRow[]): Promise<FileRowView[]> {
   if (plans.length === 0) return [];
   const ids = plans.map((p) => p.id);
   const leadIds = [...new Set(plans.map((p) => p.lead_id))];
-  const [verifs, insts, leadRows] = await Promise.all([
+  const waiting = plans.filter((p) => p.status === "needs_decision" || p.status === "approved").map((p) => p.lead_id);
+  const [identity, verifs, insts, leadRows] = await Promise.all([
+    identityOfLeads([...new Set(waiting)]),
     db.select().from(otherFinanceVerifications).where(inArray(otherFinanceVerifications.plan_id, ids)),
     db.select().from(otherFinanceInstallments).where(inArray(otherFinanceInstallments.plan_id, ids)).orderBy(asc(otherFinanceInstallments.seq)),
     db.select({ id: leads.id, full_name: leads.full_name, owner_name: leads.owner_name, phone: leads.phone, mobile: leads.mobile, city: leads.city }).from(leads).where(inArray(leads.id, leadIds)),
@@ -93,13 +99,17 @@ export async function fileRows(plans: PlanRow[]): Promise<FileRowView[]> {
     const list = instByPlan.get(p.id) ?? [];
     const progress = list.length ? progressOf(ageRows(list, overdueDays.get(p.dealer_code) ?? 15)) : null;
     const cond = (p.condition as { text?: string } | null)?.text ?? null;
+    const known = identity.get(p.lead_id);
+    // After iTarang asked for a document the file waits for iTarang, not for the customer.
+    const waitsFor = known && !(p.status === "needs_decision" && v?.decision) ? planWaitsFor(p, known) : null;
     return {
       id: p.id,
       file_no: p.file_no,
       lead_id: p.lead_id,
       dealer_code: p.dealer_code,
       status: p.status,
-      status_label: STATUS_LABELS[p.status] ?? p.status,
+      status_label: waitsFor ? `Waiting for ${waitsFor}` : STATUS_LABELS[p.status] ?? p.status,
+      plan_waits_for: waitsFor,
       channel: p.channel,
       customer: (lead?.full_name || lead?.owner_name || "Customer").trim(),
       phone: lead?.phone || lead?.mobile || null,
@@ -163,7 +173,7 @@ export async function dealerSummary(dealerCode: string): Promise<DealerSummary> 
       active: files.filter((f) => f.status === "active").length,
       with_itarang: files.filter((f) => ["checks_pending", "report_pending", "needs_decision"].includes(f.status)).length,
       waiting_wallet: files.filter((f) => f.status === "waiting_wallet").length,
-      approved: files.filter((f) => f.status === "approved").length,
+      approved: files.filter((f) => f.status === "approved" && !f.plan_waits_for).length,
       due_week, due_week_amount, overdue, overdue_amount, collected_month,
     },
     files,

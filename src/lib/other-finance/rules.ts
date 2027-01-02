@@ -60,14 +60,24 @@ export function normalizeChecks(raw: unknown): CheckKey[] {
   if (!Array.isArray(raw)) return [...CHECK_KEYS];
   return CHECK_KEYS.filter((k) => raw.includes(k));
 }
+/** 31 Dec 2026 — always asked: the dealer's plan opens only once both are verified. The Sales Head cannot switch them off. */
+export const IDENTITY_CHECKS = ["aadhaar", "pan"] as const;
+export const isIdentityCheck = (k: CheckKey): boolean => (IDENTITY_CHECKS as readonly string[]).includes(k);
+export const withIdentity = (checks: CheckKey[]): CheckKey[] => CHECK_KEYS.filter((k) => checks.includes(k) || isIdentityCheck(k));
 /**
  * The checks that apply to ONE file: frozen at KYC Submit, else the dealer's
  * current setting. Files submitted before E-409 were stamped with every check by
  * the migration. (charge_mode is no sign of Submit: openFile stamps it.)
  */
 export function planChecks(plan: { required_checks?: unknown } | null | undefined, prices: { checks: CheckKey[] }): CheckKey[] {
-  if (Array.isArray(plan?.required_checks)) return normalizeChecks(plan.required_checks);
-  return prices.checks;
+  return withIdentity(checksAtSubmit(plan, prices));
+}
+/**
+ * The checks agreed at Submit: what the file pays for. A file submitted without
+ * the PAN (switched off for its dealer then) still needs it, at no extra charge.
+ */
+export function checksAtSubmit(plan: { required_checks?: unknown } | null | undefined, prices: { checks: CheckKey[] }): CheckKey[] {
+  return Array.isArray(plan?.required_checks) ? normalizeChecks(plan.required_checks) : prices.checks;
 }
 /**
  * 30 Dec 2026 — the Sales Head switched checks off while a file was waiting: the
@@ -202,7 +212,7 @@ export function mergePrices(global: OtherFinancePrices, dealer: DealerPriceOverr
     overridden.push("full_file_charge");
   }
   const charge_mode: ChargeMode = isChargeMode(dealer?.charge_mode) ? dealer!.charge_mode as ChargeMode : global.default_charge_mode;
-  const checks = normalizeChecks(dealer?.required_checks);
+  const checks = withIdentity(normalizeChecks(dealer?.required_checks));
   const step_total =
     VERIFICATION_TYPES.reduce((a, t) => a + (checks.includes(t) ? vp[t] : 0), 0) +
     (checks.includes("credit_report") ? out.processing_charge : 0) +

@@ -248,6 +248,8 @@ export type FileRowView = {
     progress: { total: number; paid: number; outstanding: number; paid_count: number; total_count: number; overdue_count: number; overdue_amount: number; next_due: { seq: number; due_date: string; amount: number; remaining: number } | null; max_overdue_days: number } | null;
     credit_score: number | null; credit_report_status: string | null; decision: string | null; condition_text: string | null;
     access_until: string | null; full_access: boolean; created_at: string; updated_at: string; disbursed_at: string | null; results_ready_at: string | null; otp_verified: boolean;
+    /** "PAN", "Aadhaar and PAN": not verified yet, so the plan cannot be entered. */
+    plan_waits_for?: string | null;
 };
 export type Prices = { processing_charge: number; disbursal_charge: number; access_months: number; overdue_days: number; low_balance_files: number; min_credit_score: number; refund_days_after_dispatch: number; recharge_amount: number; report_rerun_days: number; per_file: number; charge_mode: 'step' | 'full_file'; full_file_charge: number; upfront: number; step_total: number; overridden?: string[]; gst_pct?: number; renewal_charge?: number; device_request_expiry_hours?: number; notice_helpline?: string; low_charge_pct?: number };
 export type WalletSummary = { dealer_code: string; balance: number; prices: Prices; files_left: number; low: boolean; blocked: boolean; last_recharge: { amount: number; at: string } | null };

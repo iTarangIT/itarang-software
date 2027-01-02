@@ -22,6 +22,7 @@ import { panSession, panWaits } from "@/lib/other-finance/doc-checks";
 import { assertPlanDealer, getVerification, requirePlan, type PlanRow } from "@/lib/other-finance/files";
 import { liveDigilocker, pollDigilockerResult, requiredChecksFor, resumeChecks, runAutoVerification, tellAboutLink } from "@/lib/other-finance/auto-verify";
 import { newLinkBlocked } from "@/lib/other-finance/link-rules";
+import { normalizeChecks } from "@/lib/other-finance/rules";
 import { logFileStep } from "@/lib/other-finance/tracking";
 import { isSubmitted } from "@/lib/other-finance/verification-charge";
 
@@ -85,6 +86,7 @@ async function view(plan: PlanRow, poll: boolean) {
   const panCheck = panRow && { status: panRow.status, adminAction: panRow.admin_action, apiRequest: panRow.api_request, apiResponse: panRow.api_response };
   const ownPan = panLinkOpen(panCheck) ? panLinkOf(panRow?.api_request) : null;
   const ownPanLive = panLinkLive(ownPan, now);
+  const startsByItself = isSubmitted(plan) ? normalizeChecks(plan.required_checks) : required;
   const checks = needed.map((t) => {
     const r = rows.find((x) => x.type === t);
     let status = r?.status ?? "not_started";
@@ -94,6 +96,8 @@ async function view(plan: PlanRow, poll: boolean) {
       // Like Aadhaar: pending until the customer opens the link.
       if (t === "pan" && ownPanLive && step !== "done") [status, reason] = ["initiating", ownPan?.problem ?? null];
       else if (t === "pan" && step !== "done" && step !== "wait" && panWaits(pan.route, r?.provider)) [status, reason] = ["initiating", null];
+      // A PAN not agreed at Submit never starts by itself: the dealer sends its link.
+      else if (step === "run" && !startsByItself.includes(t as DocCheck)) [status, reason] = ["not_started", null];
       else if (step === "run" || step === "wait") [status, reason] = ["in_progress", null];
     }
     if (t === "cibil" && status !== "success" && submitted && open) {
