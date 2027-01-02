@@ -9,7 +9,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { BadgeIndianRupee, BatteryWarning, CheckSquare, MessageCircle, Repeat, Send, SlidersHorizontal, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { api, Btn, Field, inputCls, inr, Switch } from "@/components/other-finance/admin-ui";
-import { CHECK_KEYS, CHECK_LABELS, mergePrices, normalizeChecks, priceLines, VERIFICATION_TYPES, type ChargeMode, type CheckKey, type OtherFinancePrices } from "@/lib/other-finance/rules";
+import { CHECK_KEYS, CHECK_LABELS, isIdentityCheck, mergePrices, normalizeChecks, priceLines, VERIFICATION_TYPES, withIdentity, type ChargeMode, type CheckKey, type OtherFinancePrices } from "@/lib/other-finance/rules";
 import { OF_REMINDER_KINDS, OF_WA_EVENTS, waEventOn, waTemplateChoice, type OfWaEvent, type OfWaMessage, type OfWaTemplateChoice } from "@/lib/other-finance/wa-config";
 import { PAYMENT_PLAN_LABEL, paymentPlanSentence } from "@/lib/other-finance/payment-structure";
 import type { OfTemplateStatus } from "@/lib/other-finance/wa-status";
@@ -58,7 +58,7 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
   code: string; config: DealerConfig; defaults: OtherFinancePrices; autoRecharge: AutoRecharge; templates: Templates | null; onSaved: () => void;
 }) {
   const [sw, setSw] = useState({ enabled: c.enabled, auto_credit_report: c.auto_credit_report, customer_reminders: c.customer_reminders });
-  const [checks, setChecks] = useState<CheckKey[]>(() => normalizeChecks(c.required_checks));
+  const [checks, setChecks] = useState<CheckKey[]>(() => withIdentity(normalizeChecks(c.required_checks)));
   const [mode, setMode] = useState<ChargeMode | "">((c.charge_mode as ChargeMode | null) ?? "");
   const [f, setF] = useState<Record<string, string>>(() => ({
     full_file_charge: str(c.full_file_charge), processing_charge: str(c.processing_charge), disbursal_charge: str(c.disbursal_charge),
@@ -161,18 +161,19 @@ export function DealerConfigForm({ code, config: c, defaults, autoRecharge, temp
         </ul>
       </Section>
 
-      <Section icon={<CheckSquare className="h-4 w-4" />} title="1. Checks on each file" note="Only these run, and only these are charged. Switch one off and the dealer moves to Step 4 without it, on waiting files too. Switching one on applies to new files.">
+      <Section icon={<CheckSquare className="h-4 w-4" />} title="1. Checks on each file" note="Only these run, and only these are charged. Aadhaar and PAN are always on: the dealer enters the plan only after both are verified. Switch another one off and the dealer moves to Step 4 without it, on waiting files too. Switching one on applies to new files.">
         <ul className="divide-y divide-gray-50">
           {CHECK_KEYS.map((k) => (
-            <Row key={k} label={CHECK_LABELS[k]} hint={k === "aadhaar" ? "The customer opens the DigiLocker link." : k === "credit_report" ? "Gives the credit score. Without it the dealer gets no score." : "Runs from the number the dealer entered."}>
-              <Switch checked={checks.includes(k)} onChange={(v) => setChecks(v ? [...checks, k] : checks.filter((x) => x !== k))} label={CHECK_LABELS[k]} />
+            <Row key={k} label={CHECK_LABELS[k]} hint={isIdentityCheck(k) ? "Always on. The customer opens the DigiLocker link sent on WhatsApp and SMS." : k === "credit_report" ? "Gives the credit score. Without it the dealer gets no score." : "Runs from the number the dealer entered."}>
+              {isIdentityCheck(k)
+                ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">Always on</span>
+                : <Switch checked={checks.includes(k)} onChange={(v) => setChecks(v ? [...checks, k] : checks.filter((x) => x !== k))} label={CHECK_LABELS[k]} />}
             </Row>
           ))}
           {checks.includes("credit_report") && (
             <Row label="Run the credit report automatically" hint="When consent and documents are in. Off: an admin presses Run."><Switch checked={sw.auto_credit_report} onChange={(v) => setSw({ ...sw, auto_credit_report: v })} label="Automatic credit report" /></Row>
           )}
         </ul>
-        {checks.length === 0 && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">No checks: files go straight to the dealer after KYC Submit.</p>}
       </Section>
 
       <Section icon={<BadgeIndianRupee className="h-4 w-4" />} title="2. Payment plan and amounts" note="Leave an amount blank to use the Settings default.">

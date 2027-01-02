@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, ChevronRight, Clock, ExternalLink, ShieldCheck } from 'lucide-react';
 import { api, Btn, Card, OfApiError } from './shared';
-import { PlanSummary, PlanTab, PRE_DECISION, type Detail } from './PlanSteps';
+import { PlanLocked, PlanSummary, PlanTab, PRE_DECISION, type Detail } from './PlanSteps';
 
 const WAIT_COPY: Record<string, string> = {
     checks_pending: 'iTarang is checking the customer’s documents and consent.',
@@ -55,7 +55,7 @@ export default function OtherFinanceStep4({ leadId, readOnly = false }: { leadId
 
     const p = d.plan;
     const fileHref = `/dealer-portal/other-finance/${p.id}`;
-    const waiting = PRE_DECISION.includes(p.status);
+    const waiting = PRE_DECISION.includes(p.status) || !!d.file.plan_waits_for;
 
     return (
         <div className="space-y-4">
@@ -65,7 +65,9 @@ export default function OtherFinanceStep4({ leadId, readOnly = false }: { leadId
                     <div>
                         <p className="font-bold text-gray-900">Other/Self Finance · {p.file_no} · {d.file.status_label}</p>
                         <p className="mt-0.5 text-sm text-gray-600">
-                            {waiting
+                            {d.file.plan_waits_for
+                                ? `Waiting for ${d.file.plan_waits_for}. The plan opens once both are verified.`
+                                : waiting
                                 ? WAIT_COPY[p.status] ?? 'iTarang is verifying the customer.'
                                 : p.status === 'active'
                                     ? 'Battery dispatched — record EMIs and see battery health on the file.'
@@ -78,7 +80,9 @@ export default function OtherFinanceStep4({ leadId, readOnly = false }: { leadId
                 ) : null}
             </Card>
 
-            {waiting ? (
+            {d.file.plan_waits_for ? (
+                <PlanLocked d={d} reload={load} />
+            ) : waiting ? (
                 <Card className="p-5 text-sm text-gray-600">The plan form opens here as soon as the verification result is in. You can follow the checks on Step 2.</Card>
             ) : readOnly && p.status === 'approved' ? (
                 <Card className="p-5 text-sm text-gray-600">View only — the dealer enters the plan.</Card>

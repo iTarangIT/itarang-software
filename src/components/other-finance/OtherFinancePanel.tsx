@@ -20,7 +20,7 @@ type Aged = {
 };
 type Payment = { id: string; kind: string; amount: string; mode: string; reference: string | null; paid_on: string; recorded_by_name: string | null; channel: string; recorded_at: string; reversed_at: string | null; reversal_reason: string | null };
 type Detail = {
-  file: { id: string; file_no: string; status: string; channel: string; customer: string; phone: string | null; access_until: string | null; full_access: boolean; otp_verified: boolean; disbursed_at: string | null };
+  file: { id: string; file_no: string; status: string; status_label: string; plan_waits_for: string | null; channel: string; customer: string; phone: string | null; access_until: string | null; full_access: boolean; otp_verified: boolean; disbursed_at: string | null };
   plan: {
     id: string; lead_id: string; dealer_code: string; status: string; battery_model: string | null; battery_serial: string | null; selling_price: string | null; down_payment: string | null;
     loan_amount: string | null; interest_pct: string | null; tenure_months: number | null; emi: string | null; first_due_date: string | null; access_until: string | null; disbursed_at: string | null;
@@ -119,7 +119,7 @@ export default function OtherFinancePanel({ leadId, className = "" }: { leadId: 
         </Link>
         <div className="flex-1" />
         <span className="font-mono text-xs font-bold text-blue-100">{d.file.file_no}</span>
-        <StatusChip status={d.plan.status} />
+        <StatusChip status={d.plan.status} label={d.file.plan_waits_for ? d.file.status_label : undefined} />
         <span className="text-[11px] text-blue-100">{d.file.channel === "whatsapp" ? "WhatsApp" : "Web"}</span>
       </div>
 

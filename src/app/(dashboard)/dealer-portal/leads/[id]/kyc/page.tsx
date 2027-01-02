@@ -214,8 +214,8 @@ export default function KYCPage() {
                 setDraftResumedAt(fetchedLead.draft_updated_at);
             }
 
-            // Submitted already? (coupon_status 'used' is the lead's submitted marker.)
-            if (fetchedLead?.coupon_status === 'used') setSubmittedForVerification(true);
+            // Submitted already, here or on WhatsApp?
+            if (fetchedLead?.submitted || fetchedLead?.coupon_status === 'used') setSubmittedForVerification(true);
             else if (fetchedLead?.payment_method === 'other_finance') void loadWalletGate();
 
             const [docsRes, verificationsRes, consentRes] = await Promise.allSettled([

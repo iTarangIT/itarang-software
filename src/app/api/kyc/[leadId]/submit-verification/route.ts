@@ -6,7 +6,7 @@ import { validateDocument, verifyBankAccount } from '@/lib/decentro';
 import { createWorkflowId, determineCaseType, getOpenQueueEntryForLead } from '@/lib/kyc/admin-workflow';
 import { notifyKycSubmitted } from '@/lib/notifications/events';
 import { dealerDisplayName } from '@/lib/notifications/emit';
-import { getKycAutoApprovalSettings, scopedToLead, slaStampFor } from '@/lib/kyc/auto-approval-settings';
+import { getKycAutoApprovalSettings, scopedToLead, slaStampForLead } from '@/lib/kyc/auto-approval-settings';
 import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
 import { isMaskedPan } from "@/lib/kyc/panMask";
 import { requireLeadWriter } from "@/lib/leads/actForDealerGuard";
@@ -354,7 +354,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
                 submitted_at: now,
                 // E-248 — case deadline, per-card snapshot and the sweep's
                 // pointer, all resolved together so they cannot disagree.
-                ...slaStampFor(now, autoApproval),
+                ...(await slaStampForLead(leadId, now, autoApproval)),
                 created_at: now,
                 updated_at: now,
             });
@@ -386,7 +386,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
             // returns null while the feature is off, which keeps "enabling it
             // never reaches back to older cases" true.
             const autoApproval = scopedToLead(await getKycAutoApprovalSettings(), lead[0].payment_method);
-            const stamp = slaStampFor(now, autoApproval);
+            const stamp = await slaStampForLead(leadId, now, autoApproval);
             if (stamp.sla_due_at) {
                 await db
                     .update(adminVerificationQueue)

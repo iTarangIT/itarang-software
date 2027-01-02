@@ -18,7 +18,7 @@
  * stage still catches a short wallet after submit.
  */
 import { isOtherFinance } from "@/lib/leads/payment-method";
-import { planChecks, rupees } from "./rules";
+import { checksAtSubmit, rupees } from "./rules";
 
 export interface KycSubmitWalletGate {
   /** False for every file that is not Other/Self Finance — show nothing. */
@@ -136,7 +136,7 @@ export async function kycSubmitWalletGate(lead: {
         alreadyCharged: !!plan?.full_file_charge_ledger_id,
       });
     }
-    const checks = nothingCharged ? prices.checks : planChecks(plan, prices);
+    const checks = nothingCharged ? prices.checks : checksAtSubmit(plan, prices);
     const due = VERIFICATION_TYPES.filter((t) => checks.includes(t) && !paid[t] && prices.verification_prices[t] > 0);
     const parts = due.map((t) => `${VERIFICATION_LABELS[t]} ${rupees(prices.verification_prices[t])}`);
     const reportDue = checks.includes("credit_report") && !plan?.processing_charge_ledger_id && prices.processing_charge > 0;

@@ -203,7 +203,7 @@ export async function afterLeadSubmitted(dealer: ActiveDealer, leadId: string): 
       case "report_pending":
         return `💳 *Other/Self Finance file ${plan.file_no}* — with iTarang. They will run the credit report and decide; you'll get a message here.`;
       case "needs_decision":
-        return `💳 *Other/Self Finance file ${plan.file_no}* — credit report done, with iTarang for the decision. You'll get a message here.`;
+        return `💳 *Other/Self Finance file ${plan.file_no}* — the credit report is done. You can enter the plan once the customer's Aadhaar and PAN are both verified; you'll get a message here.`;
       case "approved":
         return `💳 *Other/Self Finance file ${plan.file_no}* — ✅ approved! Tap *Enter plan* in the next message, or open it from *menu → Other/Self Finance*.`;
       default:
@@ -382,7 +382,7 @@ async function showFiles(session: SessionRow, dealer: ActiveDealer): Promise<voi
   const listRows: ListRow[] = rows.map((r) => ({
     id: `off_${r.id}`,
     title: r.customer.slice(0, 24),
-    description: `${r.file_no} · ${STATUS_SHORT[r.status] ?? r.status}${r.progress ? ` · paid ${r.progress.paid_count}/${r.progress.total_count}` : ""}`.slice(0, 72),
+    description: `${r.file_no} · ${r.plan_waits_for ? `waiting for ${r.plan_waits_for}` : STATUS_SHORT[r.status] ?? r.status}${r.progress ? ` · paid ${r.progress.paid_count}/${r.progress.total_count}` : ""}`.slice(0, 72),
   }));
   await replyList(session, `📁 *Instalment files* (${plans.length})\n\nTap a file to see it.`, "Files", listRows);
 }
@@ -395,7 +395,8 @@ async function showFile(session: SessionRow, dealer: ActiveDealer, planId: strin
   const [r] = await fileRows([plan]);
   const lines = [
     `📄 *${r.file_no}* — ${r.customer}`,
-    `Status: *${STATUS_SHORT[r.status] ?? r.status}*`,
+    `Status: *${r.plan_waits_for ? `⏳ waiting for ${r.plan_waits_for}` : STATUS_SHORT[r.status] ?? r.status}*`,
+    r.plan_waits_for ? "You can enter the plan once Aadhaar and PAN are both verified. The customer has to open the link sent to them. To send a new link, open the file on the web." : null,
     r.credit_score != null ? `Credit score: *${r.credit_score}*` : null,
     r.condition_text ? `Condition: ${r.condition_text}` : null,
     r.plan ? `Plan: ${rupees(r.plan.loan)} · ${rupees(r.plan.emi)} × ${r.plan.months} @ ${r.plan.rate}%` : null,
@@ -404,7 +405,7 @@ async function showFile(session: SessionRow, dealer: ActiveDealer, planId: strin
     r.access_until ? `Access until: ${fmtDate(r.access_until)}` : null,
   ].filter(Boolean);
   const buttons: ReplyButton[] = [];
-  if (r.status === "approved" && !isSalesperson(dealer)) buttons.push({ id: `ofpl_${plan.id}`, title: r.otp_verified ? "Dispatch" : "Enter plan" });
+  if (r.status === "approved" && !r.plan_waits_for && !isSalesperson(dealer)) buttons.push({ id: `ofpl_${plan.id}`, title: r.otp_verified ? "Dispatch" : "Enter plan" });
   if (r.status === "active" && !isSalesperson(dealer)) buttons.push({ id: `ofemi_${plan.id}`, title: "Record EMI" });
   if (r.status === "waiting_wallet" && !isSalesperson(dealer)) buttons.push({ id: "of_recharge", title: "Recharge" });
   buttons.push({ id: "of_menu", title: "Other/Self Finance" });
@@ -624,6 +625,12 @@ async function startPlanEntry(session: SessionRow, dealer: ActiveDealer, planId:
   const { requirePlan, assertPlanDealer } = await import("@/lib/other-finance/files");
   const plan = await requirePlan(planId);
   assertPlanDealer(plan, dealer.dealerCode);
+  const [{ identityOfLead }, { planWaitsFor }] = await Promise.all([import("@/lib/other-finance/identity"), import("@/lib/other-finance/identity-rules")]);
+  const waitsFor = planWaitsFor(plan, await identityOfLead(plan.lead_id));
+  if (waitsFor) {
+    await reply(session, `⏳ ${plan.file_no}: the customer's *${waitsFor}* is not verified yet.\n\nYou can enter the plan once Aadhaar and PAN are both verified. The customer has to open the link sent to them. To send a new link, open the file on the web.`);
+    return await showOtherFinanceMenu(session, dealer);
+  }
   if (plan.status !== "approved") {
     await reply(session, `${plan.file_no} is ${STATUS_SHORT[plan.status] ?? plan.status} — the plan can be entered once iTarang approves.`);
     return await showOtherFinanceMenu(session, dealer);

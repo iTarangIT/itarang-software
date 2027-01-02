@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 
 import AadhaarCard from "../cards/AadhaarCard";
 import BankCard from "../cards/BankCard";
@@ -86,6 +86,8 @@ interface Props {
   coBorrower: CoBorrowerData;
   onRefresh: () => void;
   readOnly?: boolean;
+  /** The auto-accept clock of one co-borrower card. */
+  autoAcceptFor?: (type: string) => ComponentProps<typeof AadhaarCard>["autoAccept"];
 }
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -115,6 +117,7 @@ export default function CoBorrowerPanel({
   coBorrower,
   onRefresh,
   readOnly = false,
+  autoAcceptFor,
 }: Props) {
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [reviewingDocId, setReviewingDocId] = useState("");
@@ -346,6 +349,7 @@ export default function CoBorrowerPanel({
           className={`grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-4 ${readOnly ? "[&_button]:hidden" : ""}`}
         >
           <AadhaarCard
+            autoAccept={autoAcceptFor?.("aadhaar")}
             leadId={leadId}
             leadName={coBorrower.fullName}
             phone={coBorrower.phone}
@@ -366,6 +370,7 @@ export default function CoBorrowerPanel({
             onLinkChange={onRefresh}
           />
           <PANCard
+            autoAccept={autoAcceptFor?.("pan")}
             // A result that arrives while the page is open must show: the card keeps its first state.
             key={`cb-pan-${panRow?.status ?? "none"}-${panRow?.completedAt ?? ""}`}
             link={panLink}
@@ -391,6 +396,7 @@ export default function CoBorrowerPanel({
             onActionComplete={onRefresh}
           />
           <BankCard
+            autoAccept={autoAcceptFor?.("bank")}
             leadId={leadId}
             leadName={coBorrower.fullName}
             applicant="co_borrower"
@@ -409,6 +415,7 @@ export default function CoBorrowerPanel({
             onActionComplete={onRefresh}
           />
           <CIBILCard
+            autoAccept={autoAcceptFor?.("cibil")}
             leadId={leadId}
             leadName={coBorrower.fullName}
             panNumber={coBorrower.panNo || undefined}
@@ -433,6 +440,7 @@ export default function CoBorrowerPanel({
             onActionComplete={onRefresh}
           />
           <RCCard
+            autoAccept={autoAcceptFor?.("rc")}
             leadId={leadId}
             applicant="co_borrower"
             existingVerification={

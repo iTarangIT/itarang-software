@@ -21,7 +21,7 @@ import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { digilockerTransactions, kycVerifications, leads, otherFinancePlans, otherFinanceVerifications } from "@/lib/db/schema";
 import { isOtherFinance } from "@/lib/leads/payment-method";
-import { CHECK_KEYS, planChecks, type CheckKey } from "./rules";
+import { CHECK_KEYS, checksAtSubmit, planChecks, type CheckKey } from "./rules";
 import { STALE_RUN_MS, type DocCheck } from "./check-rules";
 import { canSendNewPhoto, panPassed, panSession, readNewPhoto, resetForNewPhoto, runDocChecks, runPanFromDigilocker, takePanFromDigilocker } from "./doc-checks";
 import { chargeVerificationOnce, isSubmitted } from "./verification-charge";
@@ -222,7 +222,9 @@ export async function resumeChecks(leadId: string): Promise<void> {
     const [{ getPlanByLead, getVerification }, { effectivePrices }] = await Promise.all([import("./files"), import("./settings")]);
     const plan = await getPlanByLead(leadId);
     if (!plan || !isSubmitted(plan) || !RESUME_STATUSES.includes(plan.status)) return;
-    const checks = planChecks(plan, await effectivePrices(plan.dealer_code));
+    // Only what was agreed at Submit starts by itself. A PAN added later comes from
+    // the customer's link (the dealer's "Send PAN link"), not from a paid check by number.
+    const checks = checksAtSubmit(plan, await effectivePrices(plan.dealer_code));
     const r = await runDocChecks(leadId, checks);
     if (r.ran.length) {
       await chargeSucceededChecks(leadId);
@@ -237,6 +239,10 @@ export async function resumeChecks(leadId: string): Promise<void> {
     if (r.ran.length || reportStuck) {
       const { afterConsentOrSubmit } = await import("./hooks");
       await afterConsentOrSubmit(leadId, "document");
+    } else if (plan.status === "needs_decision") {
+      // Waiting for Aadhaar and PAN: the last one may have passed, or a reviewer accepted it.
+      const { refreshByLead } = await import("./files");
+      await refreshByLead(leadId);
     }
   } catch (err) {
     console.error(`[other-finance] resuming the checks of ${leadId} failed:`, err);

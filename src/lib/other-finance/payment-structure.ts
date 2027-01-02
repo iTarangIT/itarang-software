@@ -2,7 +2,7 @@
  * Other/Self Finance — how a dealer's payment plan reads on the wallet, the
  * statement and the Admin ledger (E-409). PURE, client-safe.
  */
-import { CHECK_LABELS, planChecks, rupees, VERIFICATION_TYPES, type CheckKey, type EffectivePrices } from "./rules";
+import { CHECK_LABELS, checksAtSubmit, rupees, VERIFICATION_TYPES, type CheckKey, type EffectivePrices } from "./rules";
 
 export const PAYMENT_PLAN_LABEL = { full_file: "One-time full payment", step: "Step-by-step payments" } as const;
 
@@ -58,7 +58,7 @@ export function fileCharge(plan: PlanBits, customer: string, lines: LineBits[], 
   if (full) {
     steps = [{ label: "Full payment", amount: amountOf(plan.full_file_charge_ledger_id, prices.full_file_charge), paid: !!plan.full_file_charge_ledger_id }];
   } else {
-    const checks = planChecks(plan, prices);
+    const checks = checksAtSubmit(plan, prices);
     const done = (plan.verification_charges && typeof plan.verification_charges === "object" ? plan.verification_charges : {}) as Partial<Record<string, string>>;
     steps = [
       ...VERIFICATION_TYPES.filter((t) => checks.includes(t) || done[t]).map((t) => ({ label: CHECK_LABELS[t], amount: amountOf(done[t], prices.verification_prices[t]), paid: !!done[t] })),

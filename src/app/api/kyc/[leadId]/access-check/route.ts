@@ -5,6 +5,9 @@ import { eq } from 'drizzle-orm';
 import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
 import { maskAadhaar, maskAadhaarDeep } from "@/lib/kyc/aadhaarMask";
 import { maskPan, maskPanDeep } from "@/lib/kyc/panMask";
+import { isOtherFinance } from "@/lib/leads/payment-method";
+import { getPlanByLead } from "@/lib/other-finance/files";
+import { isSubmitted } from "@/lib/other-finance/verification-charge";
 
 const FINANCE_METHODS = ['finance', 'other_finance', 'dealer_finance'];
 
@@ -50,7 +53,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ lead
             .limit(1);
         const finalDecision = metaRow[0]?.final_decision ?? null;
 
+        // A file sent in on WhatsApp has no web Submit: its Other/Self Finance file says it.
+        const submitted = l.coupon_status === 'used' || (isOtherFinance(l.payment_method) && isSubmitted(await getPlanByLead(l.id)));
+
         const leadData = {
+            submitted,
             id: l.id,
             reference_id: l.reference_id,
             full_name: l.full_name,
