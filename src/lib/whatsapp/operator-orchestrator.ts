@@ -32,6 +32,7 @@ import { and, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { db } from "@/lib/db/index";
 import {
   dealerOnboardingApplications,
+  leads,
   whatsappOnboardingSessions,
   whatsappOperators,
 } from "@/lib/db/schema";
@@ -76,7 +77,8 @@ import { trontekOperator } from "@/lib/trontek/whatsappTeam";
 import { ensureExecutiveUser } from "@/lib/trontek/executiveOptions";
 import { resolveWhatsAppDealer } from "./dealer-identity";
 import { getAdapter } from "./index";
-import { parseLeadAction } from "./leadActionButton";
+import { parseLeadAction, type LeadActionKey } from "./leadActionButton";
+import { leadStateHandler } from "./lead-states";
 import { INITIATOR_ACTIONS, handleLeadAction } from "./leadActionReply";
 import type { WhatsAppOperator } from "./operator-identity";
 import { toWaPhone } from "./operator-identity";
@@ -289,8 +291,12 @@ async function runOperatorTurnInner(
     // 22 Dec 2026: also the Sales Head's co-borrower ("Add now") and document
     // ("Send here") requests on a file they sent in.
     const press = parseLeadAction(text);
-    if (press && INITIATOR_ACTIONS.has(press.action)) {
+    // 2 Jan 2027: and every button on a file of their OWN dealership (lender,
+    // battery, payment received …), when this staff number is also its dealer.
+    const ownDealer = press ? await ownDealerOfLead(hub, event.waPhone, press.leadId) : null;
+    if (press && (ownDealer || INITIATOR_ACTIONS.has(press.action))) {
       await handleLeadAction(hub, event);
+      await settleAfterFileTap(hub, press.action, ctx, ownDealer ? operator.id : null);
       return;
     }
 
@@ -1631,6 +1637,40 @@ async function resolveOwnDealer(hub: SessionRow, waPhone: string) {
     dealerName: own.dealerName || hub.wa_contact_name || "there",
     financeEnabled: own.financeEnabled,
   };
+}
+
+/** The operator's own dealership, when it is the one this lead belongs to. */
+async function ownDealerOfLead(hub: SessionRow, waPhone: string, leadId: string) {
+  const own = await resolveOwnDealer(hub, waPhone);
+  if (!own) return null;
+  const [lead] = await db.select({ dealerId: leads.dealer_id }).from(leads).where(eq(leads.id, leadId)).limit(1);
+  return lead?.dealerId === own.dealerCode ? own : null;
+}
+
+/** Buttons that are answered on the spot and open no step. */
+const ANSWER_ONLY: ReadonlySet<LeadActionKey> = new Set<LeadActionKey>(["cb_later", "pay_ok", "pay_no"]);
+
+/**
+ * Where the chat stands after a button on a customer's file. A step that opened
+ * on a file of their own dealership runs in their dealer console, so each answer
+ * uses that dealer's stock, lenders and wallet. When no step opened, the chat
+ * goes back to the file it was on: the next photo must not land on this one.
+ */
+async function settleAfterFileTap(hub: SessionRow, action: LeadActionKey, before: Ctx, ownFileOperatorId: string | null): Promise<void> {
+  const state = (await loadSession(hub.id)).current_state;
+  const noStep =
+    ANSWER_ONLY.has(action) || (state === hub.current_state && !leadStateHandler(state));
+  if (noStep) {
+    return await mergeContext(hub, (c) => {
+      c.flow = before.flow;
+      c.lead = before.lead;
+    });
+  }
+  if (!ownFileOperatorId || state.startsWith("OP_")) return;
+  await mergeContext(hub, (c) => {
+    c.flow = undefined;
+    c.op = { ...(c.op ?? {}), operatorId: ownFileOperatorId, inDealerConsole: true };
+  });
 }
 
 // ── Misc ────────────────────────────────────────────────────────────────────

@@ -144,12 +144,10 @@ export async function handleLeadAction(
   // 2026) answer the Sales Head's co-borrower and document requests
   // (INITIATOR_ACTIONS). Every other journey action still needs the dealer or
   // the customer.
-  let viaInitiator = false;
   if (!auth.ok && INITIATOR_ACTIONS.has(press.action)) {
     const dealer = await initiatorDealerForLead(event.waPhone, press.leadId);
     if (dealer) {
       auth = { ok: true, actor: "dealer", dealer };
-      viaInitiator = true;
     }
   }
   if (!auth.ok) {
@@ -185,7 +183,10 @@ export async function handleLeadAction(
     if (auth.actor === "customer") ctx.flow = "customer";
     // An internal operator's hub runs journey states only in the customer
     // flow (operator-orchestrator) — same as an operator-started customer KYC.
-    if (viaInitiator && session.session_kind === "operator_hub") ctx.flow = "customer";
+    // 2 Jan 2027: however they were allowed in. A staff number that is also the
+    // file's dealer is authorised as the dealer; without this their next answer
+    // dropped them to the staff menu.
+    if (session.session_kind === "operator_hub") ctx.flow = "customer";
   });
 
   // E-278 — the tap itself onto the lead's history stream. This path runs in
