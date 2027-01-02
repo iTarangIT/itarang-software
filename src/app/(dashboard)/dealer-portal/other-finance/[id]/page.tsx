@@ -313,7 +313,7 @@ function VerificationTab({ d, reload }: { d: Detail; reload: () => void }) {
                 <Card className="p-5">
                     <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900"><Landmark className="h-4 w-4 text-[#0047AB]" /> Verification result</h3>
                     {!v?.decision ? (
-                        <div className="mt-3 text-sm text-gray-500">{p.status === 'needs_decision' ? <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"><Clock className="h-3.5 w-3.5" /> Results coming to you now</span> : 'The results come to you automatically once the checks above are done.'}</div>
+                        <div className="mt-3 text-sm text-gray-500">{p.status === 'needs_decision' ? <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700"><Clock className="h-3.5 w-3.5" /> {d.file.plan_waits_for ? `Waiting for ${d.file.plan_waits_for}` : 'Results coming to you now'}</span> : 'The results come to you automatically once the checks above are done.'}</div>
                     ) : (
                         <div className="mt-3 space-y-2 text-sm">
                             <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${decisionTone === 'emerald' ? 'bg-emerald-50 text-emerald-700' : decisionTone === 'rose' ? 'bg-rose-50 text-rose-700' : decisionTone === 'amber' ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>

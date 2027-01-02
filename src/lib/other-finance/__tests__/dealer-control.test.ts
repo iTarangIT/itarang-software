@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_KEYS, checksAfterSwitchOff, DEFAULT_OTHER_FINANCE_PRICES as D, mergePrices, normalizeChecks, planChecks, priceLines, summarize } from "../rules";
+import { CHECK_KEYS, checksAfterSwitchOff, checksAtSubmit, DEFAULT_OTHER_FINANCE_PRICES as D, mergePrices, normalizeChecks, planChecks, priceLines, summarize } from "../rules";
 import { chargeLabel, fileCharge, paymentPlanSentence } from "../payment-structure";
 import { OF_TEMPLATE_BODIES, OF_WA_EVENTS, waEventOn, waTemplateChoice, waTemplateFor } from "../wa-config";
 import { WA_TEMPLATES } from "@/lib/whatsapp/templates";
@@ -12,15 +12,19 @@ describe("required checks", () => {
   });
   it("only the required checks are priced", () => {
     const p = mergePrices(D, { required_checks: ["pan", "credit_report"] });
-    expect(p.step_total).toBe(20 + 40 + 60);
-    expect(p.upfront).toBe(60);
-    expect(priceLines(p).map((l) => l.key)).toEqual(["pan", "credit_report", "disbursal"]);
+    expect(p.step_total).toBe(20 + 20 + 40 + 60);
+    expect(p.upfront).toBe(80);
+    expect(priceLines(p).map((l) => l.key)).toEqual(["aadhaar", "pan", "credit_report", "disbursal"]);
   });
-  it("a submitted file keeps its own checks", () => {
+  it("Aadhaar and PAN are always asked, whatever the dealer's setting", () => {
+    expect(mergePrices(D, { required_checks: ["aadhaar", "credit_report"] }).checks).toEqual(["aadhaar", "pan", "credit_report"]);
+    expect(mergePrices(D, { required_checks: [] }).checks).toEqual(["aadhaar", "pan"]);
+  });
+  it("a file submitted without the PAN still needs it, but pays only for what was agreed", () => {
     const p = mergePrices(D, { required_checks: ["pan"] });
-    expect(planChecks({ required_checks: ["aadhaar"] }, p)).toEqual(["aadhaar"]);
-    expect(planChecks({ required_checks: [] }, p)).toEqual([]);
-    expect(planChecks({ required_checks: null }, p)).toEqual(["pan"]);
+    expect(planChecks({ required_checks: ["aadhaar", "credit_report"] }, p)).toEqual(["aadhaar", "pan", "credit_report"]);
+    expect(checksAtSubmit({ required_checks: ["aadhaar", "credit_report"] }, p)).toEqual(["aadhaar", "credit_report"]);
+    expect(planChecks({ required_checks: null }, p)).toEqual(["aadhaar", "pan"]);
   });
 });
 

@@ -21,7 +21,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { leads, otherFinancePlans } from "@/lib/db/schema";
 import { isOtherFinance } from "@/lib/leads/payment-method";
-import { isChargeMode, planChecks, VERIFICATION_LABELS, VERIFICATION_TYPES, type ChargeMode, type EffectivePrices, type VerificationType } from "./rules";
+import { checksAtSubmit, isChargeMode, VERIFICATION_LABELS, VERIFICATION_TYPES, type ChargeMode, type EffectivePrices, type VerificationType } from "./rules";
 
 type PlanModeFields = { charge_mode?: string | null };
 
@@ -75,7 +75,7 @@ export async function chargeVerificationOnce(leadId: string, verificationType: s
     const prices = await effectivePrices(plan.dealer_code);
     if (planChargeMode(plan, prices) === "full_file") return 0;
     // E-409 — a check this file does not need is never charged, even when run by hand.
-    if (!planChecks(plan, prices).includes(type)) return 0;
+    if (!checksAtSubmit(plan, prices).includes(type)) return 0;
     const amount = prices.verification_prices[type];
     if (!(amount > 0)) return 0;
     try {
@@ -136,7 +136,7 @@ export async function freezeModeAndChargeAtSubmit(leadId: string, by: string | n
   const nothingCharged = !plan.processing_charge_ledger_id && !plan.full_file_charge_ledger_id && Object.keys(paidChecks(plan)).length === 0;
   const mode: ChargeMode = nothingCharged ? prices.charge_mode : planChargeMode(plan, prices);
   // E-409 — the required checks are frozen the same way; their presence also marks the file as submitted.
-  const required_checks = nothingCharged || !Array.isArray(plan.required_checks) ? prices.checks : planChecks(plan, prices);
+  const required_checks = nothingCharged || !Array.isArray(plan.required_checks) ? prices.checks : checksAtSubmit(plan, prices);
   if (mode !== "full_file") {
     await db.update(otherFinancePlans).set({ charge_mode: mode, required_checks, updated_at: new Date() }).where(eq(otherFinancePlans.id, plan.id));
     return { mode, charged: 0 };

@@ -29,6 +29,8 @@ import {
 } from "@/lib/db/schema";
 import { askedDocs, customerDocLabelFor, getCustomerDocConfig } from "@/lib/kyc/customer-doc-config";
 import { OfError, conflict, notFound } from "./errors";
+import { identityOfLead } from "./identity";
+import { identityMissing } from "./identity-rules";
 import { notifyFileSubmitted, notifyNeedsDecision, notifyWalletShort } from "./notify";
 import { effectivePrices, getDealerConfig, type DealerConfigRow, type EffectivePrices } from "./settings";
 import { checksAfterSwitchOff, planChecks, type CheckKey } from "./rules";
@@ -436,7 +438,8 @@ export async function finishToDecision(plan: PlanRow, verification: Verification
 /**
  * 9 Dec 2026 — no iTarang approval step for Other/Self Finance: once the
  * results are in (credit report done, documents checked) they go straight to
- * the dealer, who lends on his own judgment. The file is released as
+ * the dealer, who lends on his own judgment. (31 Dec 2026: Aadhaar and PAN must
+ * both be verified first.) The file is released as
  * "approved" by System with a summary of what was found, whatever the score or
  * the document results — the dealer sees every check on his file page.
  * (Replaces the 8 Dec auto-approve, which held low-score / failed-document
@@ -444,6 +447,10 @@ export async function finishToDecision(plan: PlanRow, verification: Verification
  */
 async function tryAutoApprove(plan: PlanRow, v: VerificationRow, prices: EffectivePrices): Promise<AdvanceResult | null> {
   if (plan.status !== "needs_decision" || v.decision) return null;
+  // 31 Dec 2026 — the plan opens only once Aadhaar and PAN are both verified. The
+  // file waits here; the customer's link (or a reviewer's Accept) moves it on.
+  const waitsFor = identityMissing(await identityOfLead(plan.lead_id));
+  if (waitsFor) return { plan, verification: v, stage: "needs_decision", message: `Waiting for ${waitsFor} verification.` };
   const scoreText =
     !planChecks(plan, prices).includes("credit_report")
       ? "credit report not required"

@@ -43,12 +43,13 @@
  * drizzle raw `sql` template (postgres-js throws ERR_INVALID_ARG_TYPE).
  */
 
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
     adminVerificationQueue,
     auditLogs,
+    coBorrowerDocuments,
     coBorrowers,
     consentRecords,
     kycVerifications,
@@ -62,10 +63,13 @@ import {
 } from "@/lib/kyc/final-decision";
 import {
     CARD_SLA_TYPES,
+    coBorrowerCardKey,
+    coBorrowerSlaMinutes,
+    consentAutomationFor,
     formatSlaWindow,
     getKycAutoApprovalSettings,
     getKycAutoApprovalSettingsForLead,
-    slaStampFor,
+    slaStampForLead,
     type CardSlaType,
     type KycAutoApprovalSettings,
 } from "@/lib/kyc/auto-approval-settings";
@@ -127,6 +131,15 @@ function clockOf(now?: Date) {
  */
 const settingsForLead = getKycAutoApprovalSettingsForLead;
 
+const APPLICANTS = ["primary", "co_borrower"] as const;
+
+/** Consent rows of one applicant; anything not marked co-borrower is the customer's. */
+function consentOf(applicant: (typeof APPLICANTS)[number]) {
+    return applicant === "co_borrower"
+        ? eq(consentRecords.consent_for, "co_borrower")
+        : sql`${consentRecords.consent_for} IS DISTINCT FROM 'co_borrower'`;
+}
+
 // ---------------------------------------------------------------------------
 // Consent
 // ---------------------------------------------------------------------------
@@ -156,28 +169,32 @@ export async function stampConsentAutoVerifyDeadline(
 ): Promise<number> {
     try {
         const settings = await settingsForLead(leadId);
-        if (!settings.enabled || !settings.autoVerifyConsent) return 0;
-
-        const due = new Date(Date.now() + settings.slaMinutes * 60_000);
-        const stamped = await db
-            .update(consentRecords)
-            .set({ auto_verify_due_at: due })
-            .where(
-                and(
-                    eq(consentRecords.lead_id, leadId),
-                    consentId ? eq(consentRecords.id, consentId) : undefined,
-                    inArray(
-                        consentRecords.consent_status,
-                        CONSENT_AWAITING_ADMIN as unknown as string[],
+        let count = 0;
+        // The customer and the co-borrower each have their own switch and window.
+        for (const applicant of APPLICANTS) {
+            const auto = consentAutomationFor(applicant, settings);
+            if (!auto.on) continue;
+            const stamped = await db
+                .update(consentRecords)
+                .set({ auto_verify_due_at: new Date(Date.now() + auto.slaMinutes * 60_000) })
+                .where(
+                    and(
+                        eq(consentRecords.lead_id, leadId),
+                        consentOf(applicant),
+                        consentId ? eq(consentRecords.id, consentId) : undefined,
+                        inArray(
+                            consentRecords.consent_status,
+                            CONSENT_AWAITING_ADMIN as unknown as string[],
+                        ),
+                        // Never re-arm a clock that is already running, or a later
+                        // save would keep pushing the deadline out forever.
+                        isNull(consentRecords.auto_verify_due_at),
                     ),
-                    // Never re-arm a clock that is already running, or a later
-                    // save would keep pushing the deadline out forever.
-                    isNull(consentRecords.auto_verify_due_at),
-                ),
-            )
-            .returning({ id: consentRecords.id });
-
-        return stamped.length;
+                )
+                .returning({ id: consentRecords.id });
+            count += stamped.length;
+        }
+        return count;
     } catch (err) {
         console.error(
             `[kyc-auto-approval] failed to stamp consent deadline for lead ${leadId}:`,
@@ -202,7 +219,7 @@ export async function restartKycClocksAfterDealerCheck(leadId: string): Promise<
         const settings = await settingsForLead(leadId);
         if (!settings.enabled) return;
         const now = new Date();
-        const stamp = slaStampFor(now, settings);
+        const stamp = await slaStampForLead(leadId, now, settings);
         if (stamp.sla_due_at) {
             await db
                 .update(adminVerificationQueue)
@@ -216,13 +233,16 @@ export async function restartKycClocksAfterDealerCheck(leadId: string): Promise<
                     ),
                 );
         }
-        if (settings.autoVerifyConsent) {
+        for (const applicant of APPLICANTS) {
+            const auto = consentAutomationFor(applicant, settings);
+            if (!auto.on) continue;
             await db
                 .update(consentRecords)
-                .set({ auto_verify_due_at: new Date(now.getTime() + settings.slaMinutes * 60_000), updated_at: now })
+                .set({ auto_verify_due_at: new Date(now.getTime() + auto.slaMinutes * 60_000), updated_at: now })
                 .where(
                     and(
                         eq(consentRecords.lead_id, leadId),
+                        consentOf(applicant),
                         isNotNull(consentRecords.auto_verify_due_at),
                         inArray(consentRecords.consent_status, CONSENT_AWAITING_ADMIN as unknown as string[]),
                     ),
@@ -249,7 +269,7 @@ export async function autoVerifyConsentIfEnabled(
 ): Promise<boolean> {
     try {
         const settings = settingsOverride ?? (await getKycAutoApprovalSettings());
-        if (!settings.enabled || !settings.autoVerifyConsent) return false;
+        if (!settings.enabled) return false;
 
         const rows = await db
             .select()
@@ -265,6 +285,10 @@ export async function autoVerifyConsentIfEnabled(
 
         const actionable = rows.filter(
             (r) =>
+                consentAutomationFor(
+                    r.consent_for === "co_borrower" ? "co_borrower" : "primary",
+                    settings,
+                ).on &&
                 r.consent_status != null &&
                 (CONSENT_AWAITING_ADMIN as readonly string[]).includes(
                     r.consent_status,
@@ -325,8 +349,14 @@ export type AutoApproveOutcome = {
      * `waiting` (E-248) is not a failure: the cards whose windows had closed
      * were accepted and the case is due back when the next one closes. The
      * caller must leave `auto_approved_at` NULL for it and move the pointer on.
+     *
+     * `co_borrower_requested`: this customer needs a co-borrower (female, or the
+     * age rule), so the dealer was asked for one instead of approving. The
+     * co-borrower's submission re-arms the row.
      */
-    result: "approved" | "blocked" | "waiting";
+    result: "approved" | "blocked" | "waiting" | "co_borrower_requested";
+    /** The window that closed, for the audit row and the admin notice. */
+    slaMinutes: number;
     cardsAccepted: number;
     docsVerified: number;
     blockers?: string[];
@@ -343,15 +373,20 @@ export type AutoApproveOutcome = {
 export type CaseSlaWindows = {
     caseDueAt: Date | null;
     cardDueAt: Partial<Record<CardSlaType, Date>>;
+    /** Only the co-borrower cards this case was admitted with; empty = none. */
+    coBorrowerCardDueAt?: Partial<Record<CardSlaType, Date>>;
 };
 
 /** Parse the `sla_card_due_at` snapshot. Junk in the column is ignored, not thrown on. */
-export function parseCardDueAt(raw: unknown): Partial<Record<CardSlaType, Date>> {
+export function parseCardDueAt(
+    raw: unknown,
+    applicant: "primary" | "co_borrower" = "primary",
+): Partial<Record<CardSlaType, Date>> {
     const out: Partial<Record<CardSlaType, Date>> = {};
     if (!raw || typeof raw !== "object") return out;
     const map = raw as Record<string, unknown>;
     for (const type of CARD_SLA_TYPES) {
-        const value = map[type];
+        const value = map[applicant === "co_borrower" ? coBorrowerCardKey(type) : type];
         if (typeof value !== "string") continue;
         const d = new Date(value);
         if (!Number.isNaN(d.getTime())) out[type] = d;
@@ -362,6 +397,86 @@ export function parseCardDueAt(raw: unknown): Partial<Record<CardSlaType, Date>>
 /** The deadline that applies to one card, with the pre-E-248 fallback. */
 function dueAtForCard(type: CardSlaType, windows: CaseSlaWindows): Date | null {
     return windows.cardDueAt[type] ?? windows.caseDueAt;
+}
+
+/** Has the dealer handed in the co-borrower's details and documents? */
+async function coBorrowerSubmitted(leadId: string): Promise<boolean> {
+    const [row] = await db
+        .select({ submitted: coBorrowers.verification_submitted_at })
+        .from(coBorrowers)
+        .where(eq(coBorrowers.lead_id, leadId))
+        .limit(1);
+    return Boolean(row?.submitted);
+}
+
+/**
+ * Accept one applicant's cards that no admin has touched, and add the ones that
+ * have no row at all. A `kyc_verifications` row is only written when someone
+ * runs (or manually decides) that verification, so a card nobody opened would
+ * otherwise sit on `Pending` after a sweep that approved the case. The inserted
+ * row mirrors the admin's manual accept
+ * (`/api/admin/kyc/[leadId]/verification/manual`), except that it has no actor,
+ * is stamped `admin_action_source='system'`, and says in `api_response` that no
+ * provider was called.
+ *
+ * Call it for a co-borrower only once one has been submitted, or it would put
+ * phantom cards on the case.
+ */
+async function acceptCards(
+    leadId: string,
+    applicant: (typeof APPLICANTS)[number],
+    types: readonly CardSlaType[],
+    now: Date,
+): Promise<number> {
+    const ofApplicant = sql`COALESCE(${kycVerifications.applicant}, 'primary') = ${applicant}`;
+    const verdict = {
+        status: "success",
+        admin_action: "accepted",
+        admin_action_by: null,
+        admin_action_source: "system",
+        admin_action_at: now,
+        admin_action_notes: CARD_NOTE,
+        completed_at: now,
+        updated_at: now,
+    };
+
+    const accepted = await db
+        .update(kycVerifications)
+        .set(verdict)
+        .where(
+            and(
+                eq(kycVerifications.lead_id, leadId),
+                ofApplicant,
+                inArray(kycVerifications.verification_type, types as unknown as string[]),
+                isNull(kycVerifications.admin_action),
+            ),
+        )
+        .returning({ id: kycVerifications.id });
+
+    const existing = await db
+        .select({ type: kycVerifications.verification_type })
+        .from(kycVerifications)
+        .where(and(eq(kycVerifications.lead_id, leadId), ofApplicant));
+    const present = new Set(existing.map((r) => r.type));
+    const missing = types.filter((t) => !present.has(t));
+    if (missing.length === 0) return accepted.length;
+
+    const inserted = await db
+        .insert(kycVerifications)
+        .values(
+            missing.map((type) => ({
+                ...verdict,
+                id: createWorkflowId("KYCVER", now),
+                lead_id: leadId,
+                verification_type: type,
+                applicant,
+                api_response: { auto_accepted: true, provider_called: false, reason: CARD_NOTE },
+                submitted_at: now,
+                created_at: now,
+            })),
+        )
+        .returning({ id: kycVerifications.id });
+    return accepted.length + inserted.length;
 }
 
 /**
@@ -401,100 +516,33 @@ export async function autoApproveLeadKyc(
         ? CARD_SLA_TYPES.filter((t) => !isCardDue(t))
         : [];
 
+    // The co-borrower's cards: only those this case was admitted with, and only
+    // while its details are actually submitted (a replacement clears that).
+    const coDueAt = slaWindows.coBorrowerCardDueAt ?? {};
+    const coAdmitted = settings.coBorrower.enabled
+        ? CARD_SLA_TYPES.filter((t) => coDueAt[t])
+        : [];
+    const coActive = coAdmitted.length > 0 && (await coBorrowerSubmitted(leadId));
+    const coCards = coActive && settings.coBorrower.autoApproveCards ? coAdmitted : [];
+    const coDueCards = coCards.filter((t) => coDueAt[t]!.getTime() <= now.getTime());
+    const coWaitingCards = coCards.filter((t) => coDueAt[t]!.getTime() > now.getTime());
+
+    // Stamped for the co-borrower alone (the customer was already settled).
+    const slaMinutes =
+        coAdmitted.length > 0 && Object.keys(slaWindows.cardDueAt).length === 0
+            ? coBorrowerSlaMinutes(settings)
+            : settings.slaMinutes;
+
     // 1. Accept the still-pending cards. `admin_action IS NULL` is the whole
     // safety story: a rejected or request_more_docs card is skipped, and so is
     // an already-accepted one (so a re-run cannot restamp a human's verdict as
-    // the system's). Covers primary AND co-borrower — the approve gate blocks
-    // on both.
+    // the system's). E-248 — only the cards whose OWN window has closed; the
+    // sweep comes back for the rest when theirs does.
     if (settings.autoApproveCards && dueCardTypes.length > 0) {
-        const accepted = await db
-            .update(kycVerifications)
-            .set({
-                status: "success",
-                admin_action: "accepted",
-                admin_action_by: null,
-                admin_action_source: "system",
-                admin_action_at: now,
-                admin_action_notes: CARD_NOTE,
-                completed_at: now,
-                updated_at: now,
-            })
-            .where(
-                and(
-                    eq(kycVerifications.lead_id, leadId),
-                    // E-248 — only the cards whose OWN window has closed. A card
-                    // still inside its window is left for the human it belongs
-                    // to; the sweep comes back for it when that window closes.
-                    inArray(
-                        kycVerifications.verification_type,
-                        dueCardTypes as unknown as string[],
-                    ),
-                    isNull(kycVerifications.admin_action),
-                ),
-            )
-            .returning({ id: kycVerifications.id });
-        cardsAccepted = accepted.length;
-
-        // 1b. Cards that have no row AT ALL. A `kyc_verifications` row is only
-        // written when someone runs (or manually decides) that verification, so
-        // a case where nobody touched CIBIL or RC simply has no row for them —
-        // and an UPDATE cannot accept a row that does not exist. Those two cards
-        // therefore sat on `Pending` forever after a sweep that "approved" the
-        // case, which is the state this fixes.
-        //
-        // Mirrors the admin's own manual-accept path
-        // (`/api/admin/kyc/[leadId]/verification/manual`), which likewise
-        // inserts a terminal row for a card whose API was never run — same
-        // shape, so downstream gates and the audit trail keep working
-        // uniformly. The differences are the ones that matter: no actor,
-        // `admin_action_source='system'`, and an `api_response` that states in
-        // its own fields that no provider was called, so nothing downstream can
-        // read this as a real bureau pull or RC lookup.
-        //
-        // PRIMARY ONLY. A co-borrower's cards are only meaningful when a
-        // co-borrower exists; inventing rows for one who does not would put
-        // five phantom cards on the case.
-        const existingTypes = await db
-            .select({ type: kycVerifications.verification_type })
-            .from(kycVerifications)
-            .where(
-                and(
-                    eq(kycVerifications.lead_id, leadId),
-                    sql`${kycVerifications.applicant} IS NOT DISTINCT FROM 'primary'`,
-                ),
-            );
-        const present = new Set(existingTypes.map((r) => r.type));
-        const missing = dueCardTypes.filter((t) => !present.has(t));
-
-        if (missing.length > 0) {
-            const inserted = await db
-                .insert(kycVerifications)
-                .values(
-                    missing.map((type) => ({
-                        id: createWorkflowId("KYCVER", now),
-                        lead_id: leadId,
-                        verification_type: type,
-                        applicant: "primary",
-                        status: "success",
-                        api_response: {
-                            auto_accepted: true,
-                            provider_called: false,
-                            reason: CARD_NOTE,
-                        },
-                        submitted_at: now,
-                        completed_at: now,
-                        admin_action: "accepted",
-                        admin_action_by: null,
-                        admin_action_source: "system",
-                        admin_action_at: now,
-                        admin_action_notes: CARD_NOTE,
-                        created_at: now,
-                        updated_at: now,
-                    })),
-                )
-                .returning({ id: kycVerifications.id });
-            cardsAccepted += inserted.length;
-        }
+        cardsAccepted += await acceptCards(leadId, "primary", dueCardTypes, now);
+    }
+    if (coDueCards.length > 0) {
+        cardsAccepted += await acceptCards(leadId, "co_borrower", coDueCards, now);
     }
 
     // 1c. E-248 — is anything still inside its own window? If so, stop here:
@@ -505,18 +553,19 @@ export async function autoApproveLeadKyc(
     // behind `dealer_edits_locked` before anyone could act on it.
     const caseDueAt = slaWindows.caseDueAt;
     const caseWindowOpen = Boolean(caseDueAt && caseDueAt.getTime() > now.getTime());
-    if (notYetDueCardTypes.length > 0 || caseWindowOpen) {
+    if (notYetDueCardTypes.length > 0 || coWaitingCards.length > 0 || caseWindowOpen) {
         const upcoming = [
             ...notYetDueCardTypes
                 .map((t) => dueAtForCard(t, slaWindows))
                 .filter((d): d is Date => Boolean(d)),
+            ...coWaitingCards.map((t) => coDueAt[t]!),
             ...(caseWindowOpen && caseDueAt ? [caseDueAt] : []),
         ];
         const nextDueAt = upcoming.reduce<Date | null>(
             (min, d) => (!min || d.getTime() < min.getTime() ? d : min),
             null,
         );
-        return { leadId, result: "waiting", cardsAccepted, docsVerified, nextDueAt };
+        return { leadId, result: "waiting", slaMinutes, cardsAccepted, docsVerified, nextDueAt };
     }
 
     // 2. Verify the required supporting docs. Optional ones (is_required=false)
@@ -557,12 +606,29 @@ export async function autoApproveLeadKyc(
         docsVerified = verified.length;
     }
 
+    // 2b. The co-borrower's own uploads. A rejected one stays rejected.
+    if (coActive && settings.coBorrower.autoVerifyDocs) {
+        const verified = await db
+            .update(coBorrowerDocuments)
+            .set({ status: "verified", updated_at: now })
+            .where(
+                and(
+                    eq(coBorrowerDocuments.lead_id, leadId),
+                    isNotNull(coBorrowerDocuments.document_url),
+                    sql`COALESCE(${coBorrowerDocuments.status}, 'pending') NOT IN ('verified', 'rejected')`,
+                ),
+            )
+            .returning({ id: coBorrowerDocuments.id });
+        docsVerified += verified.length;
+    }
+
     // 3. The final decision — the same code path the admin's Approve button
     // runs, so the gate cannot drift and the dealer gets the same notification.
     if (!settings.autoFinalApprove) {
         return {
             leadId,
             result: "blocked",
+            slaMinutes,
             cardsAccepted,
             docsVerified,
             blockers: ["Final approve is disabled in KYC automation settings"],
@@ -572,21 +638,22 @@ export async function autoApproveLeadKyc(
     const decision = await applyKycFinalDecision({
         leadId,
         decision: "approved",
-        notes: `Auto-approved by system: no admin action within the ${formatSlaWindow(settings.slaMinutes)} SLA window.`,
+        notes: `Auto-approved by system: no admin action within the ${formatSlaWindow(slaMinutes)} SLA window.`,
         actor: { id: null, source: "system" },
     });
 
     if (!decision.ok) {
         return {
             leadId,
-            result: "blocked",
+            result: decision.coBorrowerRequested ? "co_borrower_requested" : "blocked",
+            slaMinutes,
             cardsAccepted,
             docsVerified,
             blockers: decision.blockers,
         };
     }
 
-    return { leadId, result: "approved", cardsAccepted, docsVerified };
+    return { leadId, result: "approved", slaMinutes, cardsAccepted, docsVerified };
 }
 
 // ---------------------------------------------------------------------------
@@ -693,6 +760,7 @@ export async function runKycAutoApprovalTick(
             const windows: CaseSlaWindows = {
                 caseDueAt: row.sla_due_at ? new Date(row.sla_due_at) : null,
                 cardDueAt: parseCardDueAt(row.sla_card_due_at),
+                coBorrowerCardDueAt: parseCardDueAt(row.sla_card_due_at, "co_borrower"),
             };
             const outcome = await autoApproveLeadKyc(row.lead_id, settings, windows);
 
@@ -721,14 +789,14 @@ export async function runKycAutoApprovalTick(
                 })
                 .where(eq(adminVerificationQueue.id, row.id));
 
-            await recordAudit(row.id, outcome, settings);
+            await recordAudit(row.id, outcome);
 
             // Tell the admins either way: an approval is an FYI, a blocked case
             // is a call to action that nothing else would surface.
             notifyKycAutoApproved({
                 leadId: row.lead_id,
                 result: outcome.result,
-                slaWindow: formatSlaWindow(settings.slaMinutes),
+                slaWindow: formatSlaWindow(outcome.slaMinutes),
                 cardsAccepted: outcome.cardsAccepted,
                 blockers: outcome.blockers,
             }).catch(() => {});
@@ -772,7 +840,6 @@ export async function runKycAutoApprovalTick(
 async function recordAudit(
     queueId: string,
     outcome: AutoApproveOutcome,
-    settings: KycAutoApprovalSettings,
 ): Promise<void> {
     try {
         const stamp = new Date();
@@ -783,7 +850,7 @@ async function recordAudit(
             action: outcome.result,
             changes: {
                 queue_id: queueId,
-                sla_minutes: settings.slaMinutes,
+                sla_minutes: outcome.slaMinutes,
                 cards_accepted: outcome.cardsAccepted,
                 docs_verified: outcome.docsVerified,
                 result: outcome.result,
@@ -819,7 +886,8 @@ async function sweepDueConsents(
     settings: KycAutoApprovalSettings,
     nowSql: ReturnType<typeof clockOf>,
 ): Promise<number> {
-    if (!settings.autoVerifyConsent) return 0;
+    const applicants = APPLICANTS.filter((a) => consentAutomationFor(a, settings).on);
+    if (applicants.length === 0) return 0;
 
     try {
         const due = await db
@@ -830,6 +898,7 @@ async function sweepDueConsents(
             .from(consentRecords)
             .where(
                 and(
+                    or(...applicants.map(consentOf)),
                     isNotNull(consentRecords.auto_verify_due_at),
                     sql`${consentRecords.auto_verify_due_at} <= ${nowSql}`,
                     inArray(

@@ -21,6 +21,7 @@ import {
   kycVerifications,
   leads,
 } from "@/lib/db/schema";
+import { ADMIN_CARD_VERIFICATION_TYPES } from "@/lib/kyc/final-decision";
 import { createWorkflowId, getOpenQueueEntryForLead } from "@/lib/kyc/admin-workflow";
 import {
   getKycAutoApprovalSettingsForLead,
@@ -157,9 +158,29 @@ export async function submitCoBorrowerVerification(
   // the previous clock is touched.
   // 8 Dec 2026: scoped to the lead's finance kind ("Applies to").
   const autoApproval = await getKycAutoApprovalSettingsForLead(leadId);
-  const stamp = optionalCoBorrower
-    ? { sla_due_at: null, sla_card_due_at: null, sla_next_due_at: null }
-    : slaStampFor(now, autoApproval);
+  // 2 Jan 2027: the co-borrower has its own windows. When the customer's cards
+  // are already accepted only the co-borrower's window counts; with co-borrower
+  // automation off the clock is left alone and the co-borrower waits for a person.
+  const primaryCards = (
+    await db
+      .select({
+        type: kycVerifications.verification_type,
+        applicant: kycVerifications.applicant,
+        action: kycVerifications.admin_action,
+      })
+      .from(kycVerifications)
+      .where(eq(kycVerifications.lead_id, leadId))
+  ).filter(
+    (v) =>
+      (v.applicant ?? "primary") === "primary" &&
+      (ADMIN_CARD_VERIFICATION_TYPES as readonly string[]).includes(v.type),
+  );
+  const customerSettled =
+    primaryCards.length > 0 && primaryCards.every((v) => v.action === "accepted");
+  const stamp =
+    optionalCoBorrower || !autoApproval.coBorrower.enabled
+      ? { sla_due_at: null, sla_card_due_at: null, sla_next_due_at: null }
+      : slaStampFor(now, autoApproval, customerSettled ? "co_borrower" : "both");
   const openEntry = await getOpenQueueEntryForLead(leadId);
 
   if (openEntry) {

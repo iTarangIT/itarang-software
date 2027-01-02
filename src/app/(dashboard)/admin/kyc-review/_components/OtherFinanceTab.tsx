@@ -19,6 +19,7 @@ export interface OfAdminRow {
   dealer_owner: string | null;
   status: string;
   status_label: string;
+  plan_waits_for: string | null;
   channel: string;
   customer: string;
   phone: string | null;
@@ -63,7 +64,7 @@ export function OfFilesTable({ rows, showDealer = true, onOpen }: { rows: OfAdmi
         </thead>
         <tbody>
           {rows.map((r) => {
-            const late = r.status === "needs_decision" && r.waiting_hours > 24;
+            const late = r.status === "needs_decision" && !r.plan_waits_for && r.waiting_hours > 24;
             return (
               <tr key={r.id} onClick={() => open(r)} className="cursor-pointer border-b border-gray-50 last:border-0 hover:bg-blue-50/40">
                 {showDealer && (
@@ -91,7 +92,7 @@ export function OfFilesTable({ rows, showDealer = true, onOpen }: { rows: OfAdmi
                   <WalletChip balance={r.wallet_balance} />
                 </td>
                 <td className="px-4 py-3">
-                  <StatusChip status={r.status} />
+                  <StatusChip status={r.status} label={r.plan_waits_for ? r.status_label : undefined} />
                   {r.progress && r.status === "active" && (
                     <p className="mt-1 text-[10px] text-gray-400">
                       {r.progress.paid_count}/{r.progress.total_count} paid{r.progress.overdue_count ? ` · ${r.progress.overdue_count} overdue` : ""}
@@ -103,7 +104,7 @@ export function OfFilesTable({ rows, showDealer = true, onOpen }: { rows: OfAdmi
                     <Link href={`/admin/kyc-review/${r.lead_id}`} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-50">
                       <ExternalLink className="h-3.5 w-3.5" /> Open
                     </Link>
-                    {r.status === "needs_decision" && (
+                    {r.status === "needs_decision" && !r.plan_waits_for && (
                       <Link href={`/admin/kyc-review/${r.lead_id}#other-finance`} className="rounded-lg bg-[#0047AB] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#003a8c]">
                         Decide
                       </Link>

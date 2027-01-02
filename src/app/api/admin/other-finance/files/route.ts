@@ -41,7 +41,7 @@ export const GET = ofRoute(async (req: Request) => {
   const counts = { open: 0, needs_decision: 0, waiting_wallet: 0, report_pending: 0 };
   for (const f of files) {
     if ([...PRE_DECISION_STATUSES, "needs_decision"].includes(f.status)) counts.open += 1;
-    if (f.status === "needs_decision") counts.needs_decision += 1;
+    if (f.status === "needs_decision" && !f.plan_waits_for) counts.needs_decision += 1;
     if (f.status === "waiting_wallet") counts.waiting_wallet += 1;
     if (f.status === "report_pending") counts.report_pending += 1;
   }
