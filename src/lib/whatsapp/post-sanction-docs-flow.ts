@@ -175,6 +175,7 @@ async function backToMenu(session: SessionRow): Promise<void> {
   if (session.session_kind === "operator_hub") {
     await mergeContext(session, (ctx) => {
       ctx.flow = undefined;
+      if (ctx.op) ctx.op.inDealerConsole = false;
     });
     await setSession(session.id, { current_state: "OP_MENU" });
     return;
