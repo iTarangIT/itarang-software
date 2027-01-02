@@ -19,6 +19,16 @@ const CardMinutes = z
     .nullable()
     .optional();
 
+const CardWindows = z
+    .object({
+        aadhaar: CardMinutes,
+        pan: CardMinutes,
+        bank: CardMinutes,
+        cibil: CardMinutes,
+        rc: CardMinutes,
+    })
+    .optional();
+
 export const kycAutoApprovalPatchSchema = z.object({
     enabled: z.boolean().optional(),
     // 8 Dec 2026 — iTarang Finance / Other-Self Finance / both.
@@ -29,17 +39,21 @@ export const kycAutoApprovalPatchSchema = z.object({
         })
         .optional(),
     slaMinutes: z.number().int().min(MIN_SLA_MINUTES).max(MAX_SLA_MINUTES).optional(),
-    cardSlaMinutes: z
-        .object({
-            aadhaar: CardMinutes,
-            pan: CardMinutes,
-            bank: CardMinutes,
-            cibil: CardMinutes,
-            rc: CardMinutes,
-        })
-        .optional(),
+    cardSlaMinutes: CardWindows,
     autoVerifyConsent: z.boolean().optional(),
     autoApproveCards: z.boolean().optional(),
     autoVerifyRequiredDocs: z.boolean().optional(),
     autoFinalApprove: z.boolean().optional(),
+    // 2 Jan 2027 — the co-borrower's own automation. slaMinutes null = follow
+    // the customer's windows.
+    coBorrower: z
+        .object({
+            enabled: z.boolean().optional(),
+            slaMinutes: CardMinutes,
+            cardSlaMinutes: CardWindows,
+            autoVerifyConsent: z.boolean().optional(),
+            autoApproveCards: z.boolean().optional(),
+            autoVerifyDocs: z.boolean().optional(),
+        })
+        .optional(),
 });

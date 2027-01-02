@@ -430,6 +430,21 @@ interface KycAutomation {
   slaWindowLabel: string;
   autoVerifyConsent: boolean;
   autoApproveCards: boolean;
+  /** The same switches for the co-borrower, on its own window. */
+  coBorrower?: Pick<
+    KycAutomation,
+    "slaMinutes" | "slaWindowLabel" | "autoVerifyConsent" | "autoApproveCards"
+  >;
+}
+
+/** The automation as it applies to one consent's applicant. */
+function automationForConsent(
+  automation: KycAutomation | null | undefined,
+  consentFor: string | null | undefined,
+): KycAutomation | null | undefined {
+  return automation?.coBorrower && consentFor === "co_borrower"
+    ? { ...automation, ...automation.coBorrower }
+    : automation;
 }
 
 function formatRelativeTime(isoString: string | null): string | null {
@@ -774,7 +789,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
         deadlines.push(c.autoVerifyDueAt);
       } else if (
         data.kycAutomation?.enabled &&
-        data.kycAutomation.autoVerifyConsent &&
+        automationForConsent(data.kycAutomation, c.consentFor)?.autoVerifyConsent &&
         c.signedAt &&
         Date.now() - new Date(c.signedAt).getTime() < 60_000
       ) {
@@ -788,6 +803,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
     const q = data.queueEntry;
     if (q?.slaDueAt && !q.autoApprovedAt && q.status === "pending_itarang_verification") {
       deadlines.push(q.slaDueAt);
+      if (q.slaNextDueAt) deadlines.push(q.slaNextDueAt);
     }
     if (deadlines.length === 0) return;
 
@@ -948,6 +964,8 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
         const message =
           json.error?.message || "Failed to submit decision";
         setDecisionResult({ success: false, message });
+        // Approving may have sent the co-borrower request instead.
+        fetchData();
       }
     } catch {
       setDecisionResult({ success: false, message: "Network error" });
@@ -1039,6 +1057,25 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
       startAt: queueEntry.submittedAt ?? null,
       now: countdownNow,
       automationEnabled: cardAutomationOn,
+    };
+  };
+  // The co-borrower's cards: only the deadlines stamped when it was submitted.
+  const coBorrowerCardsOn = Boolean(
+    data.kycAutomation?.enabled && data.kycAutomation.coBorrower?.autoApproveCards,
+  );
+  const coBorrowerSubmittedAt =
+    data.coBorrower && !data.coBorrower.gated ? data.coBorrower.verificationSubmittedAt : null;
+  const coBorrowerAutoAcceptFor = (type: string) => {
+    if (!queueEntry) return null;
+    const armed =
+      coBorrowerCardsOn &&
+      !queueEntry.autoApprovedAt &&
+      queueEntry.status === "pending_itarang_verification";
+    return {
+      dueAt: armed ? queueEntry.cardSlaDueAt?.[`co_${type}`] ?? null : null,
+      startAt: coBorrowerSubmittedAt,
+      now: countdownNow,
+      automationEnabled: coBorrowerCardsOn,
     };
   };
   // Dedupe consent rows to at most one per applicant. The send-consent route
@@ -1229,12 +1266,16 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
                   title={
                     queueEntry.autoApprovalResult === "approved"
                       ? "The SLA window elapsed with no admin action, so the system accepted the pending cards and approved this case. The verification providers were NOT called."
+                      : queueEntry.autoApprovalResult === "co_borrower_requested"
+                      ? "This customer needs a co-borrower, so the system sent the request to the dealer. The file is approved after the co-borrower is submitted."
                       : "The SLA window elapsed but this case could not be auto-approved — an existing rejection blocks the approve gate. It needs you."
                   }
                 >
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                   {queueEntry.autoApprovalResult === "approved"
                     ? "Auto-approved by system"
+                    : queueEntry.autoApprovalResult === "co_borrower_requested"
+                    ? "Co-borrower requested by system"
                     : "Auto-approval blocked"}
                 </span>
               ) : queueEntry?.slaDueAt ? (
@@ -1557,7 +1598,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
                                   the automation look absent from this card. */}
                               <ConsentAutomationTimeline
                                 consent={c}
-                                automation={data?.kycAutomation}
+                                automation={automationForConsent(data?.kycAutomation, c.consentFor)}
                                 now={countdownNow}
                               />
                               {isRejected && verifiedRelative && (
@@ -1890,6 +1931,7 @@ export default function CaseReview({ leadId, canRegenerateConsent = true, queueH
         <CoBorrowerPanel
           leadId={leadId}
           coBorrower={data.coBorrower as CoBorrowerData}
+          autoAcceptFor={coBorrowerAutoAcceptFor}
           onRefresh={fetchData}
           readOnly={readOnly}
         />

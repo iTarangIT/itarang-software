@@ -30,7 +30,8 @@
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appSettings, leads } from "@/lib/db/schema";
+import { appSettings, coBorrowers, leads } from "@/lib/db/schema";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 import {
     DEFAULT_AUTO_APPROVAL_SCOPE,
     normalizeAutoApprovalScope,
@@ -80,6 +81,23 @@ export const CARD_SLA_LABELS: Record<CardSlaType, string> = {
     rc: "RC to Chassis (Vehicle)",
 };
 
+/**
+ * 2 Jan 2027 — the co-borrower's own automation. Runs under the same master
+ * switch and "Applies to", on a clock that starts when the dealer submits the
+ * co-borrower's details and documents.
+ */
+export type CoBorrowerAutomationSettings = {
+    enabled: boolean;
+    /** Whole minutes, or null to follow the customer's windows. */
+    slaMinutes: number | null;
+    /** Per-card overrides; an absent card follows the window above. */
+    cardSlaMinutes: Partial<Record<CardSlaType, number>>;
+    autoVerifyConsent: boolean;
+    autoApproveCards: boolean;
+    /** Mark the co-borrower's uploaded documents verified. */
+    autoVerifyDocs: boolean;
+};
+
 export type KycAutoApprovalSettings = {
     /** Master kill switch. Everything below is inert while this is false. */
     enabled: boolean;
@@ -113,6 +131,7 @@ export type KycAutoApprovalSettings = {
     autoVerifyRequiredDocs: boolean;
     /** Run the final approve (this is what unlocks the dealer's Step 4). */
     autoFinalApprove: boolean;
+    coBorrower: CoBorrowerAutomationSettings;
 };
 
 export const DEFAULT_KYC_AUTO_APPROVAL_SETTINGS: KycAutoApprovalSettings = {
@@ -126,6 +145,16 @@ export const DEFAULT_KYC_AUTO_APPROVAL_SETTINGS: KycAutoApprovalSettings = {
     autoApproveCards: true,
     autoVerifyRequiredDocs: true,
     autoFinalApprove: true,
+    // On: the sweep already accepted co-borrower cards before this block
+    // existed, so a row saved without it must keep doing so.
+    coBorrower: {
+        enabled: true,
+        slaMinutes: null,
+        cardSlaMinutes: {},
+        autoVerifyConsent: true,
+        autoApproveCards: true,
+        autoVerifyDocs: true,
+    },
 };
 
 function toBool(raw: unknown, fallback: boolean): boolean {
@@ -200,6 +229,28 @@ function normalizeCardSlaMinutes(
     return out;
 }
 
+function normalizeCoBorrower(
+    raw: unknown,
+    base: CoBorrowerAutomationSettings,
+): CoBorrowerAutomationSettings {
+    const patch = (raw && typeof raw === "object" ? raw : {}) as Partial<
+        Record<keyof CoBorrowerAutomationSettings, unknown>
+    >;
+    let slaMinutes = base.slaMinutes;
+    if (patch.slaMinutes === null) slaMinutes = null;
+    else if (patch.slaMinutes !== undefined && Number.isFinite(Number(patch.slaMinutes))) {
+        slaMinutes = clampSlaMinutes(patch.slaMinutes);
+    }
+    return {
+        enabled: toBool(patch.enabled, base.enabled),
+        slaMinutes,
+        cardSlaMinutes: normalizeCardSlaMinutes(patch.cardSlaMinutes, base.cardSlaMinutes),
+        autoVerifyConsent: toBool(patch.autoVerifyConsent, base.autoVerifyConsent),
+        autoApproveCards: toBool(patch.autoApproveCards, base.autoApproveCards),
+        autoVerifyDocs: toBool(patch.autoVerifyDocs, base.autoVerifyDocs),
+    };
+}
+
 export function normalizeKycAutoApprovalSettings(
     raw: unknown,
     base: KycAutoApprovalSettings = DEFAULT_KYC_AUTO_APPROVAL_SETTINGS,
@@ -228,6 +279,7 @@ export function normalizeKycAutoApprovalSettings(
             base.autoVerifyRequiredDocs,
         ),
         autoFinalApprove: toBool(patch.autoFinalApprove, base.autoFinalApprove),
+        coBorrower: normalizeCoBorrower(patch.coBorrower, base.coBorrower),
     };
 }
 
@@ -340,6 +392,42 @@ export function cardSlaMinutesFor(
     return settings.cardSlaMinutes[type] ?? settings.slaMinutes;
 }
 
+/** The co-borrower's overall window: its own, else the customer's. */
+export function coBorrowerSlaMinutes(settings: KycAutoApprovalSettings): number {
+    return settings.coBorrower.slaMinutes ?? settings.slaMinutes;
+}
+
+/** One co-borrower card: its override, else the co-borrower window, else the customer's card. */
+export function coBorrowerCardSlaMinutesFor(
+    type: CardSlaType,
+    settings: KycAutoApprovalSettings,
+): number {
+    return (
+        settings.coBorrower.cardSlaMinutes[type] ??
+        settings.coBorrower.slaMinutes ??
+        cardSlaMinutesFor(type, settings)
+    );
+}
+
+/**
+ * Whether signed consent verifies itself, and after how long, for one applicant.
+ */
+export function consentAutomationFor(
+    applicant: "primary" | "co_borrower",
+    settings: KycAutoApprovalSettings,
+): { on: boolean; slaMinutes: number } {
+    return applicant === "co_borrower"
+        ? {
+              on: settings.enabled && settings.coBorrower.enabled && settings.coBorrower.autoVerifyConsent,
+              slaMinutes: coBorrowerSlaMinutes(settings),
+          }
+        : { on: settings.enabled && settings.autoVerifyConsent, slaMinutes: settings.slaMinutes };
+}
+
+/** Key of a co-borrower card inside the `sla_card_due_at` snapshot. */
+export type CoBorrowerCardKey = `co_${CardSlaType}`;
+export const coBorrowerCardKey = (type: CardSlaType): CoBorrowerCardKey => `co_${type}`;
+
 /** The per-card deadline map to snapshot on the queue row. Null while off. */
 export function cardSlaDueAtFrom(
     submittedAt: Date,
@@ -372,17 +460,41 @@ export function cardSlaDueAtFrom(
  *
  * All three are null while the feature is off, and every sweep predicate skips
  * null, so enabling it can never reach back over existing cases.
+ *
+ * WHO IS ON THE CLOCK. The snapshot is also the co-borrower's admission: the
+ * sweep only touches co-borrower cards whose `co_*` key is in it.
+ *   - "customer"     the customer's cards only
+ *   - "both"         plus the co-borrower's (when its automation is on)
+ *   - "co_borrower"  the customer is already settled, so only the
+ *                    co-borrower's window decides when the case may be approved
  */
+export type SlaStamp = {
+    sla_due_at: Date | null;
+    sla_card_due_at: Partial<Record<CardSlaType | CoBorrowerCardKey, string>> | null;
+    sla_next_due_at: Date | null;
+};
+
 export function slaStampFor(
     submittedAt: Date,
     settings: KycAutoApprovalSettings,
-): {
-    sla_due_at: Date | null;
-    sla_card_due_at: Record<CardSlaType, string> | null;
-    sla_next_due_at: Date | null;
-} {
-    const caseDue = slaDueAtFrom(submittedAt, settings);
-    const cardDue = cardSlaDueAtFrom(submittedAt, settings);
+    who: "customer" | "both" | "co_borrower" = "customer",
+): SlaStamp {
+    const withCoBorrower = who !== "customer" && settings.enabled && settings.coBorrower.enabled;
+    if (who === "co_borrower" && !withCoBorrower) {
+        return { sla_due_at: null, sla_card_due_at: null, sla_next_due_at: null };
+    }
+    const at = (minutes: number) => new Date(submittedAt.getTime() + minutes * 60_000);
+
+    const caseDue =
+        who === "co_borrower" ? at(coBorrowerSlaMinutes(settings)) : slaDueAtFrom(submittedAt, settings);
+    let cardDue: SlaStamp["sla_card_due_at"] =
+        who === "co_borrower" ? {} : cardSlaDueAtFrom(submittedAt, settings);
+    if (withCoBorrower) {
+        cardDue = { ...cardDue };
+        for (const type of CARD_SLA_TYPES) {
+            cardDue[coBorrowerCardKey(type)] = at(coBorrowerCardSlaMinutesFor(type, settings)).toISOString();
+        }
+    }
 
     let next: Date | null = caseDue;
     if (cardDue) {
@@ -393,4 +505,34 @@ export function slaStampFor(
     }
 
     return { sla_due_at: caseDue, sla_card_due_at: cardDue, sla_next_due_at: next };
+}
+
+/**
+ * The stamp for a CUSTOMER submission on a real lead. Includes the co-borrower
+ * when one has already been submitted, so re-stamping the row cannot drop it
+ * off the clock. Other/Self Finance co-borrowers are optional extra information
+ * (9 Dec 2026) and never go on it.
+ */
+export async function slaStampForLead(
+    leadId: string,
+    submittedAt: Date,
+    settings: KycAutoApprovalSettings,
+): Promise<SlaStamp> {
+    if (!settings.enabled || !settings.coBorrower.enabled) return slaStampFor(submittedAt, settings);
+    try {
+        const [row] = await db
+            .select({
+                payment_method: leads.payment_method,
+                submitted: coBorrowers.verification_submitted_at,
+            })
+            .from(leads)
+            .leftJoin(coBorrowers, eq(coBorrowers.lead_id, leads.id))
+            .where(eq(leads.id, leadId))
+            .limit(1);
+        const include = Boolean(row?.submitted) && !isOtherFinance(row?.payment_method);
+        return slaStampFor(submittedAt, settings, include ? "both" : "customer");
+    } catch (err) {
+        console.error(`[kyc-auto-approval] co-borrower lookup for lead ${leadId} failed:`, err);
+        return slaStampFor(submittedAt, settings);
+    }
 }

@@ -2685,7 +2685,8 @@ export const adminVerificationQueue = pgTable(
     auto_approved_at: timestamp("auto_approved_at", { withTimezone: true }),
     auto_approval_result: varchar("auto_approval_result", { length: 24 }),
     // E-248 — per-card windows. `sla_card_due_at` is the snapshot of each
-    // card's own deadline taken at submit ({aadhaar: ISO, …}); `sla_next_due_at`
+    // card's own deadline taken at submit ({aadhaar: ISO, …}, and co_aadhaar …
+    // for a submitted co-borrower); `sla_next_due_at`
     // is the earliest deadline still to act on, which the sweep selects by and
     // advances as cards mature. Both NULL on pre-E-248 rows, which fall back to
     // `sla_due_at` — never backfill either.

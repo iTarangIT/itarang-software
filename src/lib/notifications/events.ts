@@ -1989,14 +1989,17 @@ export async function notifyOemPricesMissing(p: {
  */
 export async function notifyKycAutoApproved(p: {
   leadId: string;
-  result: "approved" | "blocked";
+  result: "approved" | "blocked" | "co_borrower_requested";
   slaWindow: string;
   cardsAccepted?: number;
   blockers?: string[] | null;
 }) {
   const who = await leadLabel(p.leadId);
   const approved = p.result === "approved";
-  const message = approved
+  const requested = p.result === "co_borrower_requested";
+  const message = requested
+    ? `${who}: ${(p.blockers ?? []).join("; ")}.`
+    : approved
     ? `No admin action within the ${p.slaWindow} SLA, so the system accepted ${p.cardsAccepted ?? 0} pending card(s) and approved KYC for ${who}. Product Selection is now unlocked. The verification providers were not called.`
     : `The ${p.slaWindow} SLA elapsed for ${who}, but KYC could not be auto-approved: ${(p.blockers ?? []).join("; ") || "the approve gate refused"}. This case still needs you.`;
 
@@ -2004,6 +2007,8 @@ export async function notifyKycAutoApproved(p: {
     type: "kyc.auto_approved",
     title: approved
       ? "KYC auto-approved by system"
+      : requested
+      ? "Co-borrower requested by system"
       : "KYC auto-approval blocked — action needed",
     message,
     stage: "Step 3 · KYC",

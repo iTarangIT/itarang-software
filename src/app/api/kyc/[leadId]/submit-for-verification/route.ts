@@ -21,7 +21,7 @@ import {
 } from "@/lib/kyc/admin-workflow";
 import {
   getKycAutoApprovalSettingsForLead,
-  slaStampFor,
+  slaStampForLead,
 } from "@/lib/kyc/auto-approval-settings";
 import { requireLeadAccess } from "@/lib/auth/requireLeadAccess";
 import { requireLeadWriter } from "@/lib/leads/actForDealerGuard";
@@ -175,6 +175,7 @@ export async function POST(
     // skips null, so enabling it never reaches back to older cases. 8 Dec 2026:
     // also null when this file's finance kind is not ticked under "Applies to".
     const autoApproval = await getKycAutoApprovalSettingsForLead(leadId);
+    const slaStamp = await slaStampForLead(leadId, now, autoApproval);
 
     await db.transaction(async (tx) => {
       await tx.insert(adminVerificationQueue).values({
@@ -188,7 +189,7 @@ export async function POST(
         submitted_at: now,
         // E-248 — case deadline, per-card snapshot and the sweep's pointer, all
         // resolved together so they cannot disagree.
-        ...slaStampFor(now, autoApproval),
+        ...slaStamp,
         created_at: now,
         updated_at: now,
       });

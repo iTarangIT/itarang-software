@@ -16,6 +16,19 @@ import {
     scopeIsEmpty,
     type AutoApprovalScope,
 } from "@/lib/kyc/auto-approval-scope";
+import { CoBorrowerAutomationSection, type CoBorrowerSettings } from "./CoBorrowerAutomationSection";
+import {
+    CARD_LABELS,
+    CARD_TYPES,
+    MAX_MINUTES,
+    MIN_MINUTES,
+    PRESETS,
+    UNITS,
+    formatWindow,
+    splitMinutes,
+    type CardType,
+    type UnitKey,
+} from "./kycWindow";
 
 /** 8 Dec 2026 — the two finance kinds the automation can be limited to. */
 const SCOPE_OPTIONS: { key: keyof AutoApprovalScope; label: string; hint: string }[] = [
@@ -30,18 +43,6 @@ const SCOPE_OPTIONS: { key: keyof AutoApprovalScope; label: string; hint: string
         hint: "Files the dealer finances themself and iTarang only verifies.",
     },
 ];
-
-/** E-248 — the cards that can carry their own window. Order = the review screen. */
-const CARD_TYPES = ["aadhaar", "pan", "bank", "cibil", "rc"] as const;
-type CardType = (typeof CARD_TYPES)[number];
-
-const CARD_LABELS: Record<CardType, string> = {
-    aadhaar: "Aadhaar Verification",
-    pan: "PAN Verification",
-    bank: "Bank Account Verification",
-    cibil: "Equifax Credit Score",
-    rc: "RC to Chassis (Vehicle)",
-};
 
 type Settings = {
     enabled: boolean;
@@ -59,41 +60,8 @@ type Settings = {
     autoApproveCards: boolean;
     autoVerifyRequiredDocs: boolean;
     autoFinalApprove: boolean;
+    coBorrower: CoBorrowerSettings;
 };
-
-const MIN_MINUTES = 1;
-const MAX_MINUTES = 7 * 24 * 60;
-
-/** One-click windows, in minutes. Anything else goes through Custom. */
-const PRESETS = [5, 15, 30, 60, 120, 240, 480, 720, 1440, 2880];
-
-const UNITS = [
-    { key: "minutes", label: "minutes", mult: 1 },
-    { key: "hours", label: "hours", mult: 60 },
-    { key: "days", label: "days", mult: 1440 },
-] as const;
-
-type UnitKey = (typeof UNITS)[number]["key"];
-
-function formatWindow(minutes: number): string {
-    if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-    if (minutes % 1440 === 0) {
-        const d = minutes / 1440;
-        return `${d} day${d === 1 ? "" : "s"}`;
-    }
-    if (minutes % 60 === 0) {
-        const h = minutes / 60;
-        return `${h} hour${h === 1 ? "" : "s"}`;
-    }
-    return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-/** Pick the largest unit that divides the value exactly, so 120 → "2 hours". */
-function splitMinutes(minutes: number): { value: number; unit: UnitKey } {
-    if (minutes % 1440 === 0) return { value: minutes / 1440, unit: "days" };
-    if (minutes % 60 === 0) return { value: minutes / 60, unit: "hours" };
-    return { value: minutes, unit: "minutes" };
-}
 
 const SUB_TOGGLES: { key: keyof Settings; label: string; hint: string }[] = [
     {
@@ -114,7 +82,7 @@ const SUB_TOGGLES: { key: keyof Settings; label: string; hint: string }[] = [
     {
         key: "autoFinalApprove",
         label: "Auto-approve the KYC case",
-        hint: "Run the final Approve, which is what unlocks the dealer's Step 4. Turn this off to have the cards cleared for you but keep the last decision yourself.",
+        hint: "Run the final Approve, which is what unlocks the dealer's Step 4. Turn this off to have the cards cleared for you but keep the last decision yourself. A female customer (or one under 18 or over 55) needs a co-borrower first: the system sends that request to the dealer by itself, and the file is approved only after the co-borrower is submitted.",
     },
 ];
 
@@ -219,18 +187,28 @@ export function KycAutomationForm() {
                 return;
             }
         }
+        const co = settings.coBorrower;
+        for (const v of [co.slaMinutes, ...Object.values(co.cardSlaMinutes)]) {
+            if (v != null && (!Number.isInteger(v) || v < MIN_MINUTES || v > MAX_MINUTES)) {
+                toast.error("Co-borrower: every window must be between 1 minute and 7 days.");
+                return;
+            }
+        }
         setSaving(true);
         try {
             // Send every card explicitly, null meaning "back to the default".
             // Omitting a key would leave the stored override in place, so a
             // cleared card has to say so.
-            const cardSlaMinutes = Object.fromEntries(
-                CARD_TYPES.map((t) => [t, settings.cardSlaMinutes?.[t] ?? null]),
-            );
+            const allCards = (map: Partial<Record<CardType, number>>) =>
+                Object.fromEntries(CARD_TYPES.map((t) => [t, map?.[t] ?? null]));
             const res = await fetch("/api/admin/settings/kyc-automation", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...settings, cardSlaMinutes }),
+                body: JSON.stringify({
+                    ...settings,
+                    cardSlaMinutes: allCards(settings.cardSlaMinutes),
+                    coBorrower: { ...co, cardSlaMinutes: allCards(co.cardSlaMinutes) },
+                }),
             });
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json?.error?.message ?? "Save failed");
@@ -571,6 +549,15 @@ export function KycAutomationForm() {
                     </label>
                 ))}
             </div>
+
+            <CoBorrowerAutomationSection
+                value={settings.coBorrower}
+                onChange={(next) => patch({ coBorrower: { ...settings.coBorrower, ...next } })}
+                automationOn={settings.enabled}
+                customerMinutes={settings.slaMinutes}
+                customerCardMinutes={settings.cardSlaMinutes}
+                otherFinanceTicked={(settings.appliesTo ?? DEFAULT_AUTO_APPROVAL_SCOPE).otherFinance}
+            />
 
             <div className="flex items-center gap-3 border-t border-border pt-4">
                 <Button onClick={save} disabled={saving || !dirty}>

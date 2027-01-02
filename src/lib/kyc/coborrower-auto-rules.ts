@@ -21,10 +21,10 @@
 // reason is what lands in `co_borrower_requests.reason` so anyone reviewing the
 // file later can see exactly which rule fired.
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { coBorrowers, kycDocuments, leads, personalDetails } from "@/lib/db/schema";
+import { coBorrowers, digilockerTransactions, kycDocuments, leads, personalDetails } from "@/lib/db/schema";
 
 export const MIN_SOLO_AGE = 18;
 export const MAX_SOLO_AGE = 55;
@@ -51,14 +51,11 @@ export async function evaluateAutoCoBorrower(
   };
 
   const [lead] = await db
-    .select({ dob: leads.dob, has_co_borrower: leads.has_co_borrower })
+    .select({ dob: leads.dob })
     .from(leads)
     .where(eq(leads.id, leadId))
     .limit(1);
   if (!lead) return empty;
-
-  // Already has one — nothing to decide.
-  if (lead.has_co_borrower) return empty;
 
   const [pd] = await db
     .select({ dob: personalDetails.dob })
@@ -67,7 +64,7 @@ export async function evaluateAutoCoBorrower(
     .limit(1);
 
   const age = ageFrom(lead.dob ?? pd?.dob ?? null);
-  const gender = await readGender(leadId);
+  const gender = (await readDigilockerGender(leadId)) ?? (await readGender(leadId));
 
   const rules: string[] = [];
   if (age !== null && age < MIN_SOLO_AGE) {
@@ -125,7 +122,26 @@ async function readGender(leadId: string): Promise<string | null> {
     .orderBy(desc(kycDocuments.created_at))
     .limit(1);
 
-  const raw = (doc?.ocr_data as Record<string, unknown> | null)?.gender;
+  return normaliseGender((doc?.ocr_data as Record<string, unknown> | null)?.gender);
+}
+
+/** Gender from the customer's DigiLocker Aadhaar, which beats reading the photo. */
+async function readDigilockerGender(leadId: string): Promise<string | null> {
+  const rows = await db
+    .select({ data: digilockerTransactions.aadhaar_extracted_data })
+    .from(digilockerTransactions)
+    .where(
+      and(
+        eq(digilockerTransactions.lead_id, leadId),
+        isNotNull(digilockerTransactions.aadhaar_extracted_data),
+      ),
+    )
+    .orderBy(desc(digilockerTransactions.created_at))
+    .limit(1);
+  return normaliseGender((rows[0]?.data as Record<string, unknown> | null)?.gender);
+}
+
+export function normaliseGender(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase();
   if (v.startsWith("f") || v.includes("महिला") || v.includes("स्त्री")) return "female";

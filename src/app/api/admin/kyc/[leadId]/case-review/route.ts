@@ -24,6 +24,7 @@ import {
   requireAdminAppUserForLead,
 } from "@/lib/kyc/admin-workflow";
 import {
+  coBorrowerSlaMinutes,
   formatSlaWindow,
   getKycAutoApprovalSettings,
   scopedToLead,
@@ -36,6 +37,7 @@ import { signFileLinksDeep } from "@/lib/storage/fileAccess";
 import { maskAadhaarDeep } from "@/lib/kyc/aadhaarMask";
 import { maskPanDeep } from "@/lib/kyc/panMask";
 import { withPhotoFather } from "@/lib/kyc/pan-father";
+import { isOtherFinance } from "@/lib/leads/payment-method";
 
 function formatDob(dob: Date | string | null | undefined): string | null {
   if (!dob) return null;
@@ -480,6 +482,18 @@ export async function GET(
           // Drives the same clock on the verification cards, which count down
           // to the CASE deadline rather than a per-record one.
           autoApproveCards: automationSettings.autoApproveCards,
+          // The co-borrower's own switches and window. Its cards never go on
+          // the clock on an Other/Self Finance file (optional there).
+          coBorrower: {
+            slaMinutes: coBorrowerSlaMinutes(automationSettings),
+            slaWindowLabel: formatSlaWindow(coBorrowerSlaMinutes(automationSettings)),
+            autoVerifyConsent:
+              automationSettings.coBorrower.enabled && automationSettings.coBorrower.autoVerifyConsent,
+            autoApproveCards:
+              automationSettings.coBorrower.enabled &&
+              automationSettings.coBorrower.autoApproveCards &&
+              !isOtherFinance(lead.payment_method),
+          },
         },
         reviews: reviewRows.map((r) => ({
           id: r.id,
